@@ -1,90 +1,100 @@
 /**
- * analytics.ts — PostHog core (#485): the init gate, the event allowlist
- * and the sanitizer. Components call `track(EVENTS.X)`.
+ * analytics.ts — PostHog core (#485, #919, #971): the init & consent gate,
+ * the event allowlist, URL/heatmap/element scrubbing, and the search-term
+ * sanitizer. Components call `track(EVENTS.X)`.
  *
- * WHY persistence: "sessionStorage" + person_profiles: "never", not
- * cookieless_mode: posthog-js creates no session manager in cookieless mode,
- * so Session Replay never records (verified in iOS Simulator Safari,
- * 2026-09-26). It was "memory" until #919, which made every page load a new
- * visit; Kyle (2026-11-13) approved a tab-only visit ID instead, so a walk
- * from the homepage to a place page to Spanish is one `$session_id`, and
- * closing the tab ends it. Still no cookie and no person profile, and the ID
- * never outlives the tab, so **unique-visitor counts always come from
- * Cloudflare Web Analytics, never PostHog** (#680/#681). The privacy page's
- * `privacy.analytics` text says exactly this; change both together.
+ * WHY persistence: "localStorage+cookie" + person_profiles: "never" (#971,
+ * Kyle 2026-12-07 — Option B, matching Rescue Ready #1118/#1371):
+ *   - One anonymous first-party `ph_<token>_posthog` cookie + localStorage entry
+ *     (`cross_subdomain_cookie: false`) lets PostHog count returning visits,
+ *     7/30/90-day retention, cross-tab journeys, and multi-visit UTM attribution
+ *     without ever identifying a person (`person_profiles: "never"`, never calls
+ *     `identify()`).
+ *   - Notice-only consent (`src/lib/consent.ts`): runs unless the visitor opts
+ *     out via the bilingual bottom CookieNotice or `/privacy` toggle, or the
+ *     browser sends Do Not Track / Global Privacy Control. Opting out tears down
+ *     the live SDK and wipes every `ph_*` cookie/storage key (`forgetPostHog`).
+ *   - On alert bearer-token pages (`/alerts/confirm?t=...`, `/alerts/stop?t=...`)
+ *     or when `document.referrer` carries one, persistence drops to `"memory"` so
+ *     posthog-js never writes a token URL into the year-long cookie/localStorage,
+ *     and `before_send` scrubs all keys and values (`src/lib/posthogScrub.ts`).
+ *   - Where storage is refused (locked-down private mode), falls back to `"memory"`.
  *
- * WHY the `returning` flag (#919): a bare "1" under RETURNING_STORAGE_KEY in
- * localStorage, no ID and no date, so PostHog can split first visits from
- * repeat ones without anything that tells one browser from another.
+ * WHY coarse context in `before_send` instead of `posthog.register()` (#971):
+ * `register()` persists properties into the `ph_` cookie and localStorage.
+ * Attaching `site_version`, `locale`, connection/display flags, `geo_permission`,
+ * and `returning` inside `before_send` keeps the cookie minimal and avoids
+ * writing extra fields to the visitor's device.
  *
- * WHY api_host: "/ingest": PostHog's own SDK bytes and API calls are proxied
- * same-origin through custom-worker.ts's /ingest handler (src/lib/
- * ingestTarget.ts + src/lib/ipMatch.ts) so ad-blockers that block third-party
- * analytics domains don't hide a large share of visits, and so Kyle's home
- * IP can be dropped before it ever reaches PostHog (PostHog's own "Discard
- * client IP data" project setting means PostHog itself can't filter by IP —
- * see #485 comment, 2026-09-26).
- *
- * WHY the /admin/* and internal-device checks live HERE (not just in the
- * mount point): initAnalytics() is the one place every future caller goes
- * through, so the "never track Kyle, never track admin" guarantee holds
- * regardless of where it's eventually called from.
+ * WHY api_host: "/ingest": PostHog's SDK bytes and API calls are proxied
+ * same-origin through custom-worker.ts's /ingest handler (src/lib/ingestTarget.ts
+ * + src/lib/ipMatch.ts) so ad-blockers don't hide visits and Kyle's home IP is
+ * dropped before reaching PostHog.
  */
+
+import { SITE_VERSION } from "@/lib/siteVersion";
+import { scrubLocation } from "@/lib/errorScrub";
+import { isAlertTokenPath, isSensitivePath, scrubPostHogEvent } from "@/lib/posthogScrub";
+import { forgetPostHog, isTrackingAllowed } from "@/lib/consent";
 
 const INTERNAL_DEVICE_STORAGE_KEY = "pfm_internal";
 const RETURNING_STORAGE_KEY = "pfm_returning";
-
-// The build's short commit, set by vite.config.ts's `define`. Undefined under
-// vitest, whose config is separate, hence the typeof check.
-declare const __SITE_VERSION__: string | undefined;
-const SITE_VERSION = typeof __SITE_VERSION__ === "string" ? __SITE_VERSION__ : "dev";
 
 type PostHogClient = {
   init: (key: string, config: Record<string, unknown>) => void;
   capture: (name: string, props?: Record<string, unknown>) => void;
   register: (props: Record<string, unknown>) => void;
   register_once: (props: Record<string, unknown>) => void;
+  opt_out_capturing: () => void;
+  opt_in_capturing?: () => void;
   stopSessionRecording: () => void;
 };
 
-// Set once initAnalytics() passes every gate and posthog-js has loaded.
-// track() checks this rather than re-deriving the gates itself: a caller
-// that fires before init is queued (`pending` below), and one on a gated
-// device is a silent no-op, never a network call to an uninitialized SDK.
 let client: PostHogClient | null = null;
 
-// Events tracked before posthog-js has loaded (#919 review: the splash's tour
-// tap and nearest_food can fire before the deferred init). Flushed once init
-// succeeds; set to null, dropping them, the moment any gate refuses (no key,
-// /admin, internal device), so the gates still win. ponytail: capped at
-// MAX_PENDING and anything past it is dropped; nothing tracked before init
-// comes close in practice.
+// Events tracked before deferred init completes are queued and flushed once
+// init succeeds; dropped if any gate refuses (no key, /admin, internal device,
+// opted out / DNT / GPC).
 const MAX_PENDING = 20;
 let pending: [EventName, Record<string, unknown>][] | null = [];
 
 // Set the first time an event would be sent from an /admin page (#861).
-// Once set, nothing more is sent for the rest of this page load, public
-// pages included: the visitor who walked into /admin is almost always Kyle,
-// and markInternalDevice() at sign-in makes it permanent from the next load.
+// Once set, public analytics stops for the rest of this page load (admin
+// errors are captured separately by AdminErrorCapture.tsx).
 let stoppedForAdmin = false;
+
+// Set once an alert-token page has been seen in this page load so storage stays
+// off until a full reload (mirrors Rescue Ready's `privateSeen` guard).
+let alertTokenSeen = false;
+
+// Cached per-page values attached in `before_send` without touching the cookie.
+let returningVisit: boolean | null = null;
+let geoPermissionState: string | null = null;
 
 function isAdminPath(pathname: string): boolean {
   return pathname === "/admin" || pathname.startsWith("/admin/");
 }
 
+function onAlertTokenPage(pathname?: string): boolean {
+  if (typeof window === "undefined") return false;
+  if (pathname && isAlertTokenPath(pathname)) return true;
+  if (isAlertTokenPath(window.location.pathname)) return true;
+  if (scrubLocation(window.location.href) !== window.location.href) return true;
+  if (typeof document !== "undefined" && document.referrer && scrubLocation(document.referrer) !== document.referrer) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * True if this browser is flagged as one of Kyle's own — set by the admin
- * sign-in success path (AdminLoginForm.tsx) via markInternalDevice(), since
- * PostHog's tab-only persistence leaves no other durable, cross-network way
- * to recognize "this is Kyle's phone on cellular" (#485 comment, 2026-09-26).
+ * sign-in success path (AdminLoginForm.tsx) via markInternalDevice().
  */
 export function isInternalDevice(): boolean {
   if (typeof window === "undefined") return false;
   try {
     return window.localStorage.getItem(INTERNAL_DEVICE_STORAGE_KEY) === "1";
   } catch {
-    // Storage can throw in a locked-down/private-browsing context — treat
-    // as "not internal" rather than crash the caller.
     return false;
   }
 }
@@ -111,40 +121,58 @@ export function clearInternalDeviceFlag(): void {
 
 export { INTERNAL_DEVICE_STORAGE_KEY };
 
-/** Whether this browser has visited before, then notes that it has. See the header's `returning` WHY. */
+/** Whether this browser has visited before, then notes that it has (only when allowed). */
 function readAndMarkReturning(): boolean {
   try {
     const seen = window.localStorage.getItem(RETURNING_STORAGE_KEY) === "1";
     if (!seen) window.localStorage.setItem(RETURNING_STORAGE_KEY, "1");
     return seen;
   } catch {
-    return false; // Private mode can refuse storage — count it as a first visit.
+    return false;
   }
 }
 
-/** Facts sent on every event (#919): the build, the connection and the display settings. Nothing about the person. */
-function deviceFacts(): Record<string, unknown> {
+/** Current UI locale from `<html lang>` or pathname prefix, never reading personal data. */
+function currentLocale(): "en" | "es" {
+  if (typeof document !== "undefined") {
+    const lang = document.documentElement?.lang?.toLowerCase();
+    if (lang === "es" || lang?.startsWith("es-")) return "es";
+  }
+  if (typeof window !== "undefined") {
+    const path = window.location.pathname;
+    if (path === "/es" || path.startsWith("/es/")) return "es";
+  }
+  return "en";
+}
+
+/** Coarse non-PII device/environment facts attached per event in `before_send`. */
+function coarseContext(): Record<string, string | boolean> {
+  const facts: Record<string, string | boolean> = {
+    site_version: SITE_VERSION,
+    locale: currentLocale(),
+  };
+  if (returningVisit !== null) facts.returning = returningVisit;
+  if (geoPermissionState !== null) facts.geo_permission = geoPermissionState;
+  if (typeof navigator === "undefined" || typeof window === "undefined") return facts;
   const nav = navigator as Navigator & {
     connection?: { effectiveType?: string; saveData?: boolean };
-    standalone?: boolean; // iOS Safari's home-screen flag
+    standalone?: boolean;
   };
   const media = (query: string) => window.matchMedia?.(query).matches ?? false;
-  const facts: Record<string, unknown> = {
-    site_version: SITE_VERSION,
-    standalone: media("(display-mode: standalone)") || nav.standalone === true,
-    dark_mode: media("(prefers-color-scheme: dark)"),
-    reduced_motion: media("(prefers-reduced-motion: reduce)"),
-  };
-  // Chromium only; Safari and Firefox have no navigator.connection.
-  if (nav.connection?.effectiveType) facts.effective_type = nav.connection.effectiveType;
-  if (typeof nav.connection?.saveData === "boolean") facts.save_data = nav.connection.saveData;
+  facts.standalone = media("(display-mode: standalone)") || nav.standalone === true;
+  facts.dark_mode = media("(prefers-color-scheme: dark)");
+  facts.reduced_motion = media("(prefers-reduced-motion: reduce)");
+  if (typeof nav.connection?.effectiveType === "string" && nav.connection.effectiveType) {
+    facts.effective_type = nav.connection.effectiveType;
+  }
+  if (typeof nav.connection?.saveData === "boolean") {
+    facts.save_data = nav.connection.saveData;
+  }
   return facts;
 }
 
 /**
- * The full named-event allowlist (#485 + its 2026-09-26 amendment comment,
- * "add these so the admin dashboard (#681) can show them"). Autocapture
- * covers raw clicks; these give them meaning. Components import the
+ * The full named-event allowlist (#485, #919, #971). Components import the
  * constants rather than retyping event-name strings.
  */
 export const EVENTS = {
@@ -154,15 +182,14 @@ export const EVENTS = {
   DIRECTIONS_CLICKED: "directions_clicked",
   CALL_CLICKED: "call_clicked",
   WEBSITE_CLICKED: "website_clicked",
-  DONATE_CLICKED: "donate_clicked", // #736: Menu Donate card
+  DONATE_CLICKED: "donate_clicked",
   SHARE_CLICKED: "share_clicked",
   FAVORITE_ADDED: "favorite_added",
   REPORT_OPENED: "report_opened",
   FILTER_TOGGLED: "filter_toggled",
   LOCALE_SWITCHED: "locale_switched",
   SEARCH_USED: "search_used",
-  // #919: the rest of what people do on the site. Taps that also exist off
-  // the map (call, directions, website) carry `surface: "map" | "venue_page"`.
+  // #919
   BOX_CHECKIN: "box_checkin",
   BOX_PHOTO_UPLOADED: "box_photo_uploaded",
   BOX_ADOPTED: "box_adopted",
@@ -176,6 +203,19 @@ export const EVENTS = {
   WELCOME_CLOSED_WITHOUT_NEAR_ME: "welcome_closed_without_near_me",
   MAP_MOVED: "map_moved",
   NEAREST_FOOD: "nearest_food",
+  // #971 — closing every remaining public user-journey blind spot
+  PAGE_NOT_FOUND: "page_not_found",
+  FEEDBACK_SENT: "feedback_sent",
+  EVENT_SUBMITTED: "event_submitted",
+  BOX_NEEDS_SUBMITTED: "box_needs_submitted",
+  BOX_ALERT_SUBSCRIBED: "box_alert_subscribed",
+  BOX_ALERT_CONFIRMED: "box_alert_confirmed",
+  BOX_ALERT_STOPPED: "box_alert_stopped",
+  BOX_PHOTO_FLAGGED: "box_photo_flagged",
+  RESOURCE_CLICKED: "resource_clicked",
+  HUB_VENUE_CLICKED: "hub_venue_clicked",
+  TOUR_COMPLETED: "tour_completed",
+  TOUR_SKIPPED: "tour_skipped",
 } as const;
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
@@ -184,11 +224,8 @@ const ALLOWED_EVENTS: ReadonlySet<string> = new Set(Object.values(EVENTS));
 
 /**
  * Sanitizes a search box's raw text down to a `term` property, or omits it
- * entirely (#485 comment, 2026-09-26): kept only when, after lowercasing
- * and trimming, it is <=40 chars and contains no digit and no "@" — the
- * realistic shapes an address, phone number, or email take in a search box.
- * Never throws on odd input; anything that doesn't clearly qualify is
- * dropped rather than guessed at.
+ * entirely (#485): kept only when, after lowercasing and trimming, it is
+ * <=40 chars and contains no digit and no "@".
  */
 export function sanitizeSearchTerm(raw: string | undefined): string | undefined {
   if (typeof raw !== "string") return undefined;
@@ -199,10 +236,8 @@ export function sanitizeSearchTerm(raw: string | undefined): string | undefined 
 }
 
 /**
- * The one funnel every analytics event goes through. Unknown event names
- * are dropped (never forwarded to PostHog) so the allowlist above is the
- * single source of truth for what this app ever sends — #485's own
- * requirement ("a unit test asserting unknown event names are dropped").
+ * The one funnel every client analytics event goes through. Unknown event names
+ * are dropped so the allowlist above is the single source of truth.
  */
 export async function track(
   name: EventName,
@@ -221,27 +256,24 @@ export async function track(
   else if (pending && pending.length < MAX_PENDING) pending.push([name, finalProps]);
 }
 
-/** Probes sessionStorage: posthog-js silently falls back to localStorage and cookies when it can't use it (#919 review). */
-function sessionStorageWorks(): boolean {
+/** Probes localStorage: if blocked (locked-down private mode), drop to `"memory"`. */
+function localStorageWorks(): boolean {
   try {
-    window.sessionStorage.setItem("pfm_probe", "1");
-    window.sessionStorage.removeItem("pfm_probe");
+    window.localStorage.setItem("pfm_probe", "1");
+    window.localStorage.removeItem("pfm_probe");
     return true;
   } catch {
     return false;
   }
 }
 
-/**
- * Test-only reset of the module-level `client` singleton. In production
- * initAnalytics() runs exactly once per page load, so nothing else ever
- * needs this — it exists purely so analytics.test.ts's gating cases (missing
- * key / admin path / internal device) don't inherit a `client` set by an
- * earlier test in the same file (ES modules are singletons per test file).
- */
+/** Test-only reset of module-level singletons. */
 export function _resetAnalyticsStateForTest(): void {
   client = null;
   stoppedForAdmin = false;
+  alertTokenSeen = false;
+  returningVisit = null;
+  geoPermissionState = null;
   pending = [];
 }
 
@@ -255,47 +287,48 @@ export type InitAnalyticsOptions = {
 };
 
 /**
- * Session replay sample rate: 0.2 records one visit in five (#722). Recording
- * every visit cost CPU and data on the audience's phones; one in five still
- * gives the #681 dashboard plenty to watch. Kyle can change the number here.
+ * Session replay sample rate: 1.0 records 100% of opted-in public sessions
+ * (#971, Kyle 2026-12-07 — matching Rescue Ready; traffic is well under the
+ * 5,000 recordings/month free tier).
  */
-export const SESSION_REPLAY_SAMPLE_RATE = 0.2;
+export const SESSION_REPLAY_SAMPLE_RATE = 1;
 
 /**
- * Never recorded by replay (#722): the map container mapbox-gl marks with
- * this class, which holds the canvas, every pin and the map popups. The
- * recorder otherwise re-records ~130 pins on every pan frame. Replay shows a
- * blank box of the same size; autocapture and the named events still fire.
+ * Never recorded by replay (#722, #883): the Mapbox container (avoids
+ * re-recording ~130 pins per pan frame) and `.ph-no-capture` (live form
+ * previews echoing unsent visitor input).
  */
 export const REPLAY_BLOCK_SELECTOR = ".mapboxgl-map, .ph-no-capture";
 
-/**
- * Class for page text that is someone's unsent personal input shown back as
- * ordinary text, which maskAllInputs does not cover (#883: the "Share an
- * event" live preview card, address-check results and the phone preview
- * sheet). posthog-js skips it in autocapture and its recorder blocks it by
- * default; it is also in REPLAY_BLOCK_SELECTOR so that holds even if a
- * posthog-js release changes its own default.
- */
+/** Class for unsent visitor input rendered as ordinary DOM text (#883). */
 export const NO_CAPTURE_CLASS = "ph-no-capture";
 
 /**
+ * Immediately stops PostHog capture and session replay on the current page and
+ * removes every `ph_*` cookie/storage entry. Called when a visitor opts out
+ * via CookieNotice or `/privacy`.
+ */
+export function teardownAnalytics(key?: string): void {
+  const token = key ?? process.env.NEXT_PUBLIC_POSTHOG_KEY;
+  pending = null;
+  if (client) {
+    try {
+      client.stopSessionRecording();
+      client.opt_out_capturing();
+    } catch {
+      // Best-effort teardown.
+    }
+    client = null;
+  }
+  forgetPostHog(token);
+}
+
+/**
  * Loads and initializes posthog-js, or does nothing at all (no import, no
- * network call) if any gate fails: no key, an /admin/* path, or this
- * browser is flagged internal. Call once, after the caller's own deferred-
- * load trigger fires (e.g. useDeferredMapLoad) — this function does no
- * deferral of its own, so it stays a plain, testable async function rather
- * than duplicating that hook's timer/interaction logic. The SAME gate that
- * blocks event capture on /admin/* and opted-out devices also blocks
- * session replay: recording only starts inside posthog.init(), which these
- * three checks return before ever reaching.
+ * network call) if any gate fails: no key, an /admin/* path, internal device,
+ * or visitor opted out / DNT / GPC.
  */
 export async function initAnalytics(options: InitAnalyticsOptions = {}): Promise<void> {
-  // `/?internal=off` (#485 comment, 2026-09-26) — the documented escape
-  // hatch off Kyle's own opt-out flag. Checked unconditionally, before the
-  // key/admin/internal gates below: clearing local state is harmless even
-  // with no key configured, and it must work regardless of whether THIS
-  // page load goes on to init PostHog.
   const search = options.search ?? (typeof window !== "undefined" ? window.location.search : "");
   if (new URLSearchParams(search).get("internal") === "off") {
     clearInternalDeviceFlag();
@@ -304,78 +337,96 @@ export async function initAnalytics(options: InitAnalyticsOptions = {}): Promise
   const key = options.key ?? process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const pathname =
     options.pathname ?? (typeof window !== "undefined" ? window.location.pathname : "");
-  // No key (local dev, tests, Lighthouse CI), /admin, or Kyle's own device:
-  // a total no-op, and anything queued before now is dropped unsent.
+
+  // Opted out, DNT, or GPC: never load posthog-js and wipe any leftover cookie/storage.
+  if (!isTrackingAllowed()) {
+    teardownAnalytics(key);
+    return;
+  }
+
   if (!key || isAdminPath(pathname) || isInternalDevice()) {
     pending = null;
     return;
   }
 
+  if (client) return;
+
+  if (onAlertTokenPage(pathname)) {
+    alertTokenSeen = true;
+  }
+
+  const canPersist = !alertTokenSeen && localStorageWorks();
+  returningVisit = canPersist ? readAndMarkReturning() : false;
+
   const posthog = (await import("posthog-js")).default as unknown as PostHogClient;
+  // Re-check consent in case the visitor clicked Opt out while posthog-js was downloading.
+  if (!isTrackingAllowed()) {
+    forgetPostHog(key);
+    pending = null;
+    return;
+  }
+
   posthog.init(key, {
     api_host: "/ingest",
-    // Tab-only: the visit ID lives in sessionStorage, never a cookie (see
-    // header). Where sessionStorage is refused, memory, never posthog-js's
-    // own fallback to localStorage and cookies, which would outlive the tab.
-    persistence: sessionStorageWorks() ? "sessionStorage" : "memory",
+    ui_host: "https://us.posthog.com",
+    // First-party cookie + localStorage on ordinary public pages (#971);
+    // memory-only on alert bearer-token pages or when storage is refused.
+    persistence: canPersist ? "localStorage+cookie" : "memory",
+    cross_subdomain_cookie: false,
     person_profiles: "never",
     autocapture: true,
-    // No PostHog surveys exist (project 630731 has zero, checked 2026-09-29) and
-    // the site never renders one, yet posthog-js fetched its ~30 KB surveys.js
-    // bundle on every page whenever the project's surveys flag was on. Turning
-    // it off only skips that download; it changes nothing that is collected.
+    // Owned by client config (project-level capture_dead_clicks stays false) so
+    // only bundles with before_send element-text scrubbing capture dead clicks.
+    capture_dead_clicks: true,
     disable_surveys: true,
     capture_pageview: "history_change",
-    // #861: the gates above only see the FIRST page. A visitor who then
-    // follows a link into /admin stays on the same page load, and
-    // history_change pageviews, autocapture and replay would keep running.
-    // Every one of those (replay's $snapshot batches included) goes through
-    // before_send, which reads the address at send time, so the move is
-    // caught before any React effect could run: drop the event, stop the
-    // recorder, and send nothing more from this page load.
-    before_send: (event: unknown) => {
-      if (stoppedForAdmin) return null;
-      if (!isAdminPath(window.location.pathname)) return event;
-      stoppedForAdmin = true;
-      client = null;
-      pending = null;
-      posthog.stopSessionRecording();
-      return null;
+    before_send: (rawEvent: unknown) => {
+      if (stoppedForAdmin || !isTrackingAllowed()) return null;
+      const currentPath = typeof window !== "undefined" ? window.location.pathname : pathname;
+      if (isAdminPath(currentPath)) {
+        stoppedForAdmin = true;
+        client = null;
+        pending = null;
+        posthog.stopSessionRecording();
+        return null;
+      }
+      if (onAlertTokenPage(currentPath)) {
+        alertTokenSeen = true;
+      }
+      const sensitivePage = alertTokenSeen || isSensitivePath(currentPath);
+      const scrubbed = scrubPostHogEvent(rawEvent, { sensitivePage });
+      if (
+        scrubbed !== null &&
+        typeof scrubbed === "object" &&
+        "properties" in scrubbed &&
+        scrubbed.properties !== null &&
+        typeof scrubbed.properties === "object"
+      ) {
+        const props = scrubbed.properties as Record<string, unknown>;
+        Object.assign(props, coarseContext());
+      } else if (scrubbed !== null && typeof scrubbed === "object") {
+        (scrubbed as Record<string, unknown>).properties = coarseContext();
+      }
+      return scrubbed;
     },
-    // Session replay is ON (Kyle, 2026-09-26 — reverses the issue's original
-    // "replay OFF" default; see #681, the admin dashboard mockup). Still
-    // behind this same deferred initAnalytics() call, so it costs nothing
-    // on first paint — the recorder's own JS loads inside posthog-js's
-    // lazy-recorder chunk, fetched only once init() runs post-idle.
     disable_session_recording: false,
     session_recording: {
-      // maskAllInputs (posthog-js default: true) already masks the typed
-      // VALUE of every input/textarea, including the search box — kept
-      // explicit here rather than relying on the library default, so a
-      // future posthog-js major that flips its own default can't silently
-      // start recording keystrokes. No maskTextSelector needed on top of
-      // it: that option masks rendered non-input TEXT NODES (e.g. a card
-      // number shown on the page), a different surface from input values.
       maskAllInputs: true,
       sampleRate: SESSION_REPLAY_SAMPLE_RATE,
       blockSelector: REPLAY_BLOCK_SELECTOR,
     },
-    // Exception and dead-click autocapture are switched on in the PostHog
-    // project settings (#919); posthog-js follows the project when these
-    // options are left unset, so they are deliberately absent here.
   });
-  // Registered straight after init(): posthog-js sends the first pageview on
-  // a timer, so these ride on it too.
-  posthog.register(deviceFacts());
-  // register_once keeps the tab's first answer (it persists in
-  // sessionStorage), so a first visit's second page doesn't flip to true.
-  posthog.register_once({ returning: readAndMarkReturning() });
-  // Location permission as it stands before any prompt; query() never asks.
-  // Async, so the first pageview may go without it.
+
+  // Ensure an earlier same-tab opt-out is cleared if the visitor opted back in on /privacy.
+  posthog.opt_in_capturing?.();
+
   navigator.permissions
     ?.query({ name: "geolocation" })
-    .then((status) => posthog.register({ geo_permission: status.state }))
+    .then((status) => {
+      geoPermissionState = status.state;
+    })
     .catch(() => {});
+
   client = posthog;
   for (const [name, props] of pending ?? []) posthog.capture(name, props);
   pending = null;

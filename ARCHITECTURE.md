@@ -936,7 +936,11 @@ string is stripped (`redact_query_string: true`), because alert confirm/stop
 links carry a live subscription token in `?t=`. Cloudflare's per-request
 invocation records are off, because they store every request header, client
 IP included. Measured on a probe Worker 2026-10-22: no headers and no IP
-appear in the stored events.
+appear in the stored events. Since #971, `custom-worker.ts` and
+`src/instrumentation.ts` also copy scrubbed server errors (`src/lib/posthogError.ts`)
+and console/logger lines (`src/lib/posthogLogs.ts`) to PostHog Error Tracking and
+PostHog Logs, and `src/lib/posthogServerEvent.ts` emits anonymous server counts
+(random UUID, `$process_person_profile: false`, `$geoip_disable: true`).
 
 ---
 
@@ -1962,8 +1966,9 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   `/admin/places?show=review`, and the third is pending photos + sponsor
   requests, linking to `/admin/boxes?show=review`), a **Visitors** section reading
   Cloudflare's GraphQL Analytics API server-side (`cfAnalytics.ts` — the
-  ONLY source of unique-visitor numbers in this app; PostHog keeps
-  no ID past the browser tab and makes no person profiles — AGENTS.md
+  in-app admin dashboard's visitor total source, while PostHog uses a first-party
+  anonymous cookie with `person_profiles: "never"` for funnels, retention, replay,
+  errors, and logs — AGENTS.md
   "Scheduled jobs and observability", PostHog bullet), a **Blessing boxes** numbers section reusing
   `boxStats.ts` (the
   same math the public Boxes page uses), and a **Map data health** section

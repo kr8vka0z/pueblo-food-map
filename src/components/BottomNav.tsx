@@ -182,6 +182,7 @@ export default function BottomNav({
             disabled={isLocating}
             aria-busy={isLocating}
             data-testid="nav-near-me"
+            data-attr="nav-near-me"
             className={ITEM_CLASS + " " + colorFor(false)}
           >
             {nearMeIcon}
@@ -206,6 +207,7 @@ export default function BottomNav({
             }}
             aria-pressed={boxesActive}
             data-testid="nav-boxes"
+            data-attr="nav-boxes"
             className={
               ITEM_CLASS + " " + (boxesActive ? "text-[var(--color-cat-blessing)]" : colorFor(false))
             }
@@ -226,6 +228,7 @@ export default function BottomNav({
             prefetch={false}
             onClick={() => void track(EVENTS.NAV_TAB, { tab: "help" })}
             data-testid="nav-resources"
+            data-attr="nav-help"
             aria-current={onResourcesPage ? "page" : undefined}
             className={ITEM_CLASS + " " + colorFor(onResourcesPage)}
           >

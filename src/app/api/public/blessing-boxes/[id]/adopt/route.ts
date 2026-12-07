@@ -43,6 +43,7 @@ import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import { resolveEmailOrigin } from "@/lib/alertOrigin";
 import { logFormFailure } from "@/lib/logger";
+import { dispatchServerEvent, SERVER_EVENTS } from "@/lib/posthogServerEvent";
 import { insertAdopterApplication, sendAdopterConfirmEmail } from "@/lib/boxAdopters";
 import { checkAlertEmailFloodCaps } from "@/lib/boxAlerts";
 import { sanitizeDisplayName } from "@/lib/displayNameHygiene";
@@ -170,5 +171,6 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "send_failed" }, { status: 502 });
   }
 
+  dispatchServerEvent(SERVER_EVENTS.FORM_SUBMITTED, { form: "adopt" });
   return NextResponse.json({ ok: true });
 }

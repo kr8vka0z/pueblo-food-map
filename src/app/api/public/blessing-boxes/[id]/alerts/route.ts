@@ -56,6 +56,7 @@ import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { isValidEmail, normalizeEmail } from "@/lib/email";
 import { resolveEmailOrigin } from "@/lib/alertOrigin";
 import { logFormFailure } from "@/lib/logger";
+import { dispatchServerEvent, SERVER_EVENTS } from "@/lib/posthogServerEvent";
 import { checkAlertEmailFloodCaps, sendGiverConfirmEmail, upsertGiverSubscription } from "@/lib/boxAlerts";
 import { resolveEmailLang } from "@/lib/i18n";
 import { parsePublicPost } from "@/lib/publicRequest";
@@ -162,5 +163,6 @@ export async function POST(
 
   // Same generic response on EVERY branch (new/resend/noop/reactivate),
   // and now at the same SPEED too (item 4) — see this file's own header.
+  dispatchServerEvent(SERVER_EVENTS.FORM_SUBMITTED, { form: "alerts" });
   return NextResponse.json({ ok: true });
 }

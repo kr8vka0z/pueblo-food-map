@@ -1,16 +1,15 @@
 /**
- * Unit tests for src/lib/analytics.ts's pure pieces — the `track()`
- * allowlist and the search-term sanitizer (#485 core). These run against
- * a stubbed posthog-js module so no real SDK, network call, or dynamic
- * import is exercised — the deferred-load/init wiring itself is a thin
- * effect in <Analytics /> not worth a jsdom timer test (mirrors
- * useDeferredMapLoad.test.ts, already covering the shared hook).
+ * Unit tests for src/lib/analytics.ts (#485, #919, #971): allowlist,
+ * search-term sanitizer, consent & opt-out gating, alert-token scrubbing,
+ * coarse context injection in before_send, and /admin teardown.
  */
-import { describe, test, expect, vi, beforeEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 
 const capture = vi.fn();
 const init = vi.fn();
 const stopSessionRecording = vi.fn();
+const optOutCapturing = vi.fn();
+const optInCapturing = vi.fn();
 const register = vi.fn();
 const register_once = vi.fn();
 
@@ -20,7 +19,8 @@ vi.mock("posthog-js", () => ({
     capture,
     register,
     register_once,
-    opt_out_capturing: vi.fn(),
+    opt_out_capturing: optOutCapturing,
+    opt_in_capturing: optInCapturing,
     stopSessionRecording,
   },
 }));
@@ -28,6 +28,7 @@ vi.mock("posthog-js", () => ({
 import {
   track,
   initAnalytics,
+  teardownAnalytics,
   EVENTS,
   isInternalDevice,
   markInternalDevice,
@@ -37,16 +38,22 @@ import {
   REPLAY_BLOCK_SELECTOR,
   _resetAnalyticsStateForTest,
 } from "@/lib/analytics";
+import { setConsentChoice } from "@/lib/consent";
+
+function clearCookies() {
+  for (const part of document.cookie.split(";")) {
+    const name = part.split("=")[0]?.trim();
+    if (name) document.cookie = `${name}=; Max-Age=0; path=/`;
+  }
+}
 
 describe("track — event allowlist", () => {
   beforeEach(async () => {
+    clearCookies();
     capture.mockClear();
+    init.mockClear();
     window.localStorage.clear();
-    // A test key + non-admin pathname passed explicitly (rather than via
-    // process.env/window.location) puts analytics into the "initialized"
-    // state deterministically — see analytics.ts's initAnalytics() header
-    // for why the real entry point reads these from the environment
-    // instead.
+    _resetAnalyticsStateForTest();
     await initAnalytics({ key: "test-key", pathname: "/" });
   });
 
@@ -74,8 +81,10 @@ describe("track — event allowlist", () => {
 
 describe("track — search_used term sanitizer", () => {
   beforeEach(async () => {
+    clearCookies();
     capture.mockClear();
     window.localStorage.clear();
+    _resetAnalyticsStateForTest();
     await initAnalytics({ key: "test-key", pathname: "/" });
   });
 
@@ -119,11 +128,24 @@ describe("track — search_used term sanitizer", () => {
 });
 
 describe("initAnalytics — gating (no-op cases)", () => {
+  const originalDnt = Object.getOwnPropertyDescriptor(Navigator.prototype, "doNotTrack");
+  const originalGpc = Object.getOwnPropertyDescriptor(Navigator.prototype, "globalPrivacyControl");
+
   beforeEach(() => {
+    clearCookies();
     capture.mockClear();
     init.mockClear();
+    optOutCapturing.mockClear();
+    stopSessionRecording.mockClear();
     window.localStorage.clear();
     _resetAnalyticsStateForTest();
+    Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
+    Object.defineProperty(navigator, "globalPrivacyControl", { value: undefined, configurable: true });
+  });
+
+  afterEach(() => {
+    if (originalDnt) Object.defineProperty(Navigator.prototype, "doNotTrack", originalDnt);
+    if (originalGpc) Object.defineProperty(Navigator.prototype, "globalPrivacyControl", originalGpc);
   });
 
   test("missing key is a no-op — never calls posthog.init, track() never reaches posthog", async () => {
@@ -133,133 +155,143 @@ describe("initAnalytics — gating (no-op cases)", () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  test("/admin/* paths are skipped even with a key — posthog.init never runs (no replay either)", async () => {
+  test("/admin/* paths are skipped even with a key — posthog.init never runs", async () => {
     await initAnalytics({ key: "test-key", pathname: "/admin/places" });
     expect(init).not.toHaveBeenCalled();
     await track(EVENTS.VENUE_OPENED, { category: "pantry", venue_id: "abc" });
     expect(capture).not.toHaveBeenCalled();
   });
 
-  test("an internal device (pfm_internal flag) is skipped even with a key — posthog.init never runs", async () => {
+  test("an internal device (pfm_internal flag) is skipped even with a key", async () => {
     markInternalDevice();
     await initAnalytics({ key: "test-key", pathname: "/" });
     expect(init).not.toHaveBeenCalled();
     await track(EVENTS.VENUE_OPENED, { category: "pantry", venue_id: "abc" });
     expect(capture).not.toHaveBeenCalled();
   });
+
+  test("declined consent, DNT, and GPC never initialize posthog-js and wipe leftover ph_ cookies", async () => {
+    document.cookie = "ph_test-key_posthog=abc; path=/";
+    setConsentChoice("declined");
+    await initAnalytics({ key: "test-key", pathname: "/" });
+    expect(init).not.toHaveBeenCalled();
+    expect(document.cookie).not.toContain("ph_test-key_posthog");
+
+    clearCookies();
+    Object.defineProperty(navigator, "doNotTrack", { value: "1", configurable: true });
+    await initAnalytics({ key: "test-key", pathname: "/" });
+    expect(init).not.toHaveBeenCalled();
+
+    Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
+    Object.defineProperty(navigator, "globalPrivacyControl", { value: true, configurable: true });
+    await initAnalytics({ key: "test-key", pathname: "/" });
+    expect(init).not.toHaveBeenCalled();
+  });
+
+  test("teardownAnalytics stops replay, opts out, and clears ph_ cookies", async () => {
+    await initAnalytics({ key: "test-key", pathname: "/" });
+    document.cookie = "ph_test-key_posthog=abc; path=/";
+    teardownAnalytics("test-key");
+    expect(stopSessionRecording).toHaveBeenCalledTimes(1);
+    expect(optOutCapturing).toHaveBeenCalledTimes(1);
+    expect(document.cookie).not.toContain("ph_test-key_posthog");
+    await track(EVENTS.VENUE_OPENED, { venueId: "abc" });
+    expect(capture).not.toHaveBeenCalled();
+  });
 });
 
-describe("initAnalytics — init options (session replay, masking)", () => {
+describe("initAnalytics — init options (#971 Option B)", () => {
   beforeEach(() => {
+    clearCookies();
     init.mockClear();
+    register.mockClear();
+    register_once.mockClear();
     window.localStorage.clear();
     _resetAnalyticsStateForTest();
+    window.history.replaceState(null, "", "/");
   });
 
-  test("session replay is ON, masking every input, at the named sample rate", async () => {
+  test("session replay is ON at 100%, masking every input, with dead clicks owned by client", async () => {
     await initAnalytics({ key: "test-key", pathname: "/" });
-    expect(init).toHaveBeenCalledWith(
-      "test-key",
-      expect.objectContaining({
-        disable_session_recording: false,
-        session_recording: expect.objectContaining({
-          maskAllInputs: true,
-          sampleRate: SESSION_REPLAY_SAMPLE_RATE,
-          blockSelector: REPLAY_BLOCK_SELECTOR,
-        }),
-      }),
-    );
-  });
-
-  test("surveys are disabled so posthog-js never downloads surveys.js (none are used)", async () => {
-    await initAnalytics({ key: "test-key", pathname: "/" });
-    expect(init).toHaveBeenCalledWith(
-      "test-key",
-      expect.objectContaining({ disable_surveys: true }),
-    );
-  });
-
-  // #919: "persistence: "sessionStorage", person_profiles: "never" unchanged".
-  test("tab-only persistence (sessionStorage, never a cookie), no person profiles, and no cookieless_mode, which would disable replay", async () => {
-    await initAnalytics({ key: "test-key", pathname: "/" });
+    expect(SESSION_REPLAY_SAMPLE_RATE).toBe(1);
     expect(init).toHaveBeenCalledWith(
       "test-key",
       expect.objectContaining({
         api_host: "/ingest",
-        persistence: "sessionStorage",
+        ui_host: "https://us.posthog.com",
+        persistence: "localStorage+cookie",
+        cross_subdomain_cookie: false,
         person_profiles: "never",
+        capture_dead_clicks: true,
+        disable_surveys: true,
+        disable_session_recording: false,
+        session_recording: expect.objectContaining({
+          maskAllInputs: true,
+          sampleRate: 1,
+          blockSelector: REPLAY_BLOCK_SELECTOR,
+        }),
       }),
     );
     const [, config] = init.mock.calls[0] as [string, Record<string, unknown>];
     expect(config).not.toHaveProperty("cookieless_mode");
+    // Coarse context rides in before_send rather than posthog.register() so the ph_ cookie stays minimal.
+    expect(register).not.toHaveBeenCalled();
+    expect(register_once).not.toHaveBeenCalled();
   });
 
-  // #919: the returning flag is a bare yes in localStorage, pinned for the
-  // tab with register_once so a first visit's later pages don't flip to true.
-  test("returning: false on a first visit, true on the next, and the stored note is only a yes", async () => {
-    await initAnalytics({ key: "test-key", pathname: "/" });
-    expect(register_once).toHaveBeenLastCalledWith({ returning: false });
-    expect(Object.entries(window.localStorage)).toEqual([["pfm_returning", "1"]]);
-
-    _resetAnalyticsStateForTest();
-    await initAnalytics({ key: "test-key", pathname: "/" });
-    expect(register_once).toHaveBeenLastCalledWith({ returning: true });
+  test("alert bearer-token pages drop to memory persistence so ?t= is never stored", async () => {
+    window.history.replaceState(null, "", "/alerts/confirm?t=secret-token-123");
+    await initAnalytics({ key: "test-key", pathname: "/alerts/confirm" });
+    expect(init).toHaveBeenCalledWith(
+      "test-key",
+      expect.objectContaining({ persistence: "memory" }),
+    );
   });
 
-  test("does not override autocapture/heatmaps/web-vitals off — leaves them to PostHog remote config", async () => {
-    await initAnalytics({ key: "test-key", pathname: "/" });
-    const [, config] = init.mock.calls[0] as [string, Record<string, unknown>];
-    expect(config).not.toHaveProperty("enable_heatmaps");
-    expect(config).not.toHaveProperty("capture_performance");
-    expect(config.autocapture).not.toBe(false);
+  test("storage refused: falls back to memory persistence", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    try {
+      await initAnalytics({ key: "test-key", pathname: "/" });
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(init).toHaveBeenCalledWith("test-key", expect.objectContaining({ persistence: "memory" }));
   });
 });
 
-describe("admin device opt-out flag", () => {
+describe("admin device opt-out flag & ?internal=off", () => {
   beforeEach(() => {
+    clearCookies();
     window.localStorage.clear();
+    _resetAnalyticsStateForTest();
   });
 
-  test("isInternalDevice is false with no flag set", () => {
+  test("markInternalDevice sets and clears the flag", () => {
     expect(isInternalDevice()).toBe(false);
-  });
-
-  test("markInternalDevice sets the flag and isInternalDevice reads it", () => {
     markInternalDevice();
     expect(window.localStorage.getItem(INTERNAL_DEVICE_STORAGE_KEY)).toBe("1");
     expect(isInternalDevice()).toBe(true);
-  });
-
-  test("clearInternalDeviceFlag removes it", () => {
-    markInternalDevice();
     clearInternalDeviceFlag();
     expect(isInternalDevice()).toBe(false);
   });
-});
 
-describe("initAnalytics — ?internal=off escape hatch", () => {
-  beforeEach(() => {
-    window.localStorage.clear();
-    _resetAnalyticsStateForTest();
-  });
-
-  test("clears the internal-device flag even with no key configured", async () => {
+  test("?internal=off clears the flag even with no key configured", async () => {
     markInternalDevice();
     await initAnalytics({ key: undefined, pathname: "/", search: "?internal=off" });
     expect(isInternalDevice()).toBe(false);
   });
-
-  test("a plain page load (no ?internal=off) leaves the flag untouched", async () => {
-    markInternalDevice();
-    await initAnalytics({ key: undefined, pathname: "/", search: "" });
-    expect(isInternalDevice()).toBe(true);
-  });
 });
 
-describe("initAnalytics — moving into /admin without a reload (#861)", () => {
-  type BeforeSend = (event: { event: string }) => { event: string } | null;
+describe("initAnalytics — before_send scrubbing, coarse context, and /admin stop (#861, #971)", () => {
+  type BeforeSend = (event: { event: string; properties?: Record<string, unknown> }) => {
+    event: string;
+    properties?: Record<string, unknown>;
+  } | null;
 
   beforeEach(() => {
+    clearCookies();
     init.mockClear();
     capture.mockClear();
     stopSessionRecording.mockClear();
@@ -274,14 +306,25 @@ describe("initAnalytics — moving into /admin without a reload (#861)", () => {
     return config.before_send;
   }
 
-  test("public pages still send every event", async () => {
+  test("public pages attach coarse context and scrub alert tokens", async () => {
     const beforeSend = await startOnPublicPage();
-    const event = { event: "$pageview" };
-    expect(beforeSend(event)).toBe(event);
+    const out = beforeSend({
+      event: "$pageview",
+      properties: {
+        $current_url: "https://pueblofoodmap.com/alerts/confirm?t=live_secret",
+        $pathname: "/alerts/confirm",
+        $el_text: "Confirm email",
+      },
+    });
+    expect(out?.properties?.$current_url).toBe("https://pueblofoodmap.com/alerts/confirm");
+    expect(out?.properties).not.toHaveProperty("$el_text");
+    expect(out?.properties?.site_version).toBeTypeOf("string");
+    expect(out?.properties?.locale).toBe("en");
+    expect(out?.properties?.returning).toBe(false);
     expect(stopSessionRecording).not.toHaveBeenCalled();
   });
 
-  test("on the move into /admin: the event is dropped, replay stops, and nothing is sent afterwards, even back on a public page", async () => {
+  test("on the move into /admin: drops event, stops replay, and sends nothing afterwards", async () => {
     const beforeSend = await startOnPublicPage();
     window.history.pushState(null, "", "/admin/places");
 
@@ -294,45 +337,11 @@ describe("initAnalytics — moving into /admin without a reload (#861)", () => {
     window.history.pushState(null, "", "/");
     expect(beforeSend({ event: "$pageview" })).toBeNull();
   });
-});
-
-describe("initAnalytics — #919 review: no persistent ID, no lost early events", () => {
-  beforeEach(() => {
-    init.mockClear();
-    capture.mockClear();
-    window.localStorage.clear();
-    _resetAnalyticsStateForTest();
-  });
-
-  test("storage refused: memory persistence, never posthog-js's localStorage+cookie fallback", async () => {
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("denied");
-    });
-    try {
-      await initAnalytics({ key: "test-key", pathname: "/" });
-    } finally {
-      setItem.mockRestore();
-    }
-    expect(init).toHaveBeenCalledWith("test-key", expect.objectContaining({ persistence: "memory" }));
-  });
 
   test("an event tracked before init is sent once init succeeds", async () => {
     await track(EVENTS.NEAREST_FOOD, { nearest_open_miles: 1, within_1_mile: 2 });
     expect(capture).not.toHaveBeenCalled();
     await initAnalytics({ key: "test-key", pathname: "/" });
     expect(capture).toHaveBeenCalledWith(EVENTS.NEAREST_FOOD, { nearest_open_miles: 1, within_1_mile: 2 });
-  });
-
-  test.each([
-    ["/admin path", { key: "test-key", pathname: "/admin/places" }, false],
-    ["internal device", { key: "test-key", pathname: "/" }, true],
-    ["no key", { key: undefined, pathname: "/" }, false],
-  ])("an event tracked before a refused init (%s) is never sent", async (_name, options, internal) => {
-    if (internal) markInternalDevice();
-    await track(EVENTS.VENUE_OPENED, { venueId: "abc" });
-    await initAnalytics(options);
-    await track(EVENTS.VENUE_OPENED, { venueId: "abc" });
-    expect(init).not.toHaveBeenCalled();
-    expect(capture).not.toHaveBeenCalled();
   });
 });

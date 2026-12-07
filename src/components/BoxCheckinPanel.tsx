@@ -544,6 +544,9 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
       turnstile.reset();
 
       const data = (await res.json()) as { ok: boolean };
+      if (data.ok) {
+        void track(EVENTS.BOX_NEEDS_SUBMITTED, { boxId, count: needs.length, needs });
+      }
       setNeedsSubmitState(data.ok ? "success" : "error");
     } catch {
       setNeedsSubmitState("error");

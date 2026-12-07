@@ -25,18 +25,49 @@
  * before the unchanged analytics paragraph.
  */
 
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { t } from "@/lib/i18n";
 import { useLocale } from "@/lib/LocaleContext";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { pageDocumentTitle } from "@/lib/site";
+import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import {
+  getConsentChoice,
+  hasBrowserOptOutSignal,
+  setConsentChoice,
+  subscribeConsentChange,
+} from "@/lib/consent";
+import { initAnalytics, teardownAnalytics } from "@/lib/analytics";
 import SiteFooter from "@/components/SiteFooter";
+
+type AnalyticsChoiceState = "browser" | "off" | "on";
+
+function readChoiceState(): AnalyticsChoiceState {
+  if (hasBrowserOptOutSignal()) return "browser";
+  return getConsentChoice() === "declined" ? "off" : "on";
+}
 
 export default function PrivacyContent() {
   const { locale } = useLocale();
   // <title> follows locale client-side (#589) — privacy.heading's EN value
   // ("Privacy") matches page.tsx's metadata title exactly.
   useDocumentTitle(pageDocumentTitle(t("privacy.heading", locale)));
+  const choiceState = useSyncExternalStore(
+    subscribeConsentChange,
+    readChoiceState,
+    () => "on" as AnalyticsChoiceState,
+  );
+
+  function handleOptOut() {
+    teardownAnalytics();
+    setConsentChoice("declined");
+  }
+
+  function handleOptIn() {
+    setConsentChoice("accepted");
+    void initAnalytics();
+  }
 
   return (
     <main className="flex flex-col min-h-screen bg-[var(--color-bone-50)]">
@@ -120,6 +151,57 @@ export default function PrivacyContent() {
         <p className="text-sm text-[var(--color-ink-700)] leading-relaxed mt-6">
           {t("privacy.analytics", locale)}
         </p>
+
+        <section
+          aria-labelledby="privacy-analytics-choice"
+          className="mt-6 rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] bg-white p-4"
+        >
+          <h2 id="privacy-analytics-choice" className="text-base font-semibold text-[var(--color-ink-900)]">
+            {t("privacy.analyticsChoice.heading", locale)}
+          </h2>
+          <p className="mt-1.5 text-sm text-[var(--color-ink-700)] leading-relaxed">
+            {choiceState === "browser"
+              ? t("privacy.analyticsChoice.statusBrowser", locale)
+              : choiceState === "off"
+                ? t("privacy.analyticsChoice.statusOff", locale)
+                : t("privacy.analyticsChoice.statusOn", locale)}
+          </p>
+          {choiceState !== "browser" && (
+            <div className="mt-3">
+              {choiceState === "on" ? (
+                <button
+                  type="button"
+                  data-attr="privacy-analytics-opt-out"
+                  onClick={handleOptOut}
+                  className={
+                    "inline-flex min-h-12 items-center justify-center rounded-[var(--radius-md)] " +
+                    "border border-[var(--color-ink-400)] bg-white px-4 text-sm font-semibold text-[var(--color-ink-700)] " +
+                    "transition-colors duration-150 hover:bg-[var(--color-bone-100)] " +
+                    PRESS_FEEDBACK + " " +
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] focus-visible:ring-offset-2"
+                  }
+                >
+                  {t("privacy.analyticsChoice.optOutButton", locale)}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-attr="privacy-analytics-opt-in"
+                  onClick={handleOptIn}
+                  className={
+                    "inline-flex min-h-12 items-center justify-center rounded-[var(--radius-md)] " +
+                    "bg-[var(--color-sage-600)] px-4 text-sm font-semibold text-[var(--color-bone-50)] " +
+                    "transition-colors duration-150 hover:bg-[var(--color-sage-700)] " +
+                    PRESS_FEEDBACK + " " +
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] focus-visible:ring-offset-2"
+                  }
+                >
+                  {t("privacy.analyticsChoice.optInButton", locale)}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
       </div>
 
       <SiteFooter />

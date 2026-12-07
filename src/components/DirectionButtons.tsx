@@ -702,6 +702,7 @@ export default function DirectionButtons({
           href={busUrl}
           target="_blank"
           rel="noopener noreferrer"
+          data-attr="directions-bus"
           onClick={() => void track(EVENTS.DIRECTIONS_CLICKED, { mode: "bus", venueId: venue.id, surface: "map" })}
           aria-label={t("directions.busAriaLabel", locale, { name: venue.name })}
           className={externalClass}
@@ -714,6 +715,7 @@ export default function DirectionButtons({
           href={driveUrl}
           target="_blank"
           rel="noopener noreferrer"
+          data-attr="directions-drive"
           onClick={() => void track(EVENTS.DIRECTIONS_CLICKED, { mode: "drive", venueId: venue.id, surface: "map" })}
           aria-label={t("directions.driveAriaLabel", locale, { name: venue.name })}
           className={externalClass}

@@ -35,6 +35,7 @@ import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { pageDocumentTitle } from "@/lib/site";
 import PageNav, { PAGE_NAV_CLEARANCE } from "@/components/PageNav";
 import SiteFooter from "@/components/SiteFooter";
+import { EVENTS, track } from "@/lib/analytics";
 
 type AlertsStopResult = "checking" | "stopped" | "invalid" | "unavailable";
 
@@ -68,7 +69,10 @@ export default function AlertsStopContent({ token }: { token: string }) {
   useEffect(() => {
     if (!token || startedRef.current) return;
     startedRef.current = true;
-    void stopByToken(token).then(setResult);
+    void stopByToken(token).then((next) => {
+      if (next === "stopped") void track(EVENTS.BOX_ALERT_STOPPED);
+      setResult(next);
+    });
   }, [token]);
 
   async function handleUndo() {

@@ -209,6 +209,7 @@ export default function SplashScreen({ onPrimary, pending, onTour }: SplashScree
             <button
               type="button"
               lang="en"
+              data-attr="splash-near-me-en"
               onClick={() => handleCtaClick('en')}
               className={[
                 'w-full rounded-[var(--radius-md)] px-6 py-4 md:py-5',
@@ -234,6 +235,7 @@ export default function SplashScreen({ onPrimary, pending, onTour }: SplashScree
             <button
               type="button"
               lang="es"
+              data-attr="splash-near-me-es"
               onClick={() => handleCtaClick('es')}
               className={[
                 'w-full rounded-[var(--radius-md)] px-4 sm:px-6 py-4 md:py-5',
@@ -254,6 +256,7 @@ export default function SplashScreen({ onPrimary, pending, onTour }: SplashScree
             {onTour && (
               <button
                 type="button"
+                data-attr="splash-tour"
                 onClick={onTour}
                 className={[
                   'w-full min-h-12 rounded-[var(--radius-md)] px-4 py-3',

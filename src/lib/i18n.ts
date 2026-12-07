@@ -582,15 +582,26 @@ const enClient: Record<string, string> = {
   // described without naming (Turnstile) or didn't mention at all (Mapbox).
   "privacy.other.heading": "Other services we use",
   "privacy.other.body": "We use Mapbox to show the map. Loading it shares your IP address with Mapbox, and if you get walking directions, your location too. We use Cloudflare Turnstile on our forms and box check-ins to block spam; it checks some information about your device and browser.",
-  // PostHog + Cloudflare Web Analytics disclosure (#485, rewritten for #919;
-  // wording approved by Kyle 2026-11-13). Each promise maps to code: the
-  // tab-only visit ID is posthog-js's sessionStorage persistence and the
-  // yes/no note is the `pfm_returning` localStorage flag (analytics.ts);
-  // "IP used only for the city" is the /ingest relay sending CF-Connecting-IP
-  // (ingestTarget.ts) plus PostHog's "Discard client IP data" setting; "only
-  // how far" is nearest_food sending distances alone; typing is hidden by
-  // replay's maskAllInputs. Change the code and this text together.
-  "privacy.analytics": "We use PostHog and Cloudflare Web Analytics to see how people use the map: which pages are viewed, taps on the map and its filters, the words people search for (only searches used often are ever looked at, never a single search, so we can find places we're missing), errors that break the page, and a recording of on-screen activity to help us improve the site. Anything you type is always hidden from that recording. PostHog keeps a random number in your browser until you close the tab, so it can tell which pages were one visit, and a yes or no note that this browser has visited before. Neither one holds your name or anything about you, and neither is a cookie. Your IP address is used only to look up your city, then thrown away. If you share your location, we record only how far the nearest open place is, never where you are. We never see what you type into a form or who you are.",
+  // PostHog + Cloudflare Web Analytics disclosure (#485, #919, updated for #971
+  // when Kyle approved Option B: first-party PostHog cookie + bilingual notice,
+  // 100% masked replay, anonymous server counts and error reporting). Every
+  // promise maps directly to code: persistence "localStorage+cookie" with
+  // cross_subdomain_cookie: false and person_profiles: "never"; opt-out + DNT/GPC
+  // via src/lib/consent.ts; IP used only for city lookup then discarded; alert
+  // link tokens stripped before anything leaves the browser; typing hidden by
+  // maskAllInputs and ph-no-capture. Change the code and this text together.
+  "privacy.analytics": "We use PostHog and Cloudflare Web Analytics to see how people use the map: which pages are viewed, taps on the map and its filters, the words people search for (only searches used often are ever looked at, never a single search, so we can find places we're missing), errors that break the page, and a recording of on-screen activity to help us improve the site. Anything you type is always hidden from that recording, and private email-alert links are stripped before anything is sent. PostHog stores a first-party cookie and browser storage note with a random number so a reload or return visit counts as the same anonymous visitor; it never holds your name, email, or a personal profile. Your IP address is used only to look up your approximate city, then thrown away. If you share your location, we record only how far the nearest open place is, never where you are. Our server also sends anonymous error reports and plain counts (such as form submissions, box check-ins, and site health) with no personal details. You can opt out of PostHog anytime below or in the cookie notice, and we automatically honor Do Not Track and Global Privacy Control.",
+  "privacy.analyticsChoice.heading": "Your analytics choice",
+  "privacy.analyticsChoice.statusOn": "PostHog analytics cookies are currently on for this browser.",
+  "privacy.analyticsChoice.statusOff": "You have opted out. PostHog analytics cookies are off and cleared for this browser.",
+  "privacy.analyticsChoice.statusBrowser": "Your browser has Do Not Track or Global Privacy Control turned on, so PostHog analytics is automatically off.",
+  "privacy.analyticsChoice.optOutButton": "Opt out of analytics",
+  "privacy.analyticsChoice.optInButton": "Allow analytics",
+  "cookieNotice.ariaLabel": "Cookie notice",
+  "cookieNotice.text": "We use cookies to see how the site is used.",
+  "cookieNotice.privacyLink": "Privacy policy",
+  "cookieNotice.optOut": "Opt out",
+  "cookieNotice.accept": "Sounds good",
 
   // Directions (#134) — Walk / Bus / Drive buttons on venue detail cards
   "directions.walk": "Walk",

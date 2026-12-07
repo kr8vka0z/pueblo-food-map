@@ -117,7 +117,9 @@
     "ANALYTICS_EXCLUDED_IPS": "66.33.12.72,2607:3640:121:e110::/64",
     "CF_ANALYTICS_ACCOUNT_ID": "8878836432b8b59274b8d0c711901d20",
     "POSTHOG_PROJECT_ID": "630731",
-    "ADMIN_OWNER_EMAIL": "kysboyd@gmail.com"
+    "ADMIN_OWNER_EMAIL": "kysboyd@gmail.com",
+    "PUBLIC_BASE_URL": "https://pueblofoodmap.com",
+    "APP_ENV": "production"
   },
   // Staging (dev.pueblofoodmap.com, deployed by deploy-dev.yml). Named
   // environments do not inherit bindings (assets, services, d1_databases) or
@@ -176,7 +178,10 @@
         // every query to the production `$host`, same as cfAnalytics.ts.
         "POSTHOG_PROJECT_ID": "630731",
         // #679 — same owner as prod; see the top-level ADMIN_OWNER_EMAIL comment.
-        "ADMIN_OWNER_EMAIL": "kysboyd@gmail.com"
+        "ADMIN_OWNER_EMAIL": "kysboyd@gmail.com",
+        // #971 — server-side PostHog errors/logs/events host & env tagging (staging twin).
+        "PUBLIC_BASE_URL": "https://dev.pueblofoodmap.com",
+        "APP_ENV": "staging"
       },
       "assets": {
         "directory": "dist/client",

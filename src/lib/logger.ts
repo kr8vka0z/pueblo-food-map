@@ -30,6 +30,21 @@ import type { AccessDeniedReason } from "./adminOrigin";
 // circular import even though emailRetention.ts itself imports
 // logEmailRetentionResult/logEmailRetentionFailure from this file.
 import type { EmailRetentionCounts } from "./emailRetention";
+import type { ServerEventName, ServerEventProperties } from "./posthogServerEvent";
+
+// Registered at Worker startup by custom-worker.ts so logger.ts stays free of
+// `cloudflare:workers` imports (blessingBoxes.ts imports this module and is also
+// bundled on the client).
+type ServerEventSink = (event: ServerEventName, properties: ServerEventProperties) => void;
+let serverEventSink: ServerEventSink | null = null;
+
+export function setLoggerEventSink(sink: ServerEventSink | null): void {
+  serverEventSink = sink;
+}
+
+function emitServerEvent(event: ServerEventName, properties: ServerEventProperties): void {
+  serverEventSink?.(event, properties);
+}
 
 export type FormName =
   | "suggest"
@@ -79,6 +94,9 @@ export function logFormFailure(
     console.warn(line);
   } else {
     console.error(line);
+    // Only real server failures (Resend/D1) emit a PostHog event; Turnstile
+    // bot rejections stay warn-only and must never touch getCloudflareContext().
+    emitServerEvent("server_form_failed", { form, reason, ...(status !== undefined ? { status } : {}) });
   }
 }
 
@@ -159,6 +177,7 @@ export function logEmailRetentionFailure(message: string): void {
  */
 export function logBlessingBoxesReadFailure(message: string): void {
   console.error(JSON.stringify({ event: "blessing_boxes_read_failure", message }));
+  emitServerEvent("server_read_degraded", { feed: "blessing_boxes" });
 }
 
 /**
@@ -168,6 +187,7 @@ export function logBlessingBoxesReadFailure(message: string): void {
  */
 export function logEventsReadFailure(message: string): void {
   console.error(JSON.stringify({ event: "events_read_failure", message }));
+  emitServerEvent("server_read_degraded", { feed: "events" });
 }
 
 /**
@@ -179,6 +199,12 @@ export function logEventsReadFailure(message: string): void {
  */
 export function logRefreshAlertsResult(result: { pendingAgeAlertSent: boolean; staleSourcesAlerted: string[] }): void {
   console.log(JSON.stringify({ event: "refresh_alerts_result", ...result }));
+  if (result.pendingAgeAlertSent || result.staleSourcesAlerted.length > 0) {
+    emitServerEvent("server_refresh_alerts", {
+      pending_age_alert: result.pendingAgeAlertSent,
+      stale_sources_count: result.staleSourcesAlerted.length,
+    });
+  }
 }
 
 /**
@@ -215,6 +241,11 @@ interface CspViolationDetail {
 export function logCspViolation(detail: CspViolationDetail): void {
   const { violatedDirective, blockedUri, documentUri } = detail;
   console.warn(JSON.stringify({ event: "csp_violation_report", violatedDirective, blockedUri, documentUri }));
+  emitServerEvent("server_csp_violation", {
+    directive: violatedDirective,
+    blocked_uri: blockedUri,
+    path: documentUri,
+  });
 }
 
 export type PublishOutcome = "success" | "failure";
@@ -247,4 +278,5 @@ export function logPublishResult(
   } else {
     console.error(line);
   }
+  emitServerEvent("server_venues_published", { outcome });
 }

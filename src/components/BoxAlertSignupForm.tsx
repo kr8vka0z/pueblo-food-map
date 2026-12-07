@@ -21,6 +21,7 @@ import { EMAIL_RE } from "@/lib/email";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { getCheckinClientToken } from "@/lib/checkinClientToken";
 import { useQueuedTurnstileSubmit, useTurnstile } from "@/lib/useTurnstile";
+import { EVENTS, track } from "@/lib/analytics";
 import CardFormTurnstile from "@/components/CardFormTurnstile";
 import SuccessTick from "@/components/SuccessTick";
 import { PRIMARY_BTN, SECONDARY_BTN } from "@/components/BoxCheckinPanel";
@@ -75,6 +76,7 @@ export default function BoxAlertSignupForm({ boxId }: BoxAlertSignupFormProps) {
       });
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       if (data?.ok) {
+        void track(EVENTS.BOX_ALERT_SUBSCRIBED, { boxId });
         setState("success");
       } else if (data?.error && RATE_LIMIT_ERRORS.has(data.error)) {
         setState("rateLimited");
@@ -135,6 +137,7 @@ export default function BoxAlertSignupForm({ boxId }: BoxAlertSignupFormProps) {
           type="button"
           // The guided tour points at this (#159); it never presses it.
           data-tour="box-alerts"
+          data-attr="box-alert-signup-open"
           onClick={() => setOpen(true)}
           className="relative before:absolute before:inset-x-0 before:-inset-y-0.5 inline-flex min-h-[44px] w-fit items-center text-left text-sm font-medium text-[var(--color-sage-600)] underline hover:text-[var(--color-sage-700)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
         >

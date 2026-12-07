@@ -104,7 +104,7 @@ function PlaceItem({
   const address = hubAddress(venue);
   return (
     <li>
-      <Link href={href ?? localizedHref(`/venue/${venue.id}`, locale)} className={PLACE_LINK_CLASS}>
+      <Link href={href ?? localizedHref(`/venue/${venue.id}`, locale)} data-attr="hub-venue-link" className={PLACE_LINK_CLASS}>
         {venue.name}
       </Link>
       {address && <p className={DETAIL_CLASS}>{address}</p>}

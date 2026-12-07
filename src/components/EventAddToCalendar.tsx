@@ -19,6 +19,7 @@ export default function EventAddToCalendar({ event, locale }: { event: PublicEve
   return (
     <button
       type="button"
+      data-attr="event-page-calendar"
       onClick={() => {
         void track(EVENTS.EVENT_CALENDAR_ADDED, { eventId: event.id, surface: "event_page" });
         downloadEventCalendar(event, locale);

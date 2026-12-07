@@ -130,4 +130,15 @@ describe("CookieNotice component", () => {
     render(<CookieNotice />);
     expect(screen.queryByTestId("cookie-notice")).toBeNull();
   });
+
+  test("positions above BottomNav using --bottom-nav-clearance so navigation stays tappable", () => {
+    render(
+      <LocaleProvider initialLocale="en">
+        <CookieNotice />
+      </LocaleProvider>,
+    );
+    const bar = screen.getByTestId("cookie-notice");
+    expect(bar.className).toContain("--bottom-nav-clearance");
+    expect(bar.className).not.toContain("bottom-0");
+  });
 });

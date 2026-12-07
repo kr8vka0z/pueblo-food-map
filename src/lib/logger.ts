@@ -31,6 +31,7 @@ import type { AccessDeniedReason } from "./adminOrigin";
 // logEmailRetentionResult/logEmailRetentionFailure from this file.
 import type { EmailRetentionCounts } from "./emailRetention";
 import type { ServerEventName, ServerEventProperties } from "./posthogServerEvent";
+import { scrubErrorText } from "./errorScrub";
 
 // Registered at Worker startup by custom-worker.ts so logger.ts stays free of
 // `cloudflare:workers` imports (blessingBoxes.ts imports this module and is also
@@ -238,13 +239,47 @@ interface CspViolationDetail {
  * incident — but it must still be visible in Workers Logs, or "dev ran
  * quiet for a while" before flipping to enforcing is never actually true.
  */
+const CSP_KEYWORDS = new Set([
+  "inline",
+  "eval",
+  "data",
+  "blob",
+  "self",
+  "about",
+  "filesystem",
+  "wasm-eval",
+  "trusted-types-sink",
+  "script",
+]);
+
+function sanitizeCspDirective(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const first = raw.trim().split(/\s+/)[0] ?? "";
+  if (!/^[a-z0-9-]+$/i.test(first)) return undefined;
+  return first.toLowerCase().slice(0, 64);
+}
+
+function sanitizeCspUri(raw: string | undefined, originOnly = false): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (CSP_KEYWORDS.has(trimmed.toLowerCase())) return trimmed.toLowerCase();
+  try {
+    const u = new URL(trimmed);
+    const out = originOnly ? u.origin : `${u.origin}${u.pathname}`;
+    return scrubErrorText(out).slice(0, 120);
+  } catch {
+    return undefined;
+  }
+}
+
 export function logCspViolation(detail: CspViolationDetail): void {
   const { violatedDirective, blockedUri, documentUri } = detail;
   console.warn(JSON.stringify({ event: "csp_violation_report", violatedDirective, blockedUri, documentUri }));
   emitServerEvent("server_csp_violation", {
-    directive: violatedDirective,
-    blocked_uri: blockedUri,
-    path: documentUri,
+    directive: sanitizeCspDirective(violatedDirective),
+    blocked_uri: sanitizeCspUri(blockedUri, true),
+    path: sanitizeCspUri(documentUri, false),
   });
 }
 

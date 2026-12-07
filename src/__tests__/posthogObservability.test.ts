@@ -8,8 +8,9 @@ import {
 } from "@/lib/posthogError";
 import { logRecordBody, sendLogToPostHog } from "@/lib/posthogLogs";
 import { buildServerEventBody, sendServerEvent, SERVER_EVENTS } from "@/lib/posthogServerEvent";
-import { logFormFailure, setLoggerEventSink } from "@/lib/logger";
+import { logCspViolation, logFormFailure, setLoggerEventSink } from "@/lib/logger";
 import { adminBeforeSend } from "@/components/AdminErrorCapture";
+import { setConsentChoice } from "@/lib/consent";
 
 describe("posthogError", () => {
   test("cleanPath strips origin, query string, hash, and alert tokens", () => {
@@ -107,6 +108,71 @@ describe("posthogServerEvent", () => {
     expect(props.site_version).toBeTypeOf("string");
   });
 
+  test("buildServerEventBody scrubs emails, alert tokens, and secrets from string and array properties", () => {
+    const body = buildServerEventBody(
+      "phc_test",
+      "pueblofoodmap.com",
+      SERVER_EVENTS.CSP_VIOLATION,
+      {
+        blocked_uri: "https://pueblofoodmap.com/alerts/confirm?t=live-token-123",
+        path: "https://pueblofoodmap.com/alerts/stop?t=another-token",
+        note: "user@example.com phc_secret1234567890",
+        tags: ["ok", "jane@example.com"],
+      },
+    );
+    const json = JSON.stringify(body.properties);
+    expect(json).not.toContain("live-token-123");
+    expect(json).not.toContain("another-token");
+    expect(json).not.toContain("user@example.com");
+    expect(json).not.toContain("jane@example.com");
+    expect(json).not.toContain("phc_secret1234567890");
+  });
+
+  test("logCspViolation restricts CSP fields before emitting server_csp_violation", () => {
+    const captured: Array<{ event: string; props: Record<string, unknown> }> = [];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    setLoggerEventSink((event, props) => {
+      captured.push({ event, props: props as Record<string, unknown> });
+    });
+    try {
+      logCspViolation({
+        violatedDirective: "script-src 'self' https://evil.example?secret=1",
+        blockedUri: "https://pueblofoodmap.com/alerts/confirm?t=live-secret-token",
+        documentUri: "https://pueblofoodmap.com/alerts/stop?t=live-stop-token",
+      });
+      logCspViolation({
+        violatedDirective: "script-src",
+        blockedUri: "inline",
+        documentUri: "https://pueblofoodmap.com/food-pantries",
+      });
+      logCspViolation({
+        violatedDirective: "not valid! directive",
+        blockedUri: "raw arbitrary text jane@example.com",
+        documentUri: "not-a-url",
+      });
+
+      expect(captured).toHaveLength(3);
+      expect(captured[0].props).toEqual({
+        directive: "script-src",
+        blocked_uri: "https://pueblofoodmap.com",
+        path: "https://pueblofoodmap.com/alerts/stop",
+      });
+      expect(captured[1].props).toEqual({
+        directive: "script-src",
+        blocked_uri: "inline",
+        path: "https://pueblofoodmap.com/food-pantries",
+      });
+      expect(captured[2].props).toEqual({
+        directive: undefined,
+        blocked_uri: undefined,
+        path: undefined,
+      });
+    } finally {
+      setLoggerEventSink(null);
+      warn.mockRestore();
+    }
+  });
+
   test("sendServerEvent is a no-op without key or host and never throws", async () => {
     const spy = vi.fn();
     await sendServerEvent(undefined, "pueblofoodmap.com", SERVER_EVENTS.FORM_SUBMITTED, { form: "suggest" }, { fetchImpl: spy as unknown as typeof fetch });
@@ -139,21 +205,34 @@ describe("posthogServerEvent", () => {
 
 describe("AdminErrorCapture — adminBeforeSend", () => {
   beforeEach(() => {
+    for (const part of document.cookie.split(";")) {
+      const name = part.split("=")[0]?.trim();
+      if (name) document.cookie = `${name}=; Max-Age=0; path=/`;
+    }
+    Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
+    Object.defineProperty(navigator, "globalPrivacyControl", { value: undefined, configurable: true });
     window.history.replaceState(null, "", "/admin/places?q=Jane+Doe");
   });
 
-  test("drops non-exception events and events outside /admin", () => {
+  test("drops non-exception events, events outside /admin, and events when opted out or DNT/GPC", () => {
     expect(adminBeforeSend({ event: "$pageview", properties: {} })).toBeNull();
+    setConsentChoice("declined");
+    expect(adminBeforeSend({ event: "$exception", properties: {} })).toBeNull();
+    setConsentChoice("accepted");
+    Object.defineProperty(navigator, "doNotTrack", { value: "1", configurable: true });
+    expect(adminBeforeSend({ event: "$exception", properties: {} })).toBeNull();
+    Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
     window.history.replaceState(null, "", "/food-pantries");
     expect(adminBeforeSend({ event: "$exception", properties: {} })).toBeNull();
   });
 
-  test("keeps only allowlisted scrubbed properties on /admin $exception events", () => {
+  test("keeps only allowlisted scrubbed properties and forces $process_person_profile: false on /admin $exception events", () => {
     const out = adminBeforeSend({
       event: "$exception",
       properties: {
         token: "phc_keep_token",
         distinct_id: "anon-id",
+        $process_person_profile: true,
         $current_url: "https://pueblofoodmap.com/admin/places?q=Jane+Doe",
         $pathname: "/admin/places",
         $exception_list: [{ value: "Error for jane@example.com" }],
@@ -163,6 +242,7 @@ describe("AdminErrorCapture — adminBeforeSend", () => {
     });
     expect(out).not.toBeNull();
     expect(out?.properties?.token).toBe("phc_keep_token");
+    expect(out?.properties?.$process_person_profile).toBe(false);
     expect(out?.properties?.$current_url).toBe("https://pueblofoodmap.com/admin/places");
     expect(out?.properties).not.toHaveProperty("$referrer");
     expect(out?.properties).not.toHaveProperty("custom_secret");

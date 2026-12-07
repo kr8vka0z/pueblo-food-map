@@ -11,6 +11,7 @@
  * - Plain `fetch` POST to `https://us.i.posthog.com/i/v0/e/` (3s timeout, `ctx.waitUntil`, never throws)
  */
 import { getCloudflareContext } from "@/lib/cloudflareContext";
+import { scrubErrorText } from "@/lib/errorScrub";
 import { eventAppEnv, eventHost, resolvePostHogKey } from "@/lib/posthogError";
 import { SITE_VERSION } from "@/lib/siteVersion";
 
@@ -40,7 +41,15 @@ export interface SendServerEventOptions {
   fetchImpl?: typeof fetch;
 }
 
-/** Builds the exact anonymous PostHog capture payload with privacy guards applied last. */
+function sanitizePropertyValue(
+  value: string | number | boolean | readonly string[],
+): string | number | boolean | readonly string[] {
+  if (typeof value === "string") return scrubErrorText(value);
+  if (Array.isArray(value)) return value.map((item) => scrubErrorText(item));
+  return value;
+}
+
+/** Builds the exact anonymous PostHog capture payload with scrubbing and privacy guards applied last. */
 export function buildServerEventBody(
   apiKey: string,
   host: string,
@@ -50,7 +59,7 @@ export function buildServerEventBody(
 ): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(properties)) {
-    if (value !== undefined) clean[key] = value;
+    if (value !== undefined) clean[key] = sanitizePropertyValue(value);
   }
   return {
     api_key: apiKey,

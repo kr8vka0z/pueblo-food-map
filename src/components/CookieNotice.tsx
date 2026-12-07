@@ -55,12 +55,16 @@ export default function CookieNotice() {
       aria-live="polite"
       data-testid="cookie-notice"
       className={
-        "fixed inset-x-0 bottom-0 z-[1050] border-t border-[var(--color-bone-300)]/20 " +
-        "bg-[var(--color-brand-navy)] text-[var(--color-bone-50)] shadow-lg " +
-        "py-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))]"
+        // Positioned clear of BottomNav (`--bottom-nav-clearance` = 76px covers both the
+        // mobile 64px+12px pill and the 2xl 44px+12px pill) so Near me / Saved / Boxes /
+        // Help / Menu stay visible and tappable while the notice is open, while staying
+        // below SplashScreen (z-[9000]) and GuidedTour (z-[9500]).
+        "fixed inset-x-3 sm:inset-x-4 bottom-[calc(var(--bottom-nav-clearance)+env(safe-area-inset-bottom)+0.5rem)] " +
+        "z-[1002] mx-auto max-w-3xl rounded-[var(--radius-lg)] border border-[var(--color-bone-300)]/25 " +
+        "bg-[var(--color-brand-navy)] text-[var(--color-bone-50)] shadow-lg py-3 px-4 sm:px-5"
       }
     >
-      <div className="mx-auto flex max-w-4xl flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
         <p className="text-balance text-center text-sm leading-relaxed sm:text-left">
           {t("cookieNotice.text", locale)}{" "}
           <Link

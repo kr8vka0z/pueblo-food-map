@@ -17,7 +17,7 @@ import { useLocale } from "@/lib/LocaleContext";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { localizedHref } from "@/lib/localizedHref";
 import { pageDocumentTitle } from "@/lib/site";
-import { EVENTS, track } from "@/lib/analytics";
+import HubVenueLink from "@/components/HubVenueLink";
 import SiteFooter from "@/components/SiteFooter";
 import { DISPLAY_DAY_KEYS, formatSlot, describeIrregularSchedule } from "@/lib/hours";
 import { PLACEHOLDER_ADDRESS } from "@/lib/venueSummary";
@@ -125,10 +125,10 @@ export default function VenuesDirectoryContent({ groups }: VenuesDirectoryConten
 
                   return (
                     <li key={v.id} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 88px" }}>
-                      <Link
+                      <HubVenueLink
                         href={localizedHref(`/venue/${v.id}`, tree)}
-                        data-attr="hub-venue-link"
-                        onClick={() => void track(EVENTS.HUB_VENUE_CLICKED, { venueId: v.id, hub: "venues" })}
+                        venueId={v.id}
+                        hub="venues"
                         className={
                           "inline-flex items-center min-h-12 text-base font-semibold text-[var(--color-sage-600)] " +
                           "hover:text-[var(--color-sage-700)] transition-colors " +
@@ -137,7 +137,7 @@ export default function VenuesDirectoryContent({ groups }: VenuesDirectoryConten
                         }
                       >
                         {v.name}
-                      </Link>
+                      </HubVenueLink>
                       {/* Truth rule: never show the OSM placeholder (same guard as the hub pages). */}
                       {v.address !== PLACEHOLDER_ADDRESS && (
                         <p className="mt-0.5 text-sm text-[var(--color-ink-500)]">{v.address}</p>

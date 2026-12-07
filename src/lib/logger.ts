@@ -252,11 +252,36 @@ const CSP_KEYWORDS = new Set([
   "script",
 ]);
 
+const CSP_DIRECTIVES = new Set([
+  "default-src",
+  "script-src",
+  "script-src-elem",
+  "script-src-attr",
+  "style-src",
+  "style-src-elem",
+  "style-src-attr",
+  "img-src",
+  "font-src",
+  "connect-src",
+  "media-src",
+  "object-src",
+  "frame-src",
+  "child-src",
+  "worker-src",
+  "manifest-src",
+  "base-uri",
+  "form-action",
+  "frame-ancestors",
+  "navigate-to",
+  "upgrade-insecure-requests",
+  "require-trusted-types-for",
+  "trusted-types",
+]);
+
 function sanitizeCspDirective(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
-  const first = raw.trim().split(/\s+/)[0] ?? "";
-  if (!/^[a-z0-9-]+$/i.test(first)) return undefined;
-  return first.toLowerCase().slice(0, 64);
+  const first = (raw.trim().split(/\s+/)[0] ?? "").toLowerCase();
+  return CSP_DIRECTIVES.has(first) ? first : undefined;
 }
 
 function sanitizeCspUri(raw: string | undefined, originOnly = false): string | undefined {

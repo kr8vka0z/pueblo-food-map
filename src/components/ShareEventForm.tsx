@@ -34,7 +34,7 @@ import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { PUBLIC_EVENT_LINK_LABELS } from "@/lib/adminEventValidation";
 import type { GeocodeMatch } from "@/lib/censusGeocode";
 import { safeUrl } from "@/lib/safeUrl";
-import { NO_CAPTURE_CLASS } from "@/lib/analytics";
+import { EVENTS, NO_CAPTURE_CLASS, track } from "@/lib/analytics";
 import { shrinkFlyerToJpeg, UnsupportedImageError } from "@/lib/imageResize";
 import PublicForm, { Field, PrivacyNote, type FieldErrors } from "@/components/PublicForm";
 import ShareEventPreview from "@/components/ShareEventPreview";
@@ -292,7 +292,10 @@ export default function ShareEventForm() {
       fieldIds={FIELD_IDS}
       rateLimitField="name"
       validate={validate}
-      onSuccess={() => setSent(true)}
+      onSuccess={() => {
+        setSent(true);
+        void track(EVENTS.EVENT_SUBMITTED, { has_flyer: flyerRef.current !== null });
+      }}
       submitRow={submitRow}
       beforeSubmit={beforeSubmit}
       onFailure={(error) => {

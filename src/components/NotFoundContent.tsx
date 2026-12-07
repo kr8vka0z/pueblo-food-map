@@ -9,6 +9,7 @@
  * static-caching rationale (ARCHITECTURE.md "i18n model", #287).
  */
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { t } from "@/lib/i18n";
 import { useLocale } from "@/lib/LocaleContext";
@@ -16,9 +17,11 @@ import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { localizedHref } from "@/lib/localizedHref";
 import { pageDocumentTitle } from "@/lib/site";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { EVENTS, track } from "@/lib/analytics";
 
 export default function NotFoundContent() {
   const { locale, tree } = useLocale();
+  const trackedRef = useRef(false);
   // <title> follows locale client-side (#589) — notfound.documentTitle
   // matches not-found.tsx's metadata title exactly ("Page Not Found").
   // skip under /es: es/not-found.tsx (back since #762, for /es/event/[id])
@@ -29,6 +32,24 @@ export default function NotFoundContent() {
   useDocumentTitle(pageDocumentTitle(t("notfound.documentTitle", locale)), {
     skip: tree === "es",
   });
+
+  useEffect(() => {
+    if (trackedRef.current) return;
+    trackedRef.current = true;
+    const path = typeof window !== "undefined" ? window.location.pathname : "";
+    let referrerDomain: string | undefined;
+    try {
+      if (typeof document !== "undefined" && document.referrer) {
+        referrerDomain = new URL(document.referrer).hostname;
+      }
+    } catch {
+      // Ignore malformed referrer.
+    }
+    void track(EVENTS.PAGE_NOT_FOUND, {
+      path,
+      ...(referrerDomain ? { referrer_domain: referrerDomain } : {}),
+    });
+  }, []);
 
   return (
     <main className="flex flex-col min-h-screen bg-[var(--color-bone-50)] items-center justify-center p-4 text-center">

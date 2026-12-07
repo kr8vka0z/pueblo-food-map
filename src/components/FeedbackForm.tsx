@@ -18,6 +18,7 @@ import { t, type Locale } from "@/lib/i18n";
 import { EMAIL_RE } from "@/lib/email";
 import { FEEDBACK_TYPES, type FeedbackTypeKey } from "@/lib/feedbackTypes";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
+import { EVENTS, track } from "@/lib/analytics";
 import PublicForm, { ERROR_CLASS, Field, LABEL_CLASS, PrivacyNote, type FieldErrors } from "@/components/PublicForm";
 
 const { FEEDBACK_MESSAGE, EMAIL } = FIELD_LIMITS;
@@ -58,6 +59,7 @@ export default function FeedbackForm() {
       fieldIds={FIELD_IDS}
       rateLimitField="message"
       validate={validate}
+      onSuccess={() => void track(EVENTS.FEEDBACK_SENT, { feedbackType })}
       body={() => ({ feedbackType, message: message.trim(), contactEmail: contactEmail.trim() })}
     >
       {(errors, locale, onBlurField) => (

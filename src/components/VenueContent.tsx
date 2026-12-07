@@ -219,6 +219,7 @@ export default function VenueContent({ venue: v, nearby = [], summary }: VenueCo
             </h2>
             <a
               href={`tel:${v.phone}`}
+              data-attr="venue-page-call"
               onClick={() => void track(EVENTS.CALL_CLICKED, { venueId: v.id, surface: "venue_page" })}
               className="relative before:absolute before:inset-x-0 before:-inset-y-0.5 inline-flex items-center gap-2.5 min-h-11 text-sm font-semibold text-[var(--color-sage-700)] underline underline-offset-2 hover:text-[var(--color-sage-600)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
             >
@@ -292,6 +293,7 @@ export default function VenueContent({ venue: v, nearby = [], summary }: VenueCo
         <div className="flex flex-col gap-3 pt-2">
           <a
             href={directionsHref}
+            data-attr="venue-page-directions"
             onClick={() => void track(EVENTS.DIRECTIONS_CLICKED, { venueId: v.id, surface: "venue_page" })}
             target="_blank"
             rel="noopener noreferrer"

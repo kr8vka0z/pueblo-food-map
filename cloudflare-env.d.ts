@@ -51,8 +51,12 @@ declare global {
     POSTHOG_PROJECT_ID: string;
     // #679 the one account that sees /admin/activity (src/lib/adminOwner.ts).
     ADMIN_OWNER_EMAIL?: string;
+    // #971 server-side PostHog errors/logs/events host & environment tags.
+    PUBLIC_BASE_URL?: string;
+    APP_ENV?: string;
 
     // Secrets (docs/agents/secrets.md). HC_PING_URL is prod only.
+    POSTHOG_KEY?: string;
     POSTHOG_API_HOST?: string;
     NEXT_PUBLIC_MAPBOX_TOKEN: string;
     RESEND_API_KEY: string;
@@ -78,6 +82,9 @@ declare global {
       ANALYTICS_EXCLUDED_IPS: string;
       CF_ANALYTICS_ACCOUNT_ID: string;
       POSTHOG_PROJECT_ID: string;
+      PUBLIC_BASE_URL?: string;
+      APP_ENV?: string;
+      POSTHOG_KEY?: string;
       POSTHOG_API_HOST?: string;
       NEXT_PUBLIC_MAPBOX_TOKEN: string;
       RESEND_API_KEY: string;

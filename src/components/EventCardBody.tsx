@@ -491,6 +491,7 @@ export default function EventCardBody({
         </button>
         <button
           type="button"
+          data-attr="event-calendar"
           onClick={() => {
             void track(EVENTS.EVENT_CALENDAR_ADDED, { eventId: event.id, surface: "map" });
             downloadEventCalendar(event, locale);

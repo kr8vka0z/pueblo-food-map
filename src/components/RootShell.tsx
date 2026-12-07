@@ -25,6 +25,7 @@ import { LocaleProvider } from "@/lib/LocaleContext";
 import { buildWebSiteJsonLd, serializeJsonLd } from "@/lib/venueSchema";
 import type { Locale } from "@/lib/i18n";
 import Analytics from "@/components/Analytics";
+import CookieNotice from "@/components/CookieNotice";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 
 export default function RootShell({
@@ -66,8 +67,10 @@ export default function RootShell({
         />
         <LocaleProvider initialLocale={lang === "es" ? "es" : undefined}>
           {children}
+          {/* #971 — one-line bilingual notice-only cookie bar; hidden on /admin, when answered, or under DNT/GPC */}
+          <CookieNotice />
         </LocaleProvider>
-        {/* #485 — deferred PostHog init; renders nothing, no-ops with no key */}
+        {/* #485/#971 — deferred PostHog init + consent sync; renders nothing, no-ops with no key */}
         <Analytics />
         <ServiceWorkerRegister />
       </body>

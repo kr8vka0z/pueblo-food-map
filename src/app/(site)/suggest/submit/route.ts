@@ -30,6 +30,7 @@ import { isValidEmail, normalizeLineBreaks, stripLineBreaks } from "@/lib/email"
 import { checkFormRateLimit } from "@/lib/formRateLimit";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { logFormFailure } from "@/lib/logger";
+import { dispatchServerEvent, SERVER_EVENTS } from "@/lib/posthogServerEvent";
 import { parsePublicPost } from "@/lib/publicRequest";
 import { sendResendEmail } from "@/lib/emailSend";
 import { insertPublicSubmission } from "@/lib/publicSubmissions";
@@ -209,5 +210,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  dispatchServerEvent(SERVER_EVENTS.FORM_SUBMITTED, { form: "suggest" });
   return NextResponse.json({ ok: true });
 }

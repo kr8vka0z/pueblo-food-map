@@ -1,13 +1,17 @@
 // vite.config.ts — vinext (Next.js API on Vite) plus the Cloudflare plugin, which runs the RSC/SSR build in workerd.
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import vinext from "vinext";
 import { cloudflare } from "@cloudflare/vite-plugin";
 
+const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version?: string };
+const shortSha = process.env.GITHUB_SHA?.slice(0, 7) ?? "dev";
+const siteVersion = pkg.version ? `${pkg.version}+${shortSha}` : shortSha;
+
 export default defineConfig({
-  // The build's short commit, sent with every PostHog event as `site_version` (src/lib/analytics.ts, #919) so a
-  // change in behaviour can be pinned to a release. ponytail: deploys only build in Actions, so GITHUB_SHA is
-  // always set there; local builds say "dev".
-  define: { __SITE_VERSION__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 7) ?? "dev") },
+  // Unified `<pkgVersion>+<shortSha>` stamped on every client and server PostHog event, error,
+  // and log line (src/lib/siteVersion.ts, #971) so regressions can be pinned to an exact release.
+  define: { __SITE_VERSION__: JSON.stringify(siteVersion) },
   // WHY: the local preview (`npm run preview`) refuses unknown Host headers by default (localhost and IPs always
   // pass). The real hosts let a local run be asked as them, so the noindex rule in custom-worker.ts can be checked;
   // ".trycloudflare.com" (leading dot = any subdomain, Vite's only wildcard form) lets a quick Cloudflare tunnel put

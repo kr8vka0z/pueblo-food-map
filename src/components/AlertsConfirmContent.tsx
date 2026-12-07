@@ -25,6 +25,7 @@ import PageNav, { PAGE_NAV_CLEARANCE } from "@/components/PageNav";
 import SiteFooter from "@/components/SiteFooter";
 import SuccessTick from "@/components/SuccessTick";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { EVENTS, track } from "@/lib/analytics";
 
 type ConfirmState = "idle" | "confirming" | "success" | "invalid" | "error";
 
@@ -48,7 +49,12 @@ export default function AlertsConfirmContent() {
       const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
       // Only the route's explicit invalid_token means a bad link (#894); a
       // 502 db_unavailable or an unreadable answer is temporary: "try again".
-      setState(res.ok && data?.ok ? "success" : data?.error === "invalid_token" ? "invalid" : "error");
+      if (res.ok && data?.ok) {
+        void track(EVENTS.BOX_ALERT_CONFIRMED);
+        setState("success");
+      } else {
+        setState(data?.error === "invalid_token" ? "invalid" : "error");
+      }
     } catch {
       setState("error");
     }

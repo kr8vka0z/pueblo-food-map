@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n";
 import { getCheckinClientToken } from "@/lib/checkinClientToken";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { EVENTS, track } from "@/lib/analytics";
 import { useAdminConfirm } from "@/components/AdminConfirm";
 
 type ReportState = "idle" | "submitting" | "done" | "error";
@@ -41,6 +42,7 @@ export default function ReportPhotoButton({ photoId, locale }: { photoId: number
       });
       const data = (await res.json()) as { ok: boolean };
       if (data.ok) {
+        void track(EVENTS.BOX_PHOTO_FLAGGED);
         cancel();
         setState("done");
       } else {

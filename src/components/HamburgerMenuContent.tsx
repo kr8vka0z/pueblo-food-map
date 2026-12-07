@@ -225,6 +225,7 @@ export default function HamburgerMenuContent({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="menu-donate"
+              data-attr="menu-donate"
               onClick={() => void track(EVENTS.DONATE_CLICKED)}
               aria-label={`${t("menu.donate", locale)}. ${t("menu.donateSub", locale)} ${t("menu.opensInNewTab", locale)}`}
               className={

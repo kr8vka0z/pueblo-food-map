@@ -23,6 +23,16 @@ import { isExcludedIp } from "./src/lib/ipMatch";
 import { applyHostIndexingPolicy } from "./src/lib/indexingHost";
 import handler from "vinext/server/fetch-handler";
 import { runWithRequestCf } from "./src/lib/cloudflareContext";
+import { installConsoleErrorCapture, reportError, requestPath } from "./src/lib/posthogError";
+import { installConsoleLogCopy } from "./src/lib/posthogLogs";
+import { dispatchServerEvent } from "./src/lib/posthogServerEvent";
+import { setLoggerEventSink } from "./src/lib/logger";
+
+// #971: copy scrubbed console.error lines to PostHog Error Tracking, copy all
+// scrubbed console lines to PostHog Logs, and wire logger.ts server events.
+installConsoleErrorCapture();
+installConsoleLogCopy();
+setLoggerEventSink(dispatchServerEvent);
 
 export default {
   // /ingest proxy (#485): PostHog's project setting "Discard client IP data"
@@ -63,9 +73,17 @@ export default {
     // `X-Robots-Tag: noindex` — src/lib/indexingHost.ts has the why. The
     // canonical host's response is returned untouched.
     // runWithRequestCf: makes request.cf readable from getCloudflareContext() (src/lib/cloudflareContext.ts).
+    // requestPath: lets console.error / PostHog logs carry the scrubbed page path.
     // `as never`: workers-types' Request/ExecutionContext vs the lib.dom-typed handler signature; same objects at runtime.
-    const response = await runWithRequestCf(request.cf, () =>
-      handler.fetch(request as never, env as never, ctx as never),
+    const response = await requestPath.run(url.pathname, () =>
+      runWithRequestCf(request.cf, async () => {
+        try {
+          return await handler.fetch(request as never, env as never, ctx as never);
+        } catch (err) {
+          reportError(err, { source: "request", path: url.pathname });
+          throw err;
+        }
+      }),
     );
     return applyHostIndexingPolicy(response, url.hostname);
   },
@@ -96,6 +114,11 @@ export default {
   // inside `vite build`) means vitest can never import custom-worker.ts directly, so nothing here can carry
   // test coverage; see scheduledTasks.ts's own header for the full reasoning.
   async scheduled(event: ScheduledController, env: CloudflareEnv, ctx: ExecutionContext) {
-    runScheduledTasks(event, env, ctx);
+    try {
+      runScheduledTasks(event, env, ctx);
+    } catch (err) {
+      reportError(err, { source: "scheduled", path: "/__scheduled" });
+      throw err;
+    }
   },
 } satisfies ExportedHandler<CloudflareEnv>;

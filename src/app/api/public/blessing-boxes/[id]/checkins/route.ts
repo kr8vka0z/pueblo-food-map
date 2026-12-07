@@ -87,6 +87,7 @@ import { checkAndIncrement } from "@/lib/checkinRateLimit";
 import { computeNeedsToken } from "@/lib/boxNeedsToken";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { logFormFailure } from "@/lib/logger";
+import { dispatchServerEvent, SERVER_EVENTS } from "@/lib/posthogServerEvent";
 import { bustEdgeCache } from "@/lib/edgeCache";
 import {
   computeBoxStatus,
@@ -339,6 +340,7 @@ export async function POST(
   // empty check-ins (computeBoxStatus/computeLastFilledAt exclude
   // 'problem' by construction — see blessingBoxes.ts) and are already
   // public information anyone can read from the box's own page.
+  dispatchServerEvent(SERVER_EVENTS.BOX_CHECKIN, { boxId, kind });
   return NextResponse.json({
     ok: true,
     status: computeBoxStatus(checkins, now, outOfService),

@@ -56,6 +56,7 @@ type PostHogClient = {
 };
 
 let client: PostHogClient | null = null;
+let initInFlight: Promise<void> | null = null;
 
 // Events tracked before deferred init completes are queued and flushed once
 // init succeeds; dropped if any gate refuses (no key, /admin, internal device,
@@ -296,6 +297,7 @@ function localStorageWorks(): boolean {
 /** Test-only reset of module-level singletons. */
 export function _resetAnalyticsStateForTest(): void {
   client = null;
+  initInFlight = null;
   stoppedForAdmin = false;
   alertTokenSeen = false;
   returningVisit = null;
@@ -343,6 +345,7 @@ export const NO_CAPTURE_CLASS = "ph-no-capture";
 export function teardownAnalytics(key?: string): void {
   const token = key ?? process.env.NEXT_PUBLIC_POSTHOG_KEY;
   pending = null;
+  initInFlight = null;
   const active = client;
   client = null;
   if (active) {
@@ -383,6 +386,7 @@ export async function initAnalytics(options: InitAnalyticsOptions = {}): Promise
   }
 
   if (client) return;
+  if (initInFlight) return initInFlight;
 
   if (onAlertTokenPage(pathname)) {
     alertTokenSeen = true;
@@ -391,99 +395,110 @@ export async function initAnalytics(options: InitAnalyticsOptions = {}): Promise
   const canPersist = !alertTokenSeen && localStorageWorks();
   returningVisit = canPersist ? readAndMarkReturning() : false;
 
-  const posthog = (await import("posthog-js")).default as unknown as PostHogClient;
-  // Re-check consent in case the visitor clicked Opt out while posthog-js was downloading.
-  if (!isTrackingAllowed()) {
-    forgetPostHog(key);
-    pending = null;
-    return;
-  }
+  const run = (async () => {
+    const posthog = (await import("posthog-js")).default as unknown as PostHogClient;
+    // Re-check consent and singleton guards after the async import in case the
+    // visitor clicked Opt out or another caller completed init mid-flight.
+    if (!isTrackingAllowed()) {
+      forgetPostHog(key);
+      pending = null;
+      return;
+    }
+    if (client) return;
 
-  clearLegacyOptFlag(key);
+    clearLegacyOptFlag(key);
 
-  if (posthog.__loaded) {
-    // Re-enabled in the same tab (e.g. visitor toggled Allow analytics on /privacy
-    // after opting out): calling init() again on an already-loaded singleton is a
-    // no-op in posthog-js, so reconcile config and resume replay directly.
-    posthog.set_config?.({
-      opt_out_capturing_by_default: false,
-      disable_persistence: !canPersist,
-    });
-    posthog.startSessionRecording?.();
-    posthog.capture("$pageview");
-  } else {
-    posthog.init(key, {
-      api_host: "/ingest",
-      ui_host: "https://us.posthog.com",
-      // First-party cookie + localStorage on ordinary public pages (#971);
-      // memory-only on alert bearer-token pages or when storage is refused.
-      persistence: canPersist ? "localStorage+cookie" : "memory",
-      disable_persistence: !canPersist,
-      cross_subdomain_cookie: false,
-      person_profiles: "never",
-      autocapture: true,
-      // Owned by client config (project-level capture_dead_clicks stays false) so
-      // only bundles with before_send element-text scrubbing capture dead clicks.
-      capture_dead_clicks: true,
-      // Keep Core Web Vitals on while blocking network-timing URL capture on the
-      // client as well as in PostHog project settings: walking directions calls
-      // api.mapbox.com/directions with raw visitor GPS coordinates in the URL path.
-      capture_performance: { network_timing: false, web_vitals: true },
-      disable_surveys: true,
-      capture_pageview: "history_change",
-      before_send: (rawEvent: unknown) => {
-        if (stoppedForAdmin || !isTrackingAllowed()) return null;
-        const currentPath = typeof window !== "undefined" ? window.location.pathname : pathname;
-        if (isAdminPath(currentPath)) {
-          stoppedForAdmin = true;
-          client = null;
-          pending = null;
-          posthog.set_config?.({ opt_out_capturing_by_default: true, disable_persistence: true });
-          posthog.stopSessionRecording();
-          return null;
-        }
-        if (!alertTokenSeen && onAlertTokenPage(currentPath)) {
-          alertTokenSeen = true;
-          posthog.set_config?.({ disable_persistence: true });
-        }
-        const sensitivePage = alertTokenSeen || isSensitivePath(currentPath);
-        const scrubbed = scrubPostHogEvent(rawEvent, { sensitivePage });
-        if (
-          scrubbed !== null &&
-          typeof scrubbed === "object" &&
-          "properties" in scrubbed &&
-          scrubbed.properties !== null &&
-          typeof scrubbed.properties === "object"
-        ) {
-          const props = scrubbed.properties as Record<string, unknown>;
-          for (const [k, v] of Object.entries(coarseContext())) {
-            if (!(k in props)) props[k] = v;
+    if (posthog.__loaded) {
+      // Re-enabled in the same tab (e.g. visitor toggled Allow analytics on /privacy
+      // after opting out): calling init() again on an already-loaded singleton is a
+      // no-op in posthog-js, so reconcile config and resume replay directly.
+      posthog.set_config?.({
+        opt_out_capturing_by_default: false,
+        disable_persistence: !canPersist,
+      });
+      posthog.startSessionRecording?.();
+      posthog.capture("$pageview");
+    } else {
+      posthog.init(key, {
+        api_host: "/ingest",
+        ui_host: "https://us.posthog.com",
+        // First-party cookie + localStorage on ordinary public pages (#971);
+        // memory-only on alert bearer-token pages or when storage is refused.
+        persistence: canPersist ? "localStorage+cookie" : "memory",
+        disable_persistence: !canPersist,
+        cross_subdomain_cookie: false,
+        person_profiles: "never",
+        autocapture: true,
+        // Owned by client config (project-level capture_dead_clicks stays false) so
+        // only bundles with before_send element-text scrubbing capture dead clicks.
+        capture_dead_clicks: true,
+        // Keep Core Web Vitals on while blocking network-timing URL capture on the
+        // client as well as in PostHog project settings: walking directions calls
+        // api.mapbox.com/directions with raw visitor GPS coordinates in the URL path.
+        capture_performance: { network_timing: false, web_vitals: true },
+        disable_surveys: true,
+        capture_pageview: "history_change",
+        before_send: (rawEvent: unknown) => {
+          if (stoppedForAdmin || !isTrackingAllowed()) return null;
+          const currentPath = typeof window !== "undefined" ? window.location.pathname : pathname;
+          if (isAdminPath(currentPath)) {
+            stoppedForAdmin = true;
+            client = null;
+            pending = null;
+            posthog.set_config?.({ opt_out_capturing_by_default: true, disable_persistence: true });
+            posthog.stopSessionRecording();
+            return null;
           }
-        } else if (scrubbed !== null && typeof scrubbed === "object") {
-          (scrubbed as Record<string, unknown>).properties = coarseContext();
-        }
-        return scrubbed;
-      },
-      disable_session_recording: false,
-      session_recording: {
-        maskAllInputs: true,
-        recordHeaders: false,
-        recordBody: false,
-        sampleRate: SESSION_REPLAY_SAMPLE_RATE,
-        blockSelector: REPLAY_BLOCK_SELECTOR,
-        maskCapturedNetworkRequestFn: maskCapturedNetworkRequest,
-      },
-    });
+          if (!alertTokenSeen && onAlertTokenPage(currentPath)) {
+            alertTokenSeen = true;
+            posthog.set_config?.({ disable_persistence: true });
+          }
+          const sensitivePage = alertTokenSeen || isSensitivePath(currentPath);
+          const scrubbed = scrubPostHogEvent(rawEvent, { sensitivePage });
+          if (
+            scrubbed !== null &&
+            typeof scrubbed === "object" &&
+            "properties" in scrubbed &&
+            scrubbed.properties !== null &&
+            typeof scrubbed.properties === "object"
+          ) {
+            const props = scrubbed.properties as Record<string, unknown>;
+            for (const [k, v] of Object.entries(coarseContext())) {
+              if (!(k in props)) props[k] = v;
+            }
+          } else if (scrubbed !== null && typeof scrubbed === "object") {
+            (scrubbed as Record<string, unknown>).properties = coarseContext();
+          }
+          return scrubbed;
+        },
+        disable_session_recording: false,
+        session_recording: {
+          maskAllInputs: true,
+          recordHeaders: false,
+          recordBody: false,
+          sampleRate: SESSION_REPLAY_SAMPLE_RATE,
+          blockSelector: REPLAY_BLOCK_SELECTOR,
+          maskCapturedNetworkRequestFn: maskCapturedNetworkRequest,
+        },
+      });
+    }
+
+    navigator.permissions
+      ?.query({ name: "geolocation" })
+      .then((status) => {
+        geoPermissionState = status.state;
+      })
+      .catch(() => {});
+
+    client = posthog;
+    for (const [name, props] of pending ?? []) posthog.capture(name, props);
+    pending = null;
+  })();
+
+  initInFlight = run;
+  try {
+    await run;
+  } finally {
+    if (initInFlight === run) initInFlight = null;
   }
-
-  navigator.permissions
-    ?.query({ name: "geolocation" })
-    .then((status) => {
-      geoPermissionState = status.state;
-    })
-    .catch(() => {});
-
-  client = posthog;
-  for (const [name, props] of pending ?? []) posthog.capture(name, props);
-  pending = null;
 }

@@ -213,20 +213,26 @@ describe("initAnalytics — gating (no-op cases)", () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  test("same-tab opt-out then opt-back-in reconciles loaded posthog via set_config + startSessionRecording + $pageview", async () => {
+  test("same-tab opt-out then concurrent opt-back-in calls reconcile loaded posthog exactly once", async () => {
     await initAnalytics({ key: "test-key", pathname: "/" });
     mockPostHog.__loaded = true;
     teardownAnalytics("test-key");
     setConfig.mockClear();
+    startSessionRecording.mockClear();
     capture.mockClear();
 
-    await initAnalytics({ key: "test-key", pathname: "/privacy" });
+    await Promise.all([
+      initAnalytics({ key: "test-key", pathname: "/privacy" }),
+      initAnalytics({ key: "test-key", pathname: "/privacy" }),
+    ]);
     expect(init).toHaveBeenCalledTimes(1);
+    expect(setConfig).toHaveBeenCalledTimes(1);
     expect(setConfig).toHaveBeenCalledWith({
       opt_out_capturing_by_default: false,
       disable_persistence: false,
     });
     expect(startSessionRecording).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledWith("$pageview");
   });
 });

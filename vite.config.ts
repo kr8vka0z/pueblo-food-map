@@ -11,7 +11,14 @@ const siteVersion = pkg.version ? `${pkg.version}+${shortSha}` : shortSha;
 export default defineConfig({
   // Unified `<pkgVersion>+<shortSha>` stamped on every client and server PostHog event, error,
   // and log line (src/lib/siteVersion.ts, #971) so regressions can be pinned to an exact release.
-  define: { __SITE_VERSION__: JSON.stringify(siteVersion) },
+  // `__POSTHOG_KEY__` also inlines the public project key into the Cloudflare Worker `rsc` bundle:
+  // vinext inlines `process.env.NEXT_PUBLIC_*` into client/SSR chunks only, not `dist/server/index.js`,
+  // so without this define server errors, logs, and server events would no-op when `POSTHOG_KEY`
+  // isn't set separately as a Worker var.
+  define: {
+    __SITE_VERSION__: JSON.stringify(siteVersion),
+    __POSTHOG_KEY__: JSON.stringify(process.env.NEXT_PUBLIC_POSTHOG_KEY ?? ""),
+  },
   // WHY: the local preview (`npm run preview`) refuses unknown Host headers by default (localhost and IPs always
   // pass). The real hosts let a local run be asked as them, so the noindex rule in custom-worker.ts can be checked;
   // ".trycloudflare.com" (leading dot = any subdomain, Vite's only wildcard form) lets a quick Cloudflare tunnel put

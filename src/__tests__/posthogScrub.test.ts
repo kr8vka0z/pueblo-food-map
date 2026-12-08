@@ -1,6 +1,12 @@
 import { describe, test, expect } from "vitest";
 import { scrubErrorText, scrubLocation } from "@/lib/errorScrub";
-import { isAlertTokenPath, isSensitivePath, mapStrings, scrubPostHogEvent } from "@/lib/posthogScrub";
+import {
+  isAlertTokenPath,
+  isSensitivePath,
+  mapStrings,
+  maskCapturedNetworkRequest,
+  scrubPostHogEvent,
+} from "@/lib/posthogScrub";
 
 describe("scrubLocation", () => {
   test("strips ?t= token from /alerts/confirm and /alerts/stop URLs", () => {
@@ -16,6 +22,18 @@ describe("scrubLocation", () => {
     );
   });
 
+  test("strips trailing-slash and URL-encoded alert token URLs", () => {
+    expect(scrubLocation("https://pueblofoodmap.com/alerts/confirm/?t=secret123")).toBe(
+      "https://pueblofoodmap.com/alerts/confirm/",
+    );
+    expect(scrubLocation("https://pueblofoodmap.com/alerts/confirm%3Ft%3Dsecret123")).toBe(
+      "https://pueblofoodmap.com/alerts/confirm",
+    );
+    expect(scrubLocation("https%3A%2F%2Fpueblofoodmap.com%2Falerts%2Fstop%3Ft%3Dsecret123")).toBe(
+      "https%3A%2F%2Fpueblofoodmap.com%2Falerts%2Fstop",
+    );
+  });
+
   test("preserves normal public URLs and UTM params", () => {
     const url = "https://pueblofoodmap.com/food-pantries?utm_source=flyer&utm_campaign=fall";
     expect(scrubLocation(url)).toBe(url);
@@ -23,6 +41,14 @@ describe("scrubLocation", () => {
 });
 
 describe("scrubErrorText", () => {
+  test("does not scrub bare ::, CSS pseudo-elements, or clock times while still scrubbing IPv6 addresses", () => {
+    expect(scrubErrorText("Error in ::before and ::after and std::vector at 12:34:56")).toBe(
+      "Error in ::before and ::after and std::vector at 12:34:56",
+    );
+    expect(scrubErrorText("Client ::1 and 2001:db8::8a2e:370:7334 and ::ffff:192.0.2.1")).toBe(
+      "Client [ip] and [ip] and [ip]",
+    );
+  });
   test("strips emails, phones, IPs, query strings, bearer tokens, API keys, and opaque tokens while keeping UUIDs", () => {
     const uuid = "550e8400-e29b-41d4-a716-446655440000";
     const input =
@@ -119,5 +145,23 @@ describe("posthogScrub", () => {
   test("mapStrings preserves non-plain instances", () => {
     const d = new Date("2026-12-07T00:00:00Z");
     expect(mapStrings({ when: d }, (s) => s)).toEqual({ when: d });
+  });
+
+  test("maskCapturedNetworkRequest drops Mapbox walking directions URLs (raw GPS) and scrubs alert token URLs", () => {
+    expect(
+      maskCapturedNetworkRequest({
+        name: "https://api.mapbox.com/directions/v5/mapbox/walking/-104.6091,38.2544;-104.6122,38.2601?geometries=geojson&access_token=pk.abc",
+      }),
+    ).toBeNull();
+    expect(
+      maskCapturedNetworkRequest({
+        name: "https://pueblofoodmap.com/alerts/confirm?t=secret-token",
+      }),
+    ).toEqual({ name: "https://pueblofoodmap.com/alerts/confirm" });
+    expect(
+      maskCapturedNetworkRequest({
+        name: "https://pueblofoodmap.com/api/public/blessing-boxes",
+      }),
+    ).toEqual({ name: "https://pueblofoodmap.com/api/public/blessing-boxes" });
   });
 });

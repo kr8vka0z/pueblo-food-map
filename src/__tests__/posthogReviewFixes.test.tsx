@@ -12,8 +12,7 @@ import type { Venue } from "@/types/venue";
 import type { PublicBlessingBox } from "@/lib/blessingBoxes";
 
 const mockPostHogInit = vi.fn();
-const mockOptOut = vi.fn();
-const mockOptIn = vi.fn();
+const mockSetConfig = vi.fn();
 const mockStopReplay = vi.fn();
 
 vi.mock("posthog-js", () => ({
@@ -21,13 +20,11 @@ vi.mock("posthog-js", () => ({
     init: (...args: unknown[]) => {
       mockPostHogInit(...args);
       return {
-        opt_out_capturing: mockOptOut,
-        opt_in_capturing: mockOptIn,
+        set_config: mockSetConfig,
         stopSessionRecording: mockStopReplay,
       };
     },
-    opt_out_capturing: mockOptOut,
-    opt_in_capturing: mockOptIn,
+    set_config: mockSetConfig,
     stopSessionRecording: mockStopReplay,
   },
 }));
@@ -142,8 +139,7 @@ describe("AdminErrorCapture — consent gate & live opt-out", () => {
   beforeEach(() => {
     clearCookies();
     mockPostHogInit.mockClear();
-    mockOptOut.mockClear();
-    mockOptIn.mockClear();
+    mockSetConfig.mockClear();
     mockStopReplay.mockClear();
     _resetAdminErrorCaptureForTest();
     Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
@@ -176,13 +172,29 @@ describe("AdminErrorCapture — consent gate & live opt-out", () => {
     expect(mockPostHogInit).not.toHaveBeenCalled();
   });
 
-  test("initializes when allowed and stops the named admin instance on live opt-out", async () => {
+  test("initializes when allowed, pauses via set_config on live opt-out, and resumes on opt-in without re-calling init", async () => {
     render(<AdminErrorCapture token="phc_test" />);
     await waitFor(() => expect(mockPostHogInit).toHaveBeenCalledTimes(1));
+    expect(mockPostHogInit).toHaveBeenCalledWith(
+      "phc_test",
+      expect.objectContaining({ persistence: "memory", disable_persistence: true }),
+      "admin",
+    );
 
     setConsentChoice("declined");
     expect(mockStopReplay).toHaveBeenCalledTimes(1);
-    expect(mockOptOut).toHaveBeenCalledTimes(1);
+    expect(mockSetConfig).toHaveBeenCalledWith({
+      opt_out_capturing_by_default: true,
+      disable_persistence: true,
+    });
+
+    mockSetConfig.mockClear();
+    setConsentChoice("accepted");
+    expect(mockPostHogInit).toHaveBeenCalledTimes(1);
+    expect(mockSetConfig).toHaveBeenCalledWith({
+      opt_out_capturing_by_default: false,
+      disable_persistence: true,
+    });
   });
 });
 

@@ -29,8 +29,7 @@ const URL_KEYS = new Set(["$current_url", "$pathname"]);
 const KEEP = new Set(["$lib", "$lib_version", "$browser", "$browser_version", "$os", "$device_type", "$host"]);
 
 type AdminPostHogInstance = {
-  opt_out_capturing?: () => void;
-  opt_in_capturing?: () => void;
+  set_config?: (config: Record<string, unknown>) => void;
   stopSessionRecording?: () => void;
 };
 
@@ -66,16 +65,15 @@ export function adminBeforeSend<
   return { ...event, properties };
 }
 
-/** Stops the named `"admin"` instance on live opt-out. */
+/** Stops the named `"admin"` instance on live opt-out without writing `__ph_opt_in_out_*` to localStorage. */
 export function teardownAdminErrorCapture(token?: string): void {
   if (adminInstance) {
     try {
+      adminInstance.set_config?.({ opt_out_capturing_by_default: true, disable_persistence: true });
       adminInstance.stopSessionRecording?.();
-      adminInstance.opt_out_capturing?.();
     } catch {
       // Best-effort teardown.
     }
-    adminInstance = null;
   }
   started = false;
   forgetPostHog(token ?? process.env.NEXT_PUBLIC_POSTHOG_KEY);
@@ -100,6 +98,11 @@ export default function AdminErrorCapture({ token }: { token?: string }) {
         return;
       }
       if (started) return;
+      if (adminInstance) {
+        started = true;
+        adminInstance.set_config?.({ opt_out_capturing_by_default: false, disable_persistence: true });
+        return;
+      }
       void import("posthog-js").then(({ default: posthog }) => {
         if (cancelled || started || !isTrackingAllowed()) return;
         started = true;
@@ -109,6 +112,7 @@ export default function AdminErrorCapture({ token }: { token?: string }) {
             api_host: "/ingest",
             ui_host: "https://us.posthog.com",
             persistence: "memory",
+            disable_persistence: true,
             person_profiles: "never",
             autocapture: false,
             capture_pageview: false,
@@ -129,7 +133,6 @@ export default function AdminErrorCapture({ token }: { token?: string }) {
           "admin",
         ) as unknown as AdminPostHogInstance | undefined;
         adminInstance = instance ?? (posthog as unknown as AdminPostHogInstance);
-        adminInstance.opt_in_capturing?.();
       });
     };
 

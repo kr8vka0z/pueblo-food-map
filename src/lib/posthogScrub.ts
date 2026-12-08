@@ -26,6 +26,24 @@
 import { scrubLocation } from "@/lib/errorScrub";
 
 const SENSITIVE_ELEMENT_KEYS = new Set(["$el_text", "$elements", "$elements_chain"]);
+const MAPBOX_DIRECTIONS_RE = /^https?:\/\/api\.mapbox\.com\/directions\//i;
+
+/**
+ * Session-replay network capture scrubber (defense-in-depth alongside
+ * project-level `capture_performance_opt_in: false` and client
+ * `capture_performance: { network_timing: false, web_vitals: true }`).
+ * Drops Mapbox walking-directions requests (whose URL path embeds raw
+ * visitor GPS coordinates) and scrubs alert bearer-token URLs.
+ */
+export function maskCapturedNetworkRequest<T extends { name?: string }>(request: T): T | null {
+  if (!request || typeof request.name !== "string") return request;
+  if (MAPBOX_DIRECTIONS_RE.test(request.name)) return null;
+  const scrubbedName = scrubLocation(request.name);
+  if (scrubbedName !== request.name) {
+    return { ...request, name: scrubbedName };
+  }
+  return request;
+}
 
 /** True for private-token pages and public form routes whose DOM can echo visitor-typed text. */
 export function isSensitivePath(pathname: string): boolean {

@@ -116,7 +116,11 @@ export function forgetPostHog(token?: string): void {
       const keys = Object.keys(store);
       for (const key of keys) {
         const matchesToken = token ? key.startsWith(`ph_${token}_`) || key === `__ph_opt_in_out_${token}` : false;
-        const matchesAnyPh = /^ph_.*_posthog$/.test(key) || /^__ph_opt_in_out_/.test(key) || key === "pfm_returning";
+        const matchesAnyPh =
+          /^ph_.*_posthog$/.test(key) ||
+          /^__ph_opt_in_out_/.test(key) ||
+          key === "pfm_returning" ||
+          key === "pfm_returning_tab";
         if (matchesToken || matchesAnyPh) {
           store.removeItem(key);
         }

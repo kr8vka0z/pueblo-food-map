@@ -18,7 +18,7 @@
 // scheduled()-handler signature needs — none of which is `Element` or collides with DOM.
 import type { ExecutionContext, ExportedHandler, ScheduledController } from "@cloudflare/workers-types/experimental";
 import { runScheduledTasks } from "./src/lib/scheduledTasks";
-import { ingestRequest, ingestTarget } from "./src/lib/ingestTarget";
+import { ingestRequest, ingestTarget, isAdminIngestBypass } from "./src/lib/ingestTarget";
 import { isExcludedIp } from "./src/lib/ipMatch";
 import { applyHostIndexingPolicy } from "./src/lib/indexingHost";
 import handler from "vinext/server/fetch-handler";
@@ -48,7 +48,11 @@ export default {
     const url = new URL(request.url);
     const target = ingestTarget(url.pathname, url.search);
     if (target !== null) {
-      if (isExcludedIp(request.headers.get("CF-Connecting-IP"), env.ANALYTICS_EXCLUDED_IPS)) {
+      const domReq = request as unknown as Request;
+      if (
+        isExcludedIp(request.headers.get("CF-Connecting-IP"), env.ANALYTICS_EXCLUDED_IPS) &&
+        !isAdminIngestBypass(domReq)
+      ) {
         return new Response(null, { status: 204 });
       }
       // Forward the method and body as-is, to the PostHog host+path, with only
@@ -67,7 +71,7 @@ export default {
       // exact same real Workers-runtime object; the mismatch is structural
       // typing only (their ReadableStream generics disagree), not a real
       // incompatibility.
-      return fetch(ingestRequest(target, request as unknown as Request));
+      return fetch(ingestRequest(target, domReq));
     }
     // Every host but pueblofoodmap.com (dev., *.workers.dev) gets
     // `X-Robots-Tag: noindex` — src/lib/indexingHost.ts has the why. The

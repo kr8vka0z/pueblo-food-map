@@ -38,7 +38,7 @@ import {
   setConsentChoice,
   subscribeConsentChange,
 } from "@/lib/consent";
-import { initAnalytics, teardownAnalytics } from "@/lib/analytics";
+import { teardownAnalytics } from "@/lib/analytics";
 import SiteFooter from "@/components/SiteFooter";
 
 type AnalyticsChoiceState = "browser" | "off" | "on";
@@ -65,8 +65,8 @@ export default function PrivacyContent() {
   }
 
   function handleOptIn() {
+    // Analytics.tsx subscribes to consent changes and initializes/resumes PostHog once.
     setConsentChoice("accepted");
-    void initAnalytics();
   }
 
   return (

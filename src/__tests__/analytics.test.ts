@@ -7,22 +7,25 @@ import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 
 const capture = vi.fn();
 const init = vi.fn();
+const setConfig = vi.fn();
+const startSessionRecording = vi.fn();
 const stopSessionRecording = vi.fn();
-const optOutCapturing = vi.fn();
-const optInCapturing = vi.fn();
 const register = vi.fn();
 const register_once = vi.fn();
 
+const mockPostHog = {
+  __loaded: false,
+  init,
+  capture,
+  register,
+  register_once,
+  set_config: setConfig,
+  startSessionRecording,
+  stopSessionRecording,
+};
+
 vi.mock("posthog-js", () => ({
-  default: {
-    init,
-    capture,
-    register,
-    register_once,
-    opt_out_capturing: optOutCapturing,
-    opt_in_capturing: optInCapturing,
-    stopSessionRecording,
-  },
+  default: mockPostHog,
 }));
 
 import {
@@ -52,7 +55,12 @@ describe("track — event allowlist", () => {
     clearCookies();
     capture.mockClear();
     init.mockClear();
+    setConfig.mockClear();
+    startSessionRecording.mockClear();
+    stopSessionRecording.mockClear();
+    mockPostHog.__loaded = false;
     window.localStorage.clear();
+    window.sessionStorage.clear();
     _resetAnalyticsStateForTest();
     await initAnalytics({ key: "test-key", pathname: "/" });
   });
@@ -135,9 +143,12 @@ describe("initAnalytics — gating (no-op cases)", () => {
     clearCookies();
     capture.mockClear();
     init.mockClear();
-    optOutCapturing.mockClear();
+    setConfig.mockClear();
+    startSessionRecording.mockClear();
     stopSessionRecording.mockClear();
+    mockPostHog.__loaded = false;
     window.localStorage.clear();
+    window.sessionStorage.clear();
     _resetAnalyticsStateForTest();
     Object.defineProperty(navigator, "doNotTrack", { value: null, configurable: true });
     Object.defineProperty(navigator, "globalPrivacyControl", { value: undefined, configurable: true });
@@ -188,15 +199,35 @@ describe("initAnalytics — gating (no-op cases)", () => {
     expect(init).not.toHaveBeenCalled();
   });
 
-  test("teardownAnalytics stops replay, opts out, and clears ph_ cookies", async () => {
+  test("teardownAnalytics pauses via set_config (disable_persistence), stops replay, and clears ph_ cookies", async () => {
     await initAnalytics({ key: "test-key", pathname: "/" });
     document.cookie = "ph_test-key_posthog=abc; path=/";
     teardownAnalytics("test-key");
+    expect(setConfig).toHaveBeenCalledWith({
+      opt_out_capturing_by_default: true,
+      disable_persistence: true,
+    });
     expect(stopSessionRecording).toHaveBeenCalledTimes(1);
-    expect(optOutCapturing).toHaveBeenCalledTimes(1);
     expect(document.cookie).not.toContain("ph_test-key_posthog");
     await track(EVENTS.VENUE_OPENED, { venueId: "abc" });
     expect(capture).not.toHaveBeenCalled();
+  });
+
+  test("same-tab opt-out then opt-back-in reconciles loaded posthog via set_config + startSessionRecording + $pageview", async () => {
+    await initAnalytics({ key: "test-key", pathname: "/" });
+    mockPostHog.__loaded = true;
+    teardownAnalytics("test-key");
+    setConfig.mockClear();
+    capture.mockClear();
+
+    await initAnalytics({ key: "test-key", pathname: "/privacy" });
+    expect(init).toHaveBeenCalledTimes(1);
+    expect(setConfig).toHaveBeenCalledWith({
+      opt_out_capturing_by_default: false,
+      disable_persistence: false,
+    });
+    expect(startSessionRecording).toHaveBeenCalledTimes(1);
+    expect(capture).toHaveBeenCalledWith("$pageview");
   });
 });
 
@@ -204,14 +235,17 @@ describe("initAnalytics — init options (#971 Option B)", () => {
   beforeEach(() => {
     clearCookies();
     init.mockClear();
+    setConfig.mockClear();
     register.mockClear();
     register_once.mockClear();
+    mockPostHog.__loaded = false;
     window.localStorage.clear();
+    window.sessionStorage.clear();
     _resetAnalyticsStateForTest();
     window.history.replaceState(null, "", "/");
   });
 
-  test("session replay is ON at 100%, masking every input, with dead clicks owned by client", async () => {
+  test("session replay is ON at 100%, masking inputs and Mapbox directions network URLs, with dead clicks owned by client", async () => {
     await initAnalytics({ key: "test-key", pathname: "/" });
     expect(SESSION_REPLAY_SAMPLE_RATE).toBe(1);
     expect(init).toHaveBeenCalledWith(
@@ -220,15 +254,20 @@ describe("initAnalytics — init options (#971 Option B)", () => {
         api_host: "/ingest",
         ui_host: "https://us.posthog.com",
         persistence: "localStorage+cookie",
+        disable_persistence: false,
         cross_subdomain_cookie: false,
         person_profiles: "never",
         capture_dead_clicks: true,
+        capture_performance: { network_timing: false, web_vitals: true },
         disable_surveys: true,
         disable_session_recording: false,
         session_recording: expect.objectContaining({
           maskAllInputs: true,
+          recordHeaders: false,
+          recordBody: false,
           sampleRate: 1,
           blockSelector: REPLAY_BLOCK_SELECTOR,
+          maskCapturedNetworkRequestFn: expect.any(Function),
         }),
       }),
     );
@@ -294,8 +333,11 @@ describe("initAnalytics — before_send scrubbing, coarse context, and /admin st
     clearCookies();
     init.mockClear();
     capture.mockClear();
+    setConfig.mockClear();
     stopSessionRecording.mockClear();
+    mockPostHog.__loaded = false;
     window.localStorage.clear();
+    window.sessionStorage.clear();
     _resetAnalyticsStateForTest();
     window.history.replaceState(null, "", "/");
   });
@@ -306,7 +348,7 @@ describe("initAnalytics — before_send scrubbing, coarse context, and /admin st
     return config.before_send;
   }
 
-  test("public pages attach coarse context and scrub alert tokens", async () => {
+  test("public pages attach coarse context (without overriding event props) and scrub alert tokens", async () => {
     const beforeSend = await startOnPublicPage();
     const out = beforeSend({
       event: "$pageview",
@@ -314,14 +356,44 @@ describe("initAnalytics — before_send scrubbing, coarse context, and /admin st
         $current_url: "https://pueblofoodmap.com/alerts/confirm?t=live_secret",
         $pathname: "/alerts/confirm",
         $el_text: "Confirm email",
+        locale: "es",
       },
     });
     expect(out?.properties?.$current_url).toBe("https://pueblofoodmap.com/alerts/confirm");
     expect(out?.properties).not.toHaveProperty("$el_text");
     expect(out?.properties?.site_version).toBeTypeOf("string");
-    expect(out?.properties?.locale).toBe("en");
+    // Event-specific property wins over coarseContext()
+    expect(out?.properties?.locale).toBe("es");
     expect(out?.properties?.returning).toBe(false);
     expect(stopSessionRecording).not.toHaveBeenCalled();
+  });
+
+  test("returning stays false across reloads in the same tab on a first visit, then true in a new tab", async () => {
+    const firstBeforeSend = await startOnPublicPage();
+    expect(firstBeforeSend({ event: "$pageview", properties: {} })?.properties?.returning).toBe(false);
+
+    // Simulated reload / EN<->ES full navigation in same tab (sessionStorage persists)
+    _resetAnalyticsStateForTest();
+    init.mockClear();
+    const reloadBeforeSend = await startOnPublicPage();
+    expect(reloadBeforeSend({ event: "$pageview", properties: {} })?.properties?.returning).toBe(false);
+
+    // New tab (sessionStorage cleared, localStorage.pfm_returning stays "1")
+    window.sessionStorage.clear();
+    _resetAnalyticsStateForTest();
+    init.mockClear();
+    const returnTabBeforeSend = await startOnPublicPage();
+    expect(returnTabBeforeSend({ event: "$pageview", properties: {} })?.properties?.returning).toBe(true);
+  });
+
+  test("entering an alert-token page mid-session switches persistence off via set_config", async () => {
+    const beforeSend = await startOnPublicPage();
+    window.history.pushState(null, "", "/alerts/confirm?t=live_secret");
+    beforeSend({
+      event: "$pageview",
+      properties: { $current_url: "https://pueblofoodmap.com/alerts/confirm?t=live_secret" },
+    });
+    expect(setConfig).toHaveBeenCalledWith({ disable_persistence: true });
   });
 
   test("on the move into /admin: drops event, stops replay, and sends nothing afterwards", async () => {

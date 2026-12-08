@@ -4,9 +4,14 @@
  * CookieNotice — one-line bilingual bottom cookie notice (#971), matching
  * Rescue Ready's notice-only model (Kyle, 2026-12-07).
  *
- * - Non-blocking `role="region"` bar at the bottom edge (`z-[1050]`: clears
+ * - Non-blocking `role="region"` bar at the bottom edge (`z-[1002]`: clears
  *   BottomNav and map controls, stays below SplashScreen `z-[9000]` and
  *   GuidedTour `z-[9500]` so onboarding is never covered).
+ * - Hidden while any full-surface overlay is open (`useAnyOverlayOpen()`,
+ *   matching BottomNav) so venue/box/event cards, filters, menu, and photo
+ *   viewer actions are never obscured on small phones.
+ * - On `/events/share` and `/es/events/share`, anchors near the top edge so
+ *   ShareEventForm's sticky bottom Preview/Send action row stays uncovered.
  * - Hidden on `/admin/*`, hidden once answered (`pfm-consent` cookie), and
  *   hidden when the browser sends DNT or GPC.
  * - Clicking "Opt out" stores `pfm-consent=declined`, immediately tears down
@@ -24,6 +29,7 @@ import { localizedHref } from "@/lib/localizedHref";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import { setConsentChoice, shouldShowCookieNotice, subscribeConsentChange } from "@/lib/consent";
 import { teardownAnalytics } from "@/lib/analytics";
+import { useAnyOverlayOpen } from "@/lib/overlayRegistry";
 
 const FOCUS_ON_NAVY =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-bone-50)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-brand-navy)]";
@@ -31,13 +37,16 @@ const FOCUS_ON_NAVY =
 export default function CookieNotice() {
   const { locale, tree } = useLocale();
   const pathname = usePathname() ?? "/";
+  const overlayOpen = useAnyOverlayOpen();
   const visible = useSyncExternalStore(
     subscribeConsentChange,
     () => shouldShowCookieNotice(pathname),
     () => false,
   );
 
-  if (!visible) return null;
+  if (!visible || overlayOpen) return null;
+
+  const anchorTop = pathname === "/events/share" || pathname === "/es/events/share";
 
   function handleAccept() {
     setConsentChoice("accepted");
@@ -58,8 +67,13 @@ export default function CookieNotice() {
         // Positioned clear of BottomNav (`--bottom-nav-clearance` = 76px covers both the
         // mobile 64px+12px pill and the 2xl 44px+12px pill) so Near me / Saved / Boxes /
         // Help / Menu stay visible and tappable while the notice is open, while staying
-        // below SplashScreen (z-[9000]) and GuidedTour (z-[9500]).
-        "fixed inset-x-3 sm:inset-x-4 bottom-[calc(var(--bottom-nav-clearance)+env(safe-area-inset-bottom)+0.5rem)] " +
+        // below SplashScreen (z-[9000]) and GuidedTour (z-[9500]). On /events/share,
+        // anchor at the top so the sticky bottom Preview/Send row stays clear on phones.
+        `fixed inset-x-3 sm:inset-x-4 ${
+          anchorTop
+            ? "top-[max(0.5rem,env(safe-area-inset-top))]"
+            : "bottom-[calc(var(--bottom-nav-clearance)+env(safe-area-inset-bottom)+0.5rem)]"
+        } ` +
         "z-[1002] mx-auto max-w-3xl rounded-[var(--radius-lg)] border border-[var(--color-bone-300)]/25 " +
         "bg-[var(--color-brand-navy)] text-[var(--color-bone-50)] shadow-lg py-3 px-4 sm:px-5"
       }

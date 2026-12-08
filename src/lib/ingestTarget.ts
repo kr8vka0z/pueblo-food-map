@@ -72,3 +72,23 @@ export function ingestRequest(target: string, request: Request): Request {
   if (visitorIp) headers.set("X-Forwarded-For", visitorIp);
   return new Request(new Request(target, request), { headers });
 }
+
+/**
+ * True when a `/ingest/*` request originates from a same-origin `/admin` or
+ * `/admin/*` page. Used in custom-worker.ts so `AdminErrorCapture` (error-only
+ * `$exception` reporting) still reaches PostHog from Kyle's home IP
+ * (`ANALYTICS_EXCLUDED_IPS`) while his public map browsing stays dropped
+ * (#971). `ingestRequest()` still strips `Referer` before forwarding onward.
+ */
+export function isAdminIngestBypass(request: Request): boolean {
+  const referer = request.headers.get("Referer");
+  if (!referer) return false;
+  try {
+    const reqUrl = new URL(request.url);
+    const refUrl = new URL(referer);
+    if (refUrl.origin !== reqUrl.origin) return false;
+    return refUrl.pathname === "/admin" || refUrl.pathname.startsWith("/admin/");
+  } catch {
+    return false;
+  }
+}

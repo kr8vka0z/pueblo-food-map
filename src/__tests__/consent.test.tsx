@@ -18,6 +18,12 @@ vi.mock("next/navigation", () => ({
 }));
 
 import CookieNotice from "@/components/CookieNotice";
+import { useOverlayRegistration } from "@/lib/overlayRegistry";
+
+function DummyOverlay({ open }: { open: boolean }) {
+  useOverlayRegistration(open);
+  return null;
+}
 
 function clearCookies() {
   for (const part of document.cookie.split(";")) {
@@ -140,5 +146,38 @@ describe("CookieNotice component", () => {
     const bar = screen.getByTestId("cookie-notice");
     expect(bar.className).toContain("--bottom-nav-clearance");
     expect(bar.className).not.toContain("bottom-0");
+  });
+
+  test("hides while any overlay (venue/box card, filters, menu) is open", () => {
+    const { rerender } = render(
+      <LocaleProvider initialLocale="en">
+        <DummyOverlay open={true} />
+        <CookieNotice />
+      </LocaleProvider>,
+    );
+    expect(screen.queryByTestId("cookie-notice")).toBeNull();
+
+    rerender(
+      <LocaleProvider initialLocale="en">
+        <DummyOverlay open={false} />
+        <CookieNotice />
+      </LocaleProvider>,
+    );
+    expect(screen.getByTestId("cookie-notice")).toBeDefined();
+  });
+
+  test("anchors near the top on /events/share and /es/events/share so the sticky Preview/Send row stays uncovered", () => {
+    for (const path of ["/events/share", "/es/events/share"]) {
+      mockPathname.mockReturnValue(path);
+      const { unmount } = render(
+        <LocaleProvider initialLocale={path.startsWith("/es") ? "es" : "en"}>
+          <CookieNotice />
+        </LocaleProvider>,
+      );
+      const bar = screen.getByTestId("cookie-notice");
+      expect(bar.className).toContain("top-[max(0.5rem,env(safe-area-inset-top))]");
+      expect(bar.className).not.toContain("--bottom-nav-clearance");
+      unmount();
+    }
   });
 });

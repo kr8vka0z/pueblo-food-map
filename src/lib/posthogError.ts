@@ -45,9 +45,14 @@ function onViteDevServer(): boolean {
   return (import.meta as unknown as { env?: { MODE?: string } }).env?.MODE === "development";
 }
 
-/** Resolves the public PostHog ingestion key from Worker env or Vite build-time env. */
+declare const __POSTHOG_KEY__: string | undefined;
+
+const BUILD_POSTHOG_KEY =
+  typeof __POSTHOG_KEY__ === "string" && __POSTHOG_KEY__.length > 0 ? __POSTHOG_KEY__ : undefined;
+
+/** Resolves the public PostHog ingestion key from Worker env, build-time define, or Node env. */
 export function resolvePostHogKey(env?: Partial<CloudflareEnv>): string | undefined {
-  const key = env?.POSTHOG_KEY || process.env.NEXT_PUBLIC_POSTHOG_KEY;
+  const key = env?.POSTHOG_KEY || BUILD_POSTHOG_KEY || process.env.NEXT_PUBLIC_POSTHOG_KEY;
   return key && key.length > 0 ? key : undefined;
 }
 

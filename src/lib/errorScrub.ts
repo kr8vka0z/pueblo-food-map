@@ -9,15 +9,21 @@
  */
 
 // Alert confirmation/stop/resubscribe links carry a live per-subscription
-// bearer token in `?t=<token>` (and could appear with other query params or
-// fragments in a URL or referrer). Strip the entire query + fragment on these
-// paths wherever they appear in a string.
+// bearer token in `?t=<token>` (and could appear with an optional trailing
+// slash, URL-encoded `?` / `%3F`, other query params, or fragments in a URL
+// or referrer). Strip the entire query + fragment on these paths wherever
+// they appear in a string.
 const ALERT_TOKEN_URL_RE =
-  /((?:https?:\/\/[^\s"'<>?#]+)?(?:\/es)?\/(?:alerts\/(?:confirm|stop)|api\/public\/alerts\/(?:confirm|stop|resubscribe)))(?:\?[^\s"'<>#]*)?(?:#[^\s"'<>]*)?/gi;
+  /((?:https?:\/\/[^\s"'<>?#]+)?(?:\/es)?\/(?:alerts\/(?:confirm|stop)|api\/public\/alerts\/(?:confirm|stop|resubscribe))\/?)(?:(?:\?|%3f)[^\s"'<>#]*)?(?:#[^\s"'<>]*)?/gi;
 
-// IPv4; IPv6 in full (8 groups) or shortened with "::". Clock times like "12:34:56" match neither.
+const ENCODED_ALERT_TOKEN_URL_RE =
+  /((?:https?%3a%2f%2f[^\s"'<>?#]+)?(?:%2fes)?%2f(?:alerts%2f(?:confirm|stop)|api%2fpublic%2falerts%2f(?:confirm|stop|resubscribe))(?:%2f)?)(?:%3f[^\s"'<>#&]*)?(?:%23[^\s"'<>#&]*)?/gi;
+
+// IPv4; IPv6 in full (8 groups) or shortened with "::" (requiring at least one
+// hex group and non-identifier boundaries so bare "::", CSS "::before", or
+// clock times like "12:34:56" never match).
 const IP_RE =
-  /\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?/gi;
+  /\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![0-9a-z_:])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}::(?:(?:[0-9a-f]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?|::(?:(?:[0-9a-f]{1,4}:){0,5}(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}))(?![0-9a-z_:])/gi;
 
 /**
  * Scrubs live subscription tokens from alert confirmation/stop URLs while
@@ -27,7 +33,7 @@ const IP_RE =
  */
 export function scrubLocation(text: string): string {
   if (!text) return text;
-  return text.replace(ALERT_TOKEN_URL_RE, "$1");
+  return text.replace(ALERT_TOKEN_URL_RE, "$1").replace(ENCODED_ALERT_TOKEN_URL_RE, "$1");
 }
 
 /**

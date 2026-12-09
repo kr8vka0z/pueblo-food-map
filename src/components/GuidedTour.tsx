@@ -451,14 +451,6 @@ export default function GuidedTour({
         aria-describedby="tour-step-body"
         // Focus stays on Next as steps change, so the dialog itself is the
         // live region: each new step's counter/title/body is read out.
-        // WHY on the dialog and not a separate sr-only region: the phone
-        // card (BottomSheet) is a vaul drawer, and vaul 1.1.2 never passes
-        // its modal={false} on to Radix, so an open card runs Radix's modal
-        // hideOthers(), which sets aria-hidden on everything outside the card
-        // except aria-live regions (whole subtree) and their ancestors (not
-        // their siblings). A live region beside or inside the tooltip left
-        // the buttons aria-hidden on the card step: gone for screen readers
-        // and role lookups (found on real Android Chrome, PR #785).
         aria-live="polite"
         onKeyDown={onDialogKeyDown}
         className="absolute top-0 left-0 flex flex-col gap-2 p-4 bg-[var(--color-bone-50)] border border-[var(--color-bone-200)] rounded-[var(--radius-lg)] elevation-2 text-[var(--color-ink-700)]"

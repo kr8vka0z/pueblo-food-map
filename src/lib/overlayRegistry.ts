@@ -38,10 +38,8 @@
  *     `onEscape` ONLY while this instance is topmost. Covers every overlay
  *     that owns a plain `document.addEventListener` Escape handler
  *     (FilterPanel, HamburgerMenu, DesktopSidePanel, LocationHelpCard). BottomSheet.tsx is
- *     the one exception — vaul/Radix routes Escape through `Drawer.Content`'s
- *     own `onEscapeKeyDown` prop, not a listener this file could intercept
- *     (see dialogGuard.ts's header for why), so it calls
- *     `useOverlayStackId`/`isTopmostOverlay` directly instead of this hook.
+ *     the one exception — ScrollSheet listens for Escape in capture phase and
+ *     calls `claimEscape` directly instead of this hook.
  *   - `useScrollLock` — a module-level `scrollLockCount`, incremented while
  *     `isLocked` and decremented on release; `document.body.style.overflow`
  *     only clears once the count reaches zero, so closing one of two
@@ -122,11 +120,9 @@ const overlayStack: string[] = [];
 /**
  * Registers this overlay's stable id in stack order while `isOpen`, and
  * returns that id. Most callers want `useOverlayEscape` below instead — this
- * lower-level hook exists for BottomSheet.tsx, which can't add its own
- * `document` keydown listener (vaul/Radix's Escape handling has to be
- * intercepted through `Drawer.Content`'s `onEscapeKeyDown` prop instead —
- * see dialogGuard.ts) and so calls `isTopmostOverlay(id)` itself from
- * inside that callback.
+ * lower-level hook exists for BottomSheet.tsx, whose ScrollSheet listens for
+ * Escape in capture phase and calls `claimEscape(id, event)` inside its
+ * `onEscape` callback.
  */
 export function useOverlayStackId(isOpen: boolean): string {
   const id = useId();
@@ -163,9 +159,8 @@ export function isTopmostOverlay(id: string): boolean {
 
 // PR #604 review (real-browser hole `isTopmostOverlay` alone doesn't close):
 // a single Escape keydown can be seen by MULTIPLE listeners across capture
-// and bubble phase (BottomSheet's Escape handling is a capture-phase
-// listener — Radix's DismissableLayer, see dialogGuard.ts's header — while
-// FilterPanel/HamburgerMenu/DesktopVenueWindow are bubble-phase, via
+// and bubble phase (BottomSheet's ScrollSheet Escape handling is a capture-phase
+// listener while FilterPanel/HamburgerMenu/DesktopVenueWindow are bubble-phase, via
 // `useOverlayEscape` below). Per the WHATWG HTML event-dispatch algorithm, a
 // microtask checkpoint runs after EACH individual listener invocation
 // ("clean up after running script"), not just once dispatch finishes — so if

@@ -10,12 +10,11 @@
  * route", "Steps" (#531, see below), and "Show card" (which restores the
  * full card).
  *
- * BottomSheet.tsx owns the vaul mechanics that make this reachable three
- * ways (starting a route, dragging the full card down, or the Show card
- * button) — see that file's own header for the snapPoints/dismissible
- * wiring. This component is otherwise presentation-only (no vaul awareness)
- * — the one piece of local state it owns is whether its own Steps sheet
- * (below) is open, which never needs to reach BottomSheet.
+ * BottomSheet.tsx mounts this inside a fixed bottom container while a walking
+ * route is active and swaps to ScrollSheet when the user taps "Show card" (or
+ * back here when they swipe down or press Escape). This component is
+ * presentation-only — the one piece of local state it owns is whether its own
+ * Steps sheet (below) is open, which never needs to reach BottomSheet.
  *
  * #531 (Kyle, 2026-09-19): the written turn-by-turn steps already exist
  * end to end (MapWrapper.tsx fetches+parses them, DirectionButtons.tsx
@@ -64,21 +63,9 @@ import { useOverlayRegistration } from "@/lib/overlayRegistry";
 import { WalkStepper, type RouteInfo, type WalkStep } from "@/components/DirectionButtons";
 
 /**
- * Fixed pixel height of the strip. vaul's snapPoints accept a CSS px string
- * ("112px") but NOT calc() — so this can't include env(safe-area-inset-bottom)
- * the way the rest of the app pads for the home-indicator area. A fixed
- * buffer is baked in below instead.
- *
- * BottomSheet.tsx imports this SAME constant as part of its snap point (its
- * ROUTE_STRIP_SNAP = this + its own MAP_PEEK_PX — see that file's `style`
- * prop comment for why the map peek has to be added back in) so this
- * number and the strip's own rendered height can never drift apart (a strip
- * taller/shorter than its share of the snap point would either clip content
- * or leave a dead gap above the strip).
- *
- * ponytail: not exact on notched phones (the safe-area buffer is a fixed
- * guess, not the real inset) — tune during live review if the strip ever
- * visibly crowds the home indicator on a real device.
+ * Baseline height of the strip used both as its `minHeight` and by
+ * MapWrapper.tsx's route `fitBounds` bottom padding so the drawn walking route
+ * clears the strip on screen.
  */
 export const ROUTE_STRIP_HEIGHT_PX = 112;
 
@@ -86,7 +73,7 @@ interface RouteStripProps {
   venueName: string;
   routeInfo: RouteInfo | null;
   locale: Locale;
-  /** "Show card" — restores the full card. Drag-up does the same via vaul; this is the tap affordance. */
+  /** "Show card" — restores the full card in ScrollSheet. */
   onShowCard: () => void;
   /** "Clear route" — same callback DirectionButtons/BoxCardBody's own clear control uses. */
   onClearRoute?: () => void;
@@ -199,7 +186,7 @@ export default function RouteStrip({
   return (
     <div
       data-testid="route-strip"
-      style={{ height: ROUTE_STRIP_HEIGHT_PX }}
+      style={{ minHeight: ROUTE_STRIP_HEIGHT_PX }}
       className="flex flex-col justify-center gap-2 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
     >
       <div className="flex items-baseline justify-between gap-3">

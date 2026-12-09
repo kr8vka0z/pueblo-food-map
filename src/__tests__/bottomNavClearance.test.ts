@@ -117,25 +117,15 @@ describe("#530 — small-viewport anchoring for bottom-pinned chrome", () => {
     ).not.toMatch(/\b\d+dvh\b/);
   });
 
-  // #549 — narrowed from a blanket dvh ban to "only 100dvh, and only in
-  // BottomSheet.tsx". The blanket ban was written for #530, before vaul's
-  // snap-point math was understood: vaul measures a px snap point against
-  // `window.innerHeight`, so the route-active drawer's height MUST use the
-  // one CSS unit that equals `window.innerHeight` in both toolbar states —
-  // measured on the real iPhone, iOS 26, 2026-09-20 (Safari 714/714, Chrome
-  // 683/683). `--viewport-small` is deliberately shorter than that, which is
-  // exactly what pushed the route strip off the bottom edge. Still has teeth:
-  // any OTHER dvh fraction (90dvh, 50dvh — the kind of unmeasured "size it to
-  // the viewport" guess this guard exists to catch) still fails here, and the
-  // exact height expression is pinned separately in routeStripSnapMath.test.ts.
-  test("BottomSheet.tsx's only dvh unit is the measured 100dvh", () => {
+  // #976: vaul is retired, so BottomSheet.tsx no longer needs the #549 100dvh
+  // exception for vaul's snap-point math. ScrollSheet.tsx owns the card track.
+  test("BottomSheet.tsx uses no dvh unit at all", () => {
     const src = readSrc("src/components/BottomSheet.tsx");
     const used = Array.from(new Set(src.match(/\b\d+dvh\b/g) ?? []));
     expect(
       used,
-      "BottomSheet.tsx may use 100dvh (it must match vaul's window.innerHeight reference — " +
-        "see its own `style` prop comment) and no other dvh value"
-    ).toEqual(["100dvh"]);
+      "BottomSheet.tsx must not size/position against a bare dvh unit now that vaul is retired"
+    ).toEqual([]);
   });
 });
 
@@ -178,20 +168,10 @@ describe("#530 review round 2 — position lives in CSS, not a React inline styl
   });
 });
 
-describe("#530 review round 3 — vaul's own keyboard-avoidance reintroduces the slice", () => {
-  test("Drawer.Root disables vaul's repositionInputs", () => {
+describe("#976 — vaul is retired from BottomSheet", () => {
+  test("BottomSheet.tsx does not import vaul", () => {
     const src = readSrc("src/components/BottomSheet.tsx");
-    // vaul defaults repositionInputs to true: on visualViewport resize (the
-    // keyboard opening/closing) it writes an inline `drawerRef.current
-    // .style.bottom` and never clears it — which always outranks
-    // globals.css's [data-bottom-sheet] rule for the life of the instance,
-    // and leaves the sheet at a literal `bottom: 0px` (the #530 slice bug)
-    // once the keyboard closes. This is invisible to every OTHER test in
-    // this file/suite, which all mock vaul — this regex-on-source is the
-    // only guard available.
-    expect(src, "expected repositionInputs={false} on Drawer.Root").toMatch(
-      /repositionInputs=\{false\}/
-    );
+    expect(src, "BottomSheet.tsx must not re-introduce vaul").not.toMatch(/from\s+["']vaul["']/);
   });
 });
 

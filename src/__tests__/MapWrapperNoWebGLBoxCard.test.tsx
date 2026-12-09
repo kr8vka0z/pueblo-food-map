@@ -55,35 +55,6 @@ vi.mock("@/components/DesktopVenueWindow", () => ({
   default: () => null,
 }));
 
-// vaul's Drawer.Root/Portal/Content/Title need a real DOM portal/animation
-// context jsdom doesn't have — identical recipe to BottomSheet.test.tsx.
-vi.mock("vaul", () => {
-  const DrawerRoot = ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-    open ? <div data-testid="vaul-root">{children}</div> : null;
-  const DrawerPortal = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-  const DrawerContent = ({
-    children,
-    ...rest
-  }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode }) => (
-    <div data-testid="vaul-content" {...rest}>{children}</div>
-  );
-  const DrawerTitle = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <h2 className={className}>{children}</h2>
-  );
-  const DrawerDescription = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <p className={className}>{children}</p>
-  );
-  return {
-    Drawer: {
-      Root: DrawerRoot,
-      Portal: DrawerPortal,
-      Content: DrawerContent,
-      Title: DrawerTitle,
-      Description: DrawerDescription,
-    },
-  };
-});
-
 const TEST_BOX = {
   id: "test-blessing-box-524",
   name: "Test No-WebGL Box",

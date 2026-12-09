@@ -40,7 +40,7 @@
  * Pass down as onShowWelcome to MapWrapper → HamburgerMenu.
  *
  * #202: MapWrapper is loaded via next/dynamic (ssr:false) to code-split its
- * JS (vaul, Radix UI, geolocation hooks, venue data) into an async chunk.
+ * JS (geolocation hooks, venue data, sheet controls) into an async chunk.
  * SplashScreen was too, until the mobile-LCP fix (static import below). WHY:
  * MapWrapper only mounts after the gate resolves client-side, so it is never
  * in server output either way — ssr:false only moves parse/exec off the
@@ -95,7 +95,7 @@ function MapLoading() {
   return useContext(MapLoadingContext);
 }
 
-// WHY dynamic + ssr:false: MapWrapper pulls in vaul, Radix UI, geolocation
+// WHY dynamic + ssr:false: MapWrapper pulls in geolocation hooks and venue
 // hooks, and all venue UI. None of it is needed during SSR (it only mounts
 // once the gate resolves). Code-splitting it defers ~200KB of parse/exec off
 // the blocking JS window — the primary TBT lever for #202.

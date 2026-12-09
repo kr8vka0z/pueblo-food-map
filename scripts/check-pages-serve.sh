@@ -21,6 +21,17 @@
 # local D1, logs blessing_boxes_read_failure and still renders its page and metadata, which is all the head check needs.
 set -euo pipefail
 
+REUSE_BUILD=0
+for arg in "$@"; do
+  case "$arg" in
+    --reuse-build) REUSE_BUILD=1 ;;
+    *)
+      echo "check-pages-serve: unknown argument: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
 cd "$(dirname "$0")/.."
 LOG="$(mktemp)"
 
@@ -46,7 +57,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-npx vite build
+if [ "$REUSE_BUILD" = 1 ]; then
+  if [ ! -d dist/server ] || [ ! -f .wrangler/deploy/config.json ]; then
+    echo "check-pages-serve: --reuse-build requested but dist/server or .wrangler/deploy/config.json is missing" >&2
+    exit 1
+  fi
+else
+  npx vite build
+fi
 setsid npx vite preview --host 127.0.0.1 --port "$PORT" --strictPort > "$LOG" 2>&1 &
 PREVIEW_PID=$!
 

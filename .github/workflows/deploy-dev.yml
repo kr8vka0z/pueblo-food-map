@@ -89,17 +89,19 @@ jobs:
       # (full suite) passing first — ruleset 22116897. Re-running it cost ~3
       # min per deploy and let a flaky test block an already-green change.
       - run: npm run lint && npm run design:drift && npm run typecheck
-      # D1 remote migrations are NOT applied by `wrangler deploy` — must run explicitly against the staging database on every
-      # deploy that could carry a schema change. `--env staging` resolves
-      # the env.staging ADMIN_DB binding (pueblo-food-map-admin-staging) via
-      # wrangler.jsonc, not the top-level prod binding.
-      - run: npx wrangler d1 migrations apply pueblo-food-map-admin-staging --remote --env staging
+      # Build BEFORE applying remote staging D1 migrations so a compile failure
+      # never mutates the staging database without a matching Worker deploy.
       # CLOUDFLARE_ENV=staging makes the build resolve wrangler.jsonc's
       # env.staging block (worker `pueblo-food-map-staging`, route
       # dev.pueblofoodmap.com, staging D1/R2, no cron) and flatten it into
       # dist/server/wrangler.json. `wrangler deploy` then reads that file via
       # .wrangler/deploy/config.json, so it takes no --env (adding one is an error).
       - run: CLOUDFLARE_ENV=staging npx vite build
+      # D1 remote migrations are NOT applied by `wrangler deploy` — must run explicitly against the staging database on every
+      # deploy that could carry a schema change. `--env staging` resolves
+      # the env.staging ADMIN_DB binding (pueblo-food-map-admin-staging) via
+      # wrangler.jsonc, not the top-level prod binding.
+      - run: npx wrangler d1 migrations apply pueblo-food-map-admin-staging --remote --env staging
       - run: npx wrangler deploy
       # Post-deploy smoke check, the same script as deploy-prod.yml's
       # (scripts/smoke.sh: what it checks and why). Staging had none once, so a

@@ -207,6 +207,34 @@ describe("the strip", () => {
 });
 
 describe("the Events filter and the list", () => {
+  test("does not inject the events section into the pre-load ListView placeholder before the map loads (#974)", async () => {
+    stubFeed(feedOf(FEED));
+    await act(async () => {
+      render(
+        <LocaleProvider>
+          <MapWrapper holdMapLoad={true} />
+        </LocaleProvider>,
+      );
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+
+    // Pre-load placeholder ListView is mounted (map not triggered yet) and
+    // /api/public/events has resolved: EventListSection must not mount here
+    // or resolving the feed shifts ListView's places header/list down (CLS).
+    expect(screen.queryByTestId("map-canvas")).toBeNull();
+    expect(screen.getByText(/sorted by/i)).toBeInTheDocument();
+    expect(eventList()).toBeNull();
+
+    // Once interaction loads the map and the visitor opens list view, events show.
+    await act(async () => {
+      window.dispatchEvent(new Event("pointerdown"));
+      await new Promise<void>((r) => setTimeout(r, 0));
+    });
+    expect(map()).toBeInTheDocument();
+    await toList();
+    expect(eventList()).not.toBeNull();
+  });
+
   test("lists events above places, going-on-now first then soonest, including the one three weeks out", async () => {
     stubFeed(feedOf(FEED));
     await mount();

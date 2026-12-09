@@ -112,6 +112,12 @@ This is `.github/workflows/refresh-proposals.yml` (weekly). The mechanism is des
 - **Events (#156, slice 1 #757):**
   - Rules for flyers (R2 `EVENT_FLYERS`), migration `0018_events` ordering, "Suggest Spanish", Denver-time entry, shared events and the event pages (`/event/[id]` stay `force-dynamic`): [docs/agents/events.md](docs/agents/events.md). Events are live like boxes, never in the Publish snapshot.
 
+## Browser support
+
+- **Target devices:** older Android Chrome phones and iPhone Safari — Pueblo Food Map serves neighbors on older and low-end handsets. Avoid shipping browser features that degrade or break on either.
+- **Modal scroll locks:** keep the ref-counted `document.body.style.overflow` lock in `src/lib/overlayRegistry.ts` for iOS Safari compatibility; do not replace it with CSS-only patterns that leak background scroll on iOS Safari.
+- **CSP and static rendering:** `next.config.ts` enforces Content-Security-Policy without nonces by design because the site relies on static rendering. Never add CSP nonces that force dynamic rendering or break static routes.
+
 ---
 
 <!-- BEGIN:nextjs-agent-rules -->

@@ -1783,7 +1783,12 @@ export default function MapWrapper({
           before idle/interaction. Reusing ListView (rather than a new skeleton)
           means the placeholder is already fully interactive — tapping a venue
           card both selects it and counts as the interaction that triggers the
-          real map load. */}
+          real map load. Events stay off the pre-load placeholder (#974):
+          /api/public/events resolves asynchronously after first paint, so
+          inserting EventListSection above ListView's places header while
+          viewMode === "map" caused a 0.10–0.15 mobile CLS (including behind
+          the splash); real list view (and the mapUnavailable fallback, where
+          viewMode is "list") still renders events above places. */}
       {(viewMode === "list" || !mapLoadTriggered) && (
         <ListView
           venues={filteredVenues}
@@ -1791,7 +1796,7 @@ export default function MapWrapper({
           onSelect={handleSelectFromList}
           onClearFilters={handleClearAllFilters}
           showClearFilters={anyFilterActive || query.trim() !== ""}
-          events={events}
+          events={viewMode === "list" ? events : undefined}
           onSelectEvent={handleSelectEventFromList}
           eventsOnly={filterEvents}
           notice={

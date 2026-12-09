@@ -157,15 +157,15 @@ jobs:
           include-hidden-files: true
           retention-days: 1
 
-      - name: Venue pages serve (vite build + local Worker)
+      - name: Venue pages serve (local Worker, reusing build)
         # A green build does not prove the pages serve: under OpenNext every
         # /venue/<id> once 404'd at request time while the build listed them
         # all (the 2026-08 outage, again on staging after the 2026-10-05 bump).
         # Requesting real and unknown ids from the built Worker in workerd
         # turns a next / vinext / vite bump that breaks them red here, on the
-        # PR. See the script header. Runs AFTER the artifact upload on purpose:
-        # it rebuilds dist/, and the lighthouse job must audit the build above.
-        run: bash scripts/check-pages-serve.sh
+        # PR. See the script header. Reuses the exact dist/ produced above
+        # instead of running a redundant second `vite build`.
+        run: bash scripts/check-pages-serve.sh --reuse-build
 
   # Was its own workflow (lighthouse.yml) with an independent `npm ci` +
   # `npm run build` of the same commit — doubling the build portion of every

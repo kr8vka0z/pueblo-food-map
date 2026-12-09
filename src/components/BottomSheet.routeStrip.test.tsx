@@ -12,7 +12,7 @@
  */
 
 import { describe, test, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BottomSheet from "@/components/BottomSheet";
 import type { Venue } from "@/types/venue";
@@ -73,6 +73,62 @@ describe("BottomSheet — route active, mounts straight to the fixed native stri
     expect(document.querySelector("[data-route-strip-sheet]")).toBeNull();
     expect(screen.queryByTestId("route-strip")).toBeNull();
     expect(screen.getByTestId("walking-route-info")).toBeDefined();
+  });
+
+  test("swiping the revealed route card closed returns to the route strip without closing or clearing", () => {
+    vi.useFakeTimers();
+    try {
+      const onClose = vi.fn();
+      const onClear = vi.fn();
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this.hasAttribute("data-scroll-sheet")) return { top: 100, bottom: 740, height: 640 } as DOMRect;
+        if (this.hasAttribute("data-sheet")) return { top: 100, bottom: 1160, height: 1060 } as DOMRect;
+        if (this.id === "bottomsheet-detail") return { top: 400, bottom: 400, height: 0 } as DOMRect;
+        return { top: 0, bottom: 0, height: 0 } as DOMRect;
+      });
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute("data-scroll-sheet") ? 640 : 0;
+      });
+
+      render(
+        <BottomSheet
+          venue={makeVenue()}
+          onClose={onClose}
+          walk={makeWalk({ onWalk: vi.fn(), isActive: true, info: { distance: "0.4", duration: "8 min" }, onClear })}
+        />,
+      );
+
+      fireEvent.click(screen.getByTestId("route-strip-show-card"));
+      const track = document.querySelector<HTMLElement>("[data-scroll-sheet]")!;
+      expect(track).not.toBeNull();
+      expect(screen.getByTestId("walking-route-info")).toBeDefined();
+
+      let top = 0;
+      Object.defineProperty(track, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+      track.scrollTo = vi.fn() as unknown as typeof track.scrollTo;
+
+      // Rest at collapsed (364) so ScrollSheet is armed, then swipe down to closed (0).
+      top = 364;
+      fireEvent.scroll(track);
+      act(() => vi.advanceTimersByTime(200));
+
+      fireEvent.touchStart(track);
+      top = 200;
+      fireEvent.scroll(track);
+      fireEvent.touchEnd(track);
+      top = 0;
+      fireEvent.scroll(track);
+      act(() => vi.advanceTimersByTime(200));
+
+      expect(screen.getByTestId("route-strip")).toBeDefined();
+      expect(document.querySelector("[data-route-strip-sheet]")).not.toBeNull();
+      expect(document.querySelector("[data-scroll-sheet]")).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onClear).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 
   test("Escape while the full card is revealed collapses to the strip instead of closing", async () => {

@@ -1,92 +1,22 @@
 /**
- * BottomSheet — route strip mechanics (#509).
+ * BottomSheet — native route strip mechanics (#509/#976).
  *
- * Covers the vaul contract BottomSheet.tsx wires when a walking route is
- * active (dismissible/snapPoints/activeSnapPoint/setActiveSnapPoint), the
- * strip <-> full card content swap, "Show card", a simulated drag-down (the
- * captured `setActiveSnapPoint` callback standing in for vaul's own release
- * handler — vaul's drag/pointer gesture internals don't run in jsdom, same
- * reasoning as every other mocked-vaul BottomSheet test in this repo), and
- * that × and Escape behave per the issue ("× ... still closes everything
- * (unchanged)"; Escape collapses to the strip instead of doing nothing,
- * since dismissible=false blocks vaul's own Escape-driven close).
+ * Covers the real (unmocked) BottomSheet behavior when a walking route is
+ * active: fixed bottom RouteStrip bar by default, "Show card" revealing the
+ * full card in ScrollSheet, Escape collapsing the revealed card back to the
+ * strip without closing, "Clear route" calling walk.onClear, and the explicit
+ * × button still calling onClose.
  *
  * Ordinary-venue Walk button behavior itself (DirectionButtons) is unchanged
- * and already covered by DirectionButtons.test.tsx (69 tests) — not
- * duplicated here.
+ * and already covered by DirectionButtons.test.tsx.
  */
 
 import { describe, test, expect, vi } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BottomSheet from "@/components/BottomSheet";
 import type { Venue } from "@/types/venue";
 import { makeWalk } from "@/__tests__/helpers/walkTestHelpers";
-
-// ─── Mock vaul, capturing the props BottomSheet passes to Drawer.Root ────────
-// so tests can assert on the contract and simulate vaul calling back into
-// `setActiveSnapPoint` (what a real drag-release would trigger).
-const rootPropsHolder: {
-  dismissible?: boolean;
-  snapPoints?: (number | string)[];
-  activeSnapPoint?: number | string | null;
-  setActiveSnapPoint?: (snap: number | string | null) => void;
-} = {};
-
-// Captured directly (not wired through a synthetic DOM keydown) — this test
-// exercises BottomSheet's onEscapeKeyDown handler as a plain function, same
-// reasoning as every other prop capture in this mock: vaul's real Escape
-// wiring goes through Radix internals unavailable in jsdom (see
-// BottomSheet.escapeGuard.test.tsx, which uses REAL vaul for that specific
-// trace instead).
-const contentPropsHolder: {
-  onEscapeKeyDown?: (event: { preventDefault: () => void }) => void;
-} = {};
-
-vi.mock("vaul", () => {
-  const DrawerRoot = ({
-    children,
-    open,
-    dismissible,
-    snapPoints,
-    activeSnapPoint,
-    setActiveSnapPoint,
-  }: {
-    children: React.ReactNode;
-    open: boolean;
-    dismissible?: boolean;
-    snapPoints?: (number | string)[];
-    activeSnapPoint?: number | string | null;
-    setActiveSnapPoint?: (snap: number | string | null) => void;
-  }) => {
-    rootPropsHolder.dismissible = dismissible;
-    rootPropsHolder.snapPoints = snapPoints;
-    rootPropsHolder.activeSnapPoint = activeSnapPoint;
-    rootPropsHolder.setActiveSnapPoint = setActiveSnapPoint;
-    return open ? <div data-testid="vaul-root">{children}</div> : null;
-  };
-  const DrawerPortal = ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="vaul-portal">{children}</div>
-  );
-  const DrawerContent = ({
-    children,
-    onEscapeKeyDown,
-    ...rest
-  }: React.HTMLAttributes<HTMLDivElement> & {
-    children: React.ReactNode;
-    onEscapeKeyDown?: (event: { preventDefault: () => void }) => void;
-  }) => {
-    contentPropsHolder.onEscapeKeyDown = onEscapeKeyDown;
-    return <div data-testid="vaul-content" {...rest}>{children}</div>;
-  };
-  const DrawerTitle = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <h2 data-testid="vaul-title" className={className}>{children}</h2>
-  );
-  const DrawerDescription = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <p data-testid="vaul-description" className={className}>{children}</p>
-  );
-  return { Drawer: { Root: DrawerRoot, Portal: DrawerPortal, Content: DrawerContent, Title: DrawerTitle, Description: DrawerDescription } };
-});
 
 function makeVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: number } {
   return {
@@ -103,19 +33,16 @@ function makeVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: nu
 }
 
 describe("BottomSheet — no route active (baseline, unchanged)", () => {
-  // #923: with no route the card is the native scroll sheet (ScrollSheet),
-  // not vaul, so the route strip's snap points can't apply to it.
-  test("the card is the scroll sheet, not vaul, and shows no strip", () => {
-    rootPropsHolder.dismissible = undefined;
+  test("the card is the native scroll sheet and shows no strip", () => {
     render(<BottomSheet venue={makeVenue()} onClose={() => {}} />);
     expect(document.querySelector("[data-scroll-sheet]")).not.toBeNull();
-    expect(rootPropsHolder.dismissible).toBeUndefined();
+    expect(document.querySelector("[data-route-strip-sheet]")).toBeNull();
     expect(screen.queryByTestId("route-strip")).toBeNull();
   });
 });
 
-describe("BottomSheet — route active, mounts straight to the strip", () => {
-  test("dismissible=false, snapPoints=[strip,full], activeSnapPoint=strip", () => {
+describe("BottomSheet — route active, mounts straight to the fixed native strip", () => {
+  test("renders the fixed bottom route strip anchored with data-bottom-sheet, not ScrollSheet", () => {
     render(
       <BottomSheet
         venue={makeVenue()}
@@ -123,20 +50,16 @@ describe("BottomSheet — route active, mounts straight to the strip", () => {
         walk={makeWalk({ onWalk: vi.fn(), isActive: true, info: { distance: "0.4", duration: "8 min" }, onClear: vi.fn() })}
       />,
     );
-    expect(rootPropsHolder.dismissible).toBe(false);
-    // #549: 212px, not 112px — the strip's own height (ROUTE_STRIP_HEIGHT_PX)
-    // PLUS the map peek (MAP_PEEK_PX), because vaul measures a px snap point
-    // against window.innerHeight while the drawer is MAP_PEEK_PX shorter than
-    // that. See BottomSheet.tsx's `style` prop for the derivation, and
-    // src/__tests__/routeStripSnapMath.test.ts for the guard on the arithmetic.
-    expect(rootPropsHolder.snapPoints).toEqual(["212px", 1]);
-    expect(rootPropsHolder.activeSnapPoint).toBe("212px");
+    const stripSheet = document.querySelector("[data-route-strip-sheet]");
+    expect(stripSheet).not.toBeNull();
+    expect(stripSheet?.hasAttribute("data-bottom-sheet")).toBe(true);
+    expect(document.querySelector("[data-scroll-sheet]")).toBeNull();
     expect(screen.getByTestId("route-strip")).toBeDefined();
     expect(screen.getByText("Pueblo Test Pantry")).toBeDefined();
     expect(screen.queryByTestId("walking-route-info")).toBeNull();
   });
 
-  test("'Show card' reveals the full card and its active-route readout", async () => {
+  test("'Show card' reveals the full card in ScrollSheet with its active-route readout", async () => {
     const user = userEvent.setup();
     render(
       <BottomSheet
@@ -146,12 +69,69 @@ describe("BottomSheet — route active, mounts straight to the strip", () => {
       />,
     );
     await user.click(screen.getByTestId("route-strip-show-card"));
-    expect(rootPropsHolder.activeSnapPoint).toBe(1);
+    expect(document.querySelector("[data-scroll-sheet]")).not.toBeNull();
+    expect(document.querySelector("[data-route-strip-sheet]")).toBeNull();
     expect(screen.queryByTestId("route-strip")).toBeNull();
     expect(screen.getByTestId("walking-route-info")).toBeDefined();
   });
 
-  test("simulated drag-down (vaul calling setActiveSnapPoint back to the strip) collapses to the strip, not close", async () => {
+  test("swiping the revealed route card closed returns to the route strip without closing or clearing", () => {
+    vi.useFakeTimers();
+    try {
+      const onClose = vi.fn();
+      const onClear = vi.fn();
+      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this.hasAttribute("data-scroll-sheet")) return { top: 100, bottom: 740, height: 640 } as DOMRect;
+        if (this.hasAttribute("data-sheet")) return { top: 100, bottom: 1160, height: 1060 } as DOMRect;
+        if (this.id === "bottomsheet-detail") return { top: 400, bottom: 400, height: 0 } as DOMRect;
+        return { top: 0, bottom: 0, height: 0 } as DOMRect;
+      });
+      vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute("data-scroll-sheet") ? 640 : 0;
+      });
+
+      render(
+        <BottomSheet
+          venue={makeVenue()}
+          onClose={onClose}
+          walk={makeWalk({ onWalk: vi.fn(), isActive: true, info: { distance: "0.4", duration: "8 min" }, onClear })}
+        />,
+      );
+
+      fireEvent.click(screen.getByTestId("route-strip-show-card"));
+      const track = document.querySelector<HTMLElement>("[data-scroll-sheet]")!;
+      expect(track).not.toBeNull();
+      expect(screen.getByTestId("walking-route-info")).toBeDefined();
+
+      let top = 0;
+      Object.defineProperty(track, "scrollTop", { get: () => top, set: (v: number) => (top = v), configurable: true });
+      track.scrollTo = vi.fn() as unknown as typeof track.scrollTo;
+
+      // Rest at collapsed (364) so ScrollSheet is armed, then swipe down to closed (0).
+      top = 364;
+      fireEvent.scroll(track);
+      act(() => vi.advanceTimersByTime(200));
+
+      fireEvent.touchStart(track);
+      top = 200;
+      fireEvent.scroll(track);
+      fireEvent.touchEnd(track);
+      top = 0;
+      fireEvent.scroll(track);
+      act(() => vi.advanceTimersByTime(200));
+
+      expect(screen.getByTestId("route-strip")).toBeDefined();
+      expect(document.querySelector("[data-route-strip-sheet]")).not.toBeNull();
+      expect(document.querySelector("[data-scroll-sheet]")).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onClear).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  test("Escape while the full card is revealed collapses to the strip instead of closing", async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(
@@ -164,14 +144,25 @@ describe("BottomSheet — route active, mounts straight to the strip", () => {
     await user.click(screen.getByTestId("route-strip-show-card"));
     expect(screen.getByTestId("walking-route-info")).toBeDefined();
 
-    // Stand-in for vaul's own drag-release handler calling back into the
-    // controlled setActiveSnapPoint with the lowest snap point.
-    act(() => {
-      rootPropsHolder.setActiveSnapPoint!("212px");
-    });
+    fireEvent.keyDown(document, { key: "Escape" });
 
-    expect(screen.getByTestId("route-strip")).toBeDefined();
     expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId("route-strip")).toBeDefined();
+    expect(document.querySelector("[data-route-strip-sheet]")).not.toBeNull();
+  });
+
+  test("Escape while the strip is already showing does not close the route", () => {
+    const onClose = vi.fn();
+    render(
+      <BottomSheet
+        venue={makeVenue()}
+        onClose={onClose}
+        walk={makeWalk({ onWalk: vi.fn(), isActive: true, info: { distance: "0.4", duration: "8 min" }, onClear: vi.fn() })}
+      />,
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId("route-strip")).toBeDefined();
   });
 
   test("Clear route on the strip calls onClearWalkRoute", async () => {
@@ -201,32 +192,5 @@ describe("BottomSheet — route active, mounts straight to the strip", () => {
     await user.click(screen.getByTestId("route-strip-show-card"));
     await user.click(screen.getByRole("button", { name: /close/i }));
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  // dismissible=false means vaul's own onOpenChange short-circuits an
-  // Escape-driven close before BottomSheet's handleOpenChange ever sees it
-  // (see BottomSheet.tsx's own header) — collapsing to the strip instead of
-  // silently doing nothing is the fix under test.
-  test("Escape while the full card is revealed collapses to the strip instead of closing", async () => {
-    const onClose = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <BottomSheet
-        venue={makeVenue()}
-        onClose={onClose}
-        walk={makeWalk({ onWalk: vi.fn(), isActive: true, info: { distance: "0.4", duration: "8 min" }, onClear: vi.fn() })}
-      />,
-    );
-    await user.click(screen.getByTestId("route-strip-show-card"));
-    expect(screen.getByTestId("walking-route-info")).toBeDefined();
-
-    const preventDefault = vi.fn();
-    act(() => {
-      contentPropsHolder.onEscapeKeyDown!({ preventDefault });
-    });
-
-    expect(preventDefault).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByTestId("route-strip")).toBeDefined();
   });
 });

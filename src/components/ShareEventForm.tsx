@@ -23,8 +23,7 @@
  * WHY the link travels as `link_url`: `website` is PublicForm's honeypot key.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Drawer } from "vaul";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Eye } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { t, type Locale } from "@/lib/i18n";
@@ -36,6 +35,7 @@ import type { GeocodeMatch } from "@/lib/censusGeocode";
 import { safeUrl } from "@/lib/safeUrl";
 import { EVENTS, NO_CAPTURE_CLASS, track } from "@/lib/analytics";
 import { shrinkFlyerToJpeg, UnsupportedImageError } from "@/lib/imageResize";
+import { useOverlayRegistration, useScrollLock } from "@/lib/overlayRegistry";
 import PublicForm, { Field, PrivacyNote, type FieldErrors } from "@/components/PublicForm";
 import ShareEventPreview from "@/components/ShareEventPreview";
 
@@ -263,12 +263,7 @@ export default function ShareEventForm() {
     <div className="sticky bottom-[calc(var(--bottom-nav-clearance)+env(safe-area-inset-bottom))] z-10 -mx-4 flex gap-2 bg-[var(--color-bone-50)] px-4 py-3 md:static md:mx-0 md:p-0">
       <button
         type="button"
-        // Blur first: vaul hides the page from screen readers when the sheet opens, and Chrome refuses
-        // (console warning) while this button still holds focus behind it.
-        onClick={(e) => {
-          e.currentTarget.blur();
-          setSheetOpen(true);
-        }}
+        onClick={() => setSheetOpen(true)}
         className={
           "md:hidden inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] " +
           "border-2 border-[var(--color-sage-600)] bg-white text-base font-semibold text-[var(--color-sage-700)] " +
@@ -587,6 +582,35 @@ export default function ShareEventForm() {
     </PublicForm>
   );
 
+  const previewOpen = sheetOpen && !sent;
+  const previewTitleId = useId();
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  useOverlayRegistration(previewOpen);
+  useScrollLock(previewOpen);
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (!dialog) return;
+    if (previewOpen && !dialog.open) {
+      previouslyFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+    } else if (!previewOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [previewOpen]);
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (!dialog) return;
+    function handleClose() {
+      setSheetOpen(false);
+      previouslyFocusedRef.current?.focus();
+    }
+    dialog.addEventListener("close", handleClose);
+    return () => dialog.removeEventListener("close", handleClose);
+  }, []);
+
   // WHY one tree for both states: PublicForm must keep its place (same parent
   // elements) when `sent` flips, or React remounts it and its thank-you
   // state is lost, showing the filled form again.
@@ -617,21 +641,33 @@ export default function ShareEventForm() {
           <p className="mt-3 text-xs text-[var(--color-ink-500)]">{t("shareEvent.preview.note", locale)}</p>
         </aside>
       )}
-      <Drawer.Root open={sheetOpen && !sent} onOpenChange={setSheetOpen}>
-        <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-[1100] bg-[rgba(26,24,23,0.45)]" />
-          <Drawer.Content
-            aria-describedby={undefined}
+      <dialog
+        ref={previewDialogRef}
+        aria-labelledby={previewTitleId}
+        onClick={(e) => {
+          if (e.target === previewDialogRef.current) setSheetOpen(false);
+        }}
+        className={
+          "fixed inset-x-0 bottom-0 top-auto z-[1101] m-0 w-full max-w-none " +
+          "border-0 bg-transparent p-0 backdrop:bg-[rgba(26,24,23,0.45)] md:hidden"
+        }
+      >
+        {previewOpen && (
+          <div
             data-testid="share-preview-sheet"
-            className={`${NO_CAPTURE_CLASS} fixed inset-x-0 bottom-0 z-[1101] flex max-h-[90dvh] flex-col rounded-t-[20px] bg-[var(--color-bone-50)] outline-none md:hidden`}
+            className={`${NO_CAPTURE_CLASS} flex max-h-[90dvh] flex-col rounded-t-[20px] bg-[var(--color-bone-50)] outline-none`}
           >
-            <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-[var(--color-bone-300)]" />
-            <Drawer.Title className="mx-auto mt-2 shrink-0 rounded-full bg-[var(--color-event-outline)] px-3 py-1 text-xs font-bold text-[var(--color-bone-50)]">
+            <h2
+              id={previewTitleId}
+              className="mx-auto mt-3 shrink-0 rounded-full bg-[var(--color-event-outline)] px-3 py-1 text-xs font-bold text-[var(--color-bone-50)]"
+            >
               {t("shareEvent.preview.sheetTag", locale)}
-            </Drawer.Title>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">{card}</div>
+            </h2>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{card}</div>
             <div className="shrink-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2">
-              <Drawer.Close
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
                 className={
                   "flex h-12 w-full items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-bone-300)] " +
                   "bg-white text-base font-semibold text-[var(--color-ink-700)] focus-visible:outline-none focus-visible:ring-2 " +
@@ -639,11 +675,11 @@ export default function ShareEventForm() {
                 }
               >
                 {t("shareEvent.preview.back", locale)}
-              </Drawer.Close>
+              </button>
             </div>
-          </Drawer.Content>
-        </Drawer.Portal>
-      </Drawer.Root>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

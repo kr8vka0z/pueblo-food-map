@@ -40,26 +40,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Same vaul mock BottomSheet.test.tsx uses — Drawer.Root/Portal/Content/Title
-// all need a real DOM portal/animation context unavailable in jsdom.
-vi.mock("vaul", () => {
-  const DrawerRoot = ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-    open ? <div data-testid="vaul-root">{children}</div> : null;
-  const DrawerPortal = ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="vaul-portal">{children}</div>
-  );
-  const DrawerContent = ({ children, ...rest }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode }) => (
-    <div data-testid="vaul-content" {...rest}>{children}</div>
-  );
-  const DrawerTitle = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <h2 data-testid="vaul-title" className={className}>{children}</h2>
-  );
-  const DrawerDescription = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <p data-testid="vaul-description" className={className}>{children}</p>
-  );
-  return { Drawer: { Root: DrawerRoot, Portal: DrawerPortal, Content: DrawerContent, Title: DrawerTitle, Description: DrawerDescription } };
-});
-
 function makeBoxVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: number } {
   return {
     id: "test-box-1",

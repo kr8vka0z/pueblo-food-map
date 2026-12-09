@@ -66,57 +66,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ─── Mock vaul ───────────────────────────────────────────────────────────────
-// Render children as plain divs; no portal / animation.
-//
-// `vaulRootProps` (module-scope, via vi.hoisted — a plain module variable
-// referenced inside vi.mock's factory hits vitest's hoisting TDZ otherwise)
-// captures whatever BottomSheet passes to Drawer.Root — `onDrag`,
-// `onRelease`, `onOpenChange` — so tests below can call vaul's OWN hooks
-// directly to prove the swipe-down-collapse-vs-close veto (follow-up to
-// #666), without reimplementing vaul's real gesture math in a test.
-const vaulRootProps = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-
-vi.mock("vaul", () => {
-  const DrawerRoot = ({ children, open, ...rest }: { children: React.ReactNode; open: boolean; [key: string]: unknown }) => {
-    vaulRootProps.current = rest;
-    return open ? <div data-testid="vaul-root">{children}</div> : null;
-  };
-
-  const DrawerPortal = ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="vaul-portal">{children}</div>
-  );
-
-  // `ref` destructured explicitly (React 19 lets a plain function component
-  // accept it as a real prop) so BottomSheet's own `ref={drawerContentRef}`
-  // — used to clear vaul's leftover drag transform on a vetoed dismiss —
-  // lands on the actual DOM node the tests below inspect.
-  const DrawerContent = ({
-    children,
-    ref,
-    ...rest
-  }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode; ref?: React.Ref<HTMLDivElement> }) => (
-    <div data-testid="vaul-content" ref={ref} {...rest}>{children}</div>
-  );
-
-  const DrawerTitle = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <h2 data-testid="vaul-title" className={className}>{children}</h2>
-  );
-  const DrawerDescription = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <p data-testid="vaul-description" className={className}>{children}</p>
-  );
-
-  return {
-    Drawer: {
-      Root: DrawerRoot,
-      Portal: DrawerPortal,
-      Content: DrawerContent,
-      Title: DrawerTitle,
-      Description: DrawerDescription,
-    },
-  };
-});
-
 // ─── Fixture ─────────────────────────────────────────────────────────────────
 
 function makeVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: number } {
@@ -160,7 +109,7 @@ describe("BottomSheet — summary always visible (collapsed)", () => {
     // so exclude that match and require exactly one visible badge.
     const visible = screen
       .getAllByText(/Food pantry/i)
-      .filter((el) => !el.closest('[data-testid="vaul-description"], p.sr-only'));
+      .filter((el) => !el.closest("p.sr-only"));
     expect(visible).toHaveLength(1);
   });
 });
@@ -251,11 +200,7 @@ describe("BottomSheet — grab bar expand / collapse toggle (#666)", () => {
   });
 });
 
-// ─── Drag (#882 vaul snap points; card mode is #923's native scroll sheet) ───
-// vaul runs the drag itself now (mocked here), so the swipe recognizers and
-// the expanded-dismiss veto these describes used to test are gone. What is
-// still ours: a mouse drag that ends on the bar must not also toggle it, and a
-// slow pull down from the collapsed card closes on release.
+// ─── Swipes (#923 native scroll sheet) ──────────────────────────────────────
 // Swipes (slow pull to close, one step per swipe) are the native scroll
 // sheet's now: see BottomSheet.snap.test.tsx, which stubs the geometry they need.
 describe("BottomSheet — Escape", () => {

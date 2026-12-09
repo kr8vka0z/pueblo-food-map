@@ -1,15 +1,11 @@
 /**
- * routeStripSnapMath.test.ts — guards the #549 fix (real-iPhone route strip
- * pushed almost entirely off the bottom edge, only a ~12px sliver visible).
+ * routeStripSnapMath.test.ts — guards the #549/#976 route strip layout contract.
  *
- * vaul computes a px snap point's transform offset as
- * `offset = window.innerHeight - snapPx` (vaul/dist/index.mjs ~line 540), so
- * a drawer with `bottom: S` and `height: H` shows
- * `visible = S + H - window.innerHeight + snapPx` at that snap — which only
- * equals the strip's own height when `S + H === window.innerHeight`. Source-
- * text regex, not a render/measure test — jsdom has no real
- * window.innerHeight-vs-viewport-unit distinction to assert against, same
- * reasoning as every guard in bottomNavClearance.test.ts.
+ * The walking route strip used to live in a vaul drawer whose px snap math
+ * fought iOS Safari's toolbar height (#549). It is now a plain fixed bottom
+ * bar (`[data-bottom-sheet][data-route-strip-sheet]`) with no vaul dependency
+ * and no JS transform snap points; ScrollSheet handles the card view with
+ * `MAP_PEEK_PX = 100`.
  */
 
 import { describe, test, expect } from "vitest";
@@ -19,28 +15,18 @@ import { ROUTE_STRIP_HEIGHT_PX } from "@/components/RouteStrip";
 
 const readSrc = (relPath: string) => readFileSync(join(process.cwd(), relPath), "utf-8");
 
-describe("#549 — route-active BottomSheet height matches vaul's window.innerHeight reference", () => {
-  const src = readSrc("src/components/BottomSheet.tsx");
+describe("#549/#976 — native route strip layout contract (no vaul snap math)", () => {
+  const bottomSheetSrc = readSrc("src/components/BottomSheet.tsx");
+  const scrollSheetSrc = readSrc("src/components/ScrollSheet.tsx");
 
-  test("MAP_PEEK_PX is defined as a named constant (100), shared with the card sheet", () => {
-    expect(readSrc("src/components/ScrollSheet.tsx")).toMatch(/export const MAP_PEEK_PX = 100;/);
-    expect(src).toMatch(/import ScrollSheet, \{ MAP_PEEK_PX \} from "@\/components\/ScrollSheet";/);
-  });
-
-  // Route mode's vaul drawer sets this height (card mode is ScrollSheet's
-  // track, #923, with the same calc); it must still be the 100dvh one.
-  test("the sheet height uses 100dvh, not var(--viewport-small)", () => {
-    const height = src.match(/style=\{\{\s*height:\s*`([^`]+)`/);
-    expect(height, "expected the sheet's height calc string").not.toBeNull();
-    expect(height![1]).toMatch(/100dvh/);
-    expect(height![1]).not.toMatch(/var\(--viewport-small\)/);
-  });
-
-  test("the strip snap point equals ROUTE_STRIP_HEIGHT_PX + MAP_PEEK_PX", () => {
-    expect(src).toMatch(/const ROUTE_STRIP_SNAP = `\$\{ROUTE_STRIP_HEIGHT_PX \+ MAP_PEEK_PX\}px`;/);
-    // Cross-check against RouteStrip.tsx's real exported value, so this
-    // fails if ROUTE_STRIP_HEIGHT_PX itself ever changes without the strip's
-    // rendered height and this snap math staying in lockstep.
+  test("MAP_PEEK_PX stays 100 on ScrollSheet and ROUTE_STRIP_HEIGHT_PX stays 112 for MapWrapper fitBounds", () => {
+    expect(scrollSheetSrc).toMatch(/export const MAP_PEEK_PX = 100;/);
     expect(ROUTE_STRIP_HEIGHT_PX).toBe(112);
+  });
+
+  test("BottomSheet uses the fixed native route strip container and no longer imports vaul", () => {
+    expect(bottomSheetSrc).not.toMatch(/from\s+["']vaul["']/);
+    expect(bottomSheetSrc).toMatch(/data-route-strip-sheet/);
+    expect(bottomSheetSrc).toMatch(/data-bottom-sheet/);
   });
 });

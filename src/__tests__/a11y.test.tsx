@@ -153,27 +153,6 @@ describe("LocationHelpCard a11y", () => {
 });
 
 // ─── BottomSheet ─────────────────────────────────────────────────────────────
-// vaul Drawer.Portal requires a real DOM portal unavailable in jsdom.
-// Mock the entire module (same approach as BottomSheet.test.tsx) so children
-// render as plain divs, enabling structural/ARIA a11y checks.
-
-vi.mock("vaul", () => {
-  const DrawerRoot = ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-    open ? <div data-testid="vaul-root">{children}</div> : null;
-  const DrawerPortal = ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="vaul-portal">{children}</div>
-  );
-  const DrawerContent = ({ children, ...rest }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode }) => (
-    <div data-testid="vaul-content" {...rest}>{children}</div>
-  );
-  const DrawerTitle = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <h2 data-testid="vaul-title" className={className}>{children}</h2>
-  );
-  const DrawerDescription = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <p data-testid="vaul-description" className={className}>{children}</p>
-  );
-  return { Drawer: { Root: DrawerRoot, Portal: DrawerPortal, Content: DrawerContent, Title: DrawerTitle, Description: DrawerDescription } };
-});
 
 import BottomSheet from "@/components/BottomSheet";
 

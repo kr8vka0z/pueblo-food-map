@@ -122,13 +122,7 @@
      unit, so the fallback and the fix can't drift apart in two places.
      `vh` here is the fallback for browsers without `svh` support (iOS
      <15.4, older Firefox/Chrome) — identical to this app's pre-fix
-     behaviour, not a regression for them.
-     Exception (#549): BottomSheet.tsx's route-active height sizes against
-     `100dvh` instead of this variable — vaul's own px snap points are
-     computed against `window.innerHeight`, which this small-viewport
-     variable is deliberately shorter than, so it has to match `innerHeight`
-     via `100dvh` there or vaul's snap math clips the route strip. See
-     BottomSheet.tsx's own `style` prop comment for the full derivation. */
+     behaviour, not a regression for them. */
   --viewport-small: 100vh;
 }
 
@@ -144,8 +138,8 @@
    down ~104 CSS px and sprang it back, once per swipe attempt. The sheet's
    own scroller now carries `overscroll-contain` (see BottomSheet.tsx), which
    stops the usual chain; this rule catches the rest, including drags that
-   land on non-scrolling chrome, because `modal={false}` on the drawer means
-   vaul never applies its body scroll-lock.
+   land on non-scrolling chrome, because the non-modal sheet applies no body
+   scroll-lock.
 
    Deliberately `overscroll-behavior-y`, NOT `overflow: hidden`. This only
    suppresses the vertical bounce and pull-to-refresh — it does not stop
@@ -334,15 +328,15 @@ body {
 
 /* ─── BottomSheet's own bottom offset ─────────────────────────────────────
    Same root cause as BottomNav above, fixed the same way (see
-   `[data-bottom-nav]`'s own comment for the real-device measurement):
-   vaul's `Drawer.Content` rendered with a literal `bottom-0` Tailwind
-   class. `data-bottom-sheet` is a plain attribute added in BottomSheet.tsx
-   purely to hook this rule — no Tailwind class carries the value, for the
-   same reason BottomNav's doesn't. Mobile-only in practice (BottomSheet
-   only ever mounts when `isMobile`, see MapWrapper.tsx), so no 2xl override
-   is needed the way BottomNav's needs one. No extra gap added: the sheet is
-   meant to sit flush against this boundary (a "bottom sheet" reads as
-   docked to the screen edge), unlike the nav's floating pill. */
+   `[data-bottom-nav]`'s own comment for the real-device measurement).
+   `data-bottom-sheet` is a plain attribute on ScrollSheet and the fixed
+   route strip in BottomSheet.tsx purely to hook this rule — no Tailwind
+   class carries the value, for the same reason BottomNav's doesn't. Mobile-
+   only in practice (BottomSheet only ever mounts when `isMobile`, see
+   MapWrapper.tsx), so no 2xl override is needed the way BottomNav's needs
+   one. No extra gap added: the sheet is meant to sit flush against this
+   boundary (a "bottom sheet" reads as docked to the screen edge), unlike the
+   nav's floating pill. */
 [data-bottom-sheet] {
   bottom: env(safe-area-inset-bottom);
 }

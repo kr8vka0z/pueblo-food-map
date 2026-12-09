@@ -44,7 +44,7 @@ Browser
         ├── EventCardBody.tsx  (the event card, lazy; phone = inside BottomSheet,
         │     desktop = inside DesktopSidePanel via EventPanel.tsx — "Event card")
         ├── BottomSheet.tsx  (mobile: the card sheet; ScrollSheet.tsx moves it,
-        │     vaul only while a walking route is on — "Phone card sheet")
+        │     and a fixed bottom RouteStrip bar shows while a walking route is on — "Phone card sheet")
         ├── ScrollSheet.tsx  (the native-scroll sheet with CSS scroll snap, #923)
         ├── VenueCardBody.tsx  (the place card's content, one copy for both
         │     shells — variant "sheet" in BottomSheet, "panel" in
@@ -959,8 +959,8 @@ performance:
   must stay in a Client Component — `ssr: false` is silently ignored in
   Server Components.
 - **Code-split (#202).** `HomePageClient.tsx` dynamic-imports `MapWrapper`
-  (`SplashScreen` is a static import since the mobile-LCP fix), moving ~200KB of synchronous JS (vaul,
-  Radix, geolocation hooks, venue data) out of the blocking parse window to
+  (`SplashScreen` is a static import since the mobile-LCP fix), moving synchronous JS (geolocation
+  hooks, venue data, sheet controls) out of the blocking parse window to
   cut TBT on throttled phones.
 - **Deferred (#226).** `next/dynamic` fetches its chunk the moment the
   component first *renders*, so `useDeferredMapLoad`
@@ -1522,9 +1522,10 @@ review** (see "Shared events" below).
   render loop). Clamped text in the sheet (About, a place's notes) is
   `pointer-events: none`: on iOS Safari a flick that starts on text whose
   overflow is clipped never scrolls (found on the simulator). The map page's
-  document never scrolls. Walking-route mode (#509) is still the vaul drawer
-  (`snapPoints` strip / full card, `dismissible={false}`) until the route
-  strip moves too.
+  document never scrolls. Walking-route mode (#509/#976) uses a fixed bottom
+  `RouteStrip` bar (`[data-bottom-sheet][data-route-strip-sheet]`) when
+  collapsed and swaps to `ScrollSheet` when the user taps "Show card" (swiping
+  down or pressing Escape collapses back to the route strip instead of closing).
 - **Animated close** (#882 preview feedback: the card "disappeared super
   fast"). Closing clears the selection, and `MapWrapper` used to key the
   sheet on the selected id or `"empty"`, so a close remounted it and the
@@ -1532,12 +1533,12 @@ review** (see "Shared events" below).
   opens (from nothing, or a different item), so switching pins still gets a
   fresh sheet and a close keeps the same one. `BottomSheet` derives `open`
   from its props but renders the last non-null venue / event / box /
-  event-here line, held until the close is over (`SHEET_CLOSE_MS`, or vaul's
-  `onAnimationEnd(false)` in route mode), then dropped; while closing the
-  content is `inert`. Swipe-down, Close and Escape all end in the track's
-  smooth scroll to 0. There is no scrim to fade. While a walk route is
-  active nothing changed: clearing the route flips back from vaul to the
-  scroll sheet.
+  event-here line, held until the close is over (`SHEET_CLOSE_MS`), then
+  dropped; while closing the content is `inert`. Swipe-down, Close and Escape
+  all end in the track's smooth scroll to 0. There is no scrim to fade. While a
+  walk route is active, tapping "Show card" opens `ScrollSheet` and swiping
+  down / Escape collapses back to the fixed route strip; clearing the route
+  returns cleanly to the normal card.
 - **Action button** (#882, replaced the "More information" link).
   `eventAction()` (`src/lib/eventCard.ts`, pure) turns `link_url` +
   `link_label(_custom/_es)` into the href (only if `safeUrl()` accepts it; no
@@ -1764,8 +1765,9 @@ it a draft and publishes it.
   `preview` mode, fed from the form. Empty fields show grey placeholders, the
   action button and Get directions are faded non-links until there is a link /
   an address, and Share / Add to calendar are left out. Desktop: beside the form
-  (sticky). Phone: a Preview button beside "Send for review" opens it in a vaul
-  sheet ("Preview (not on the map yet)", "Back to editing"). The card, the
+  (sticky). Phone: a Preview button beside "Send for review" opens it in a native
+  `<dialog>` bottom sheet ("Preview (not on the map yet)", "Back to editing") with
+  `useOverlayRegistration` and `useScrollLock` for iOS Safari. The card, the
   sheet and the address-check results carry `NO_CAPTURE_CLASS`
   (`ph-no-capture`, `src/lib/analytics.ts`): they show unsent personal text,
   which `maskAllInputs` doesn't cover, so autocapture skips them and replay

@@ -10,7 +10,7 @@
  * WHY separate from the full MapWrapper state: the filter pipeline is the
  * highest-value user-critical path (wrong filter = wrong venues shown) and
  * was completely untested. A standalone hook is directly testable with
- * renderHook() without any Mapbox or vaul setup.
+ * renderHook() without any Mapbox or sheet setup.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

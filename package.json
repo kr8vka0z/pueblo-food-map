@@ -9,7 +9,7 @@
     "lint:eslint": "eslint && node scripts/check-banned.mjs",
     "typecheck": "tsgo --noEmit",
     "typecheck:tsc": "tsc --noEmit",
-    "preflight": "node scripts/preflight.mjs",
+    "preflight": "npm run lint && npm run typecheck && npm run design:drift && vitest run --changed origin/dev --passWithNoTests",
     "test": "vitest",
     "test:ci": "vitest run",
     "test:coverage": "vitest run --coverage",

@@ -90,11 +90,16 @@ jobs:
         if: needs.detect.outputs.data_only != 'true'
         run: npm run design:drift
 
-      - name: Typecheck
+      - name: Typecheck (tsgo)
         # Always runs, even for a data-only publish PR — this is what proves
         # the regenerated published-venues.ts still type-checks against the
         # Venue shape (#336).
         run: npm run typecheck
+
+      - name: Typecheck (tsc parity)
+        # Runs off the critical path in parallel with the test shards so CI
+        # still verifies full TypeScript 6 parity alongside tsgo.
+        run: npm run typecheck:tsc
 
       # Production-dependency CVEs are gated by the required "Dependency CVE
       # Audit" job (weekly-security-audit.yml), not repeated here.

@@ -39,8 +39,11 @@ Open <http://localhost:3000>. Hot-reloads on save (`vite dev`, vinext).
 |---|---|
 | `npm run dev` | Dev server with hot reload |
 | `npm run build` | Production build (`vite build` via vinext → `dist/`) |
-| `npm run lint` | ESLint check |
-| `npm run typecheck` | TypeScript check (`tsc --noEmit`) |
+| `npm run lint` | Fast lint (`oxlint`) + banned-string guard (`scripts/check-banned.mjs`) |
+| `npm run lint:eslint` | Full ESLint check + banned-string guard |
+| `npm run typecheck` | Fast TypeScript check (`tsgo --noEmit`) |
+| `npm run typecheck:tsc` | TypeScript 6 compiler check (`tsc --noEmit`) |
+| `npm run preflight` | Local pre-PR check (`lint`, `typecheck`, `design:drift`, changed Vitest tests) |
 | `npm run test` | Unit tests (vitest, watch mode) |
 | `npm run test:ci` | Unit tests, CI mode (single run) |
 | `npm run test:coverage` | Unit tests with a V8 coverage report |

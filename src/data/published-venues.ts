@@ -5,11 +5,11 @@
  * Source of truth is Cloudflare D1 (`pueblo-food-map-admin`.venues); this
  * file is the build-time snapshot the public map imports at request time
  * (docs/admin/cloudflare-native-admin-spec.md §3.3, §3.5 step 3).
- * Last published: 2026-10-28T17:40:49.077Z
+ * Last published: 2026-12-10T19:31:21.260Z
  */
 import type { Venue } from "@/types/venue";
 
-export const publishedAt = "2026-10-28T17:40:49.077Z";
+export const publishedAt = "2026-12-10T19:31:21.260Z";
 export const publishedVenues: Venue[] = [
   {
     "id": "garden-bethany-lutheran",
@@ -1478,6 +1478,34 @@ export const publishedVenues: Venue[] = [
     "last_verified": "2026-10-19"
   },
   {
+    "id": "plentiful-care-and-share-food-bank-for-southern-colorado-main-location-4a362e63",
+    "name": "Care and Share Food Bank for Southern Colorado - Main Location",
+    "category": "pantry",
+    "lat": 38.209461,
+    "lng": -104.627381,
+    "address": "100 Greenhorn Dr #100, Pueblo, CO 81004",
+    "hours_weekly": {
+      "mon": [
+        "8:00 AM - 4:30 PM"
+      ],
+      "tue": [
+        "8:00 AM - 4:30 PM"
+      ],
+      "wed": [
+        "8:00 AM - 4:30 PM"
+      ],
+      "thu": [
+        "8:00 AM - 4:30 PM"
+      ],
+      "fri": [
+        "8:00 AM - 4:30 PM"
+      ]
+    },
+    "url": "https://directory.plentiful.org/colorado/pueblo/care-and-share-food-bank-for-southern-colorado-main-location-4a362e63",
+    "source": "directory.plentiful.org/colorado/pueblo",
+    "last_verified": "2026-10-19"
+  },
+  {
     "id": "plentiful-center-toward-self-reliance-1c29edf8",
     "name": "Center Toward Self-Reliance",
     "category": "pantry",
@@ -1777,7 +1805,6 @@ export const publishedVenues: Venue[] = [
       ]
     },
     "phone": "(719) 545-6540",
-    "url": "https://directory.plentiful.org/colorado/pueblo/pueblo-community-soup-kitchen-plentiful-3195",
     "source": "directory.plentiful.org/colorado/pueblo",
     "last_verified": "2026-10-19"
   },
@@ -1916,7 +1943,6 @@ export const publishedVenues: Venue[] = [
       ]
     },
     "phone": "(719) 543-0100",
-    "url": "https://directory.plentiful.org/colorado/pueblo/senior-resource-development-agency-pueblo-inc-plentiful-3197",
     "source": "directory.plentiful.org/colorado/pueblo",
     "last_verified": "2026-10-19"
   },

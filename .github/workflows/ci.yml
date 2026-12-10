@@ -19,10 +19,14 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    name: Lint, typecheck, build
+  # Detect once with full git history so downstream parallel jobs can use fast
+  # shallow checkouts while sharing the exact same `data_only` verdict (#336).
+  detect:
+    name: Detect PR type
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    outputs:
+      data_only: ${{ steps.detect.outputs.data_only }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,6 +40,15 @@ jobs:
         id: detect
         # Shared step: .github/actions/detect-data-only (the WHY lives there).
         uses: ./.github/actions/detect-data-only
+
+  lint:
+    name: Lint & typecheck
+    needs: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -60,13 +73,13 @@ jobs:
         run: npm ci
 
       - name: Lint
-        if: steps.detect.outputs.data_only != 'true'
+        if: needs.detect.outputs.data_only != 'true'
         run: npm run lint
 
       - name: Design tokens — lint (report-only)
         # Alpha CLI: non-blocking. A lint error here is informational only and must
         # never break the build — the tool is pre-stable and may produce false positives.
-        if: steps.detect.outputs.data_only != 'true'
+        if: needs.detect.outputs.data_only != 'true'
         run: npm run design:lint
         continue-on-error: true
 
@@ -74,7 +87,7 @@ jobs:
         # Blocking invariant: DESIGN.md must mirror globals.css @theme for colors,
         # spacing, and radius tokens. Uses a tool-agnostic pure-Node script so this
         # gate survives any change to the designmd CLI version or availability.
-        if: steps.detect.outputs.data_only != 'true'
+        if: needs.detect.outputs.data_only != 'true'
         run: npm run design:drift
 
       - name: Typecheck
@@ -82,24 +95,6 @@ jobs:
         # the regenerated published-venues.ts still type-checks against the
         # Venue shape (#336).
         run: npm run typecheck
-
-      - name: Test
-        # Full suite, without coverage instrumentation: nothing read the
-        # coverage report (no floor, no Codecov), and instrumenting made this
-        # the slowest step (2026-09-23). `npm run test:coverage` still works
-        # locally when a report is wanted.
-        if: steps.detect.outputs.data_only != 'true'
-        run: npm run test:ci
-
-      - name: Test — published data / venue shape only (data-only publish PR)
-        # A scoped-down substitute for the full suite above, not a silent
-        # skip (#336): still proves the regenerated published-venues.ts is
-        # structurally sound (row shape, every venue's lat/lng inside the
-        # county bbox, hours parsing, JSON-LD schema built from real venue
-        # data) without paying for every UI/i18n/a11y test a pure data
-        # change can't affect.
-        if: steps.detect.outputs.data_only == 'true'
-        run: npx vitest run src/lib/publishVenues.test.ts src/__tests__/publishedVenues.test.ts src/__tests__/pueblo-bbox.test.ts src/__tests__/hours.test.ts src/__tests__/venueSchema.test.ts
 
       # Production-dependency CVEs are gated by the required "Dependency CVE
       # Audit" job (weekly-security-audit.yml), not repeated here.
@@ -109,17 +104,98 @@ jobs:
       # reads scripts/fixtures/plentiful/*.html and the unittest mocks Overpass.
       # Skipped for a data-only publish PR like the other code checks.
       - name: Set up Python (scraper self-tests)
-        if: steps.detect.outputs.data_only != 'true'
+        if: needs.detect.outputs.data_only != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Scraper self-tests (Python, offline)
-        if: steps.detect.outputs.data_only != 'true'
+        if: needs.detect.outputs.data_only != 'true'
         # Same exact pin as refresh-proposals.yml, the version the scraper runs against.
         run: |
           pip install beautifulsoup4==4.14.3
           python3 scripts/scrape-plentiful.py --self-check && python3 scripts/test_fetch_osm_grocery.py
+
+  test:
+    name: Test (shard ${{ matrix.shard }}/4)
+    needs: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      # Data-only publish PRs run only the 5 venue-data tests on shard 1; shards 2-4
+      # exit early without paying for checkout or node_modules restore.
+      - name: Checkout
+        if: needs.detect.outputs.data_only != 'true' || matrix.shard == 1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        if: needs.detect.outputs.data_only != 'true' || matrix.shard == 1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache node_modules
+        if: needs.detect.outputs.data_only != 'true' || matrix.shard == 1
+        id: nm-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: (needs.detect.outputs.data_only != 'true' || matrix.shard == 1) && steps.nm-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      - name: Test
+        # Full suite sharded 4-way across parallel ubuntu-latest runners, without
+        # coverage instrumentation: nothing read the coverage report (no floor, no
+        # Codecov), and instrumenting made this the slowest step (2026-09-23).
+        # `npm run test:coverage` still works locally when a report is wanted.
+        if: needs.detect.outputs.data_only != 'true'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: npx vitest run --shard="${SHARD}/4"
+
+      - name: Test — published data / venue shape only (data-only publish PR)
+        # A scoped-down substitute for the full suite above, not a silent
+        # skip (#336): still proves the regenerated published-venues.ts is
+        # structurally sound (row shape, every venue's lat/lng inside the
+        # county bbox, hours parsing, JSON-LD schema built from real venue
+        # data) without paying for every UI/i18n/a11y test a pure data
+        # change can't affect.
+        if: needs.detect.outputs.data_only == 'true' && matrix.shard == 1
+        run: npx vitest run src/lib/publishVenues.test.ts src/__tests__/publishedVenues.test.ts src/__tests__/pueblo-bbox.test.ts src/__tests__/hours.test.ts src/__tests__/venueSchema.test.ts
+
+  build:
+    name: Build & serve check
+    needs: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache node_modules
+        id: nm-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.nm-cache.outputs.cache-hit != 'true'
+        run: npm ci
 
       - name: Build
         # Always runs, even for a data-only publish PR — proves the
@@ -167,20 +243,37 @@ jobs:
         # instead of running a redundant second `vite build`.
         run: bash scripts/check-pages-serve.sh --reuse-build
 
+  # Required status check aggregator: keeps the exact check context name
+  # ("Lint, typecheck, build") configured in the `dev` and `main` rulesets
+  # while lint, sharded tests, and build run in parallel above.
+  ci:
+    name: Lint, typecheck, build
+    needs: [detect, lint, test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DETECT_RESULT: ${{ needs.detect.result }}
+      LINT_RESULT: ${{ needs.lint.result }}
+      TEST_RESULT: ${{ needs.test.result }}
+      BUILD_RESULT: ${{ needs.build.result }}
+    steps:
+      - name: Verify all CI jobs passed
+        run: |
+          echo "detect=$DETECT_RESULT lint=$LINT_RESULT test=$TEST_RESULT build=$BUILD_RESULT"
+          [ "$DETECT_RESULT" = "success" ] && [ "$LINT_RESULT" = "success" ] && [ "$TEST_RESULT" = "success" ] && [ "$BUILD_RESULT" = "success" ]
+
   # Was its own workflow (lighthouse.yml) with an independent `npm ci` +
   # `npm run build` of the same commit — doubling the build portion of every
-  # PR's CI minutes (#292). Now a dependent job that reuses the `ci` job's
-  # build artifact instead. Trade-off, deliberate: as a dependent job this
-  # only runs when `ci` succeeds (a plain independent workflow would still
-  # build-and-measure even if, say, lint failed elsewhere) — accepted
-  # because there's no build artifact to audit if `ci` never produces one,
-  # and because it removes the double build the issue exists to fix. Stays
-  # non-required/advisory exactly as before: this repo's `dev`/`main`
-  # rulesets list "Lint, typecheck, build", "SAST Code Analysis (Semgrep)",
-  # "Secret Leak Scan (TruffleHog)", "Dependency CVE Audit" as required
-  # contexts — "lighthouse" was never one of them and still isn't.
+  # PR's CI minutes (#292). Now depends directly on `build` so it reuses the
+  # `vite-build` artifact as soon as the build finishes (running in parallel
+  # with the test shards instead of waiting for them). Stays non-required /
+  # advisory exactly as before: this repo's `dev`/`main` rulesets list
+  # "Lint, typecheck, build", "SAST Code Analysis (Semgrep)", "Secret Leak Scan
+  # (TruffleHog)", "Dependency CVE Audit" as required contexts — "lighthouse"
+  # was never one of them and still isn't.
   lighthouse:
-    needs: ci
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -189,7 +282,7 @@ jobs:
 
       - name: Set up Node.js
         # 22, not the old lighthouse.yml's 20 — the build artifact below was
-        # produced under Node 22 (the `ci` job, matching .node-version), so
+        # produced under Node 22 (the `build` job, matching .node-version), so
         # `vite preview` needs a matching node_modules install rather than the
         # pre-existing 20 pin the standalone workflow happened to carry.
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -197,8 +290,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Same key as the ci job's cache, which that job saves before this one
-      # starts (needs: ci), so this restores instead of a cold ~97s npm ci.
+      # Same key as the build job's cache, which that job saves before this one
+      # starts (needs: build), so this restores instead of a cold ~97s npm ci.
       - name: Cache node_modules
         id: nm-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

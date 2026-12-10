@@ -45,7 +45,14 @@ const INCLUDE_EXTS  = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.c
 function walk(dir, results = []) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
-    const stat = statSync(full);
+    let stat;
+    try {
+      stat = statSync(full);
+    } catch (err) {
+      // Transient probe files created and removed by sibling test workers can vanish mid-walk.
+      if (err?.code === 'ENOENT') continue;
+      throw err;
+    }
     if (stat.isDirectory()) {
       if (!EXCLUDE_DIRS.has(entry)) walk(full, results);
     } else if (INCLUDE_EXTS.has(full.slice(full.lastIndexOf('.')))) {
@@ -61,7 +68,13 @@ for (const filePath of walk(ROOT)) {
   const normalised = filePath.replace(/\\/g, '/');
   if (EXCLUDE_FILES.has(normalised)) continue;
 
-  const lines = readFileSync(filePath, 'utf8').split('\n');
+  let lines;
+  try {
+    lines = readFileSync(filePath, 'utf8').split('\n');
+  } catch (err) {
+    if (err?.code === 'ENOENT') continue;
+    throw err;
+  }
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/\/\/\s*allow-banned:/i.test(line)) continue;

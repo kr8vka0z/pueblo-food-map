@@ -8,7 +8,7 @@
  * A "date-only" proposal (change_type 'update', fields_changed exactly
  * ["last_verified"], ~86 of ~104 in a real run) means "the source still
  * lists this venue and nothing it owns changed". Since Kyle's 2026-09-15 call
- * it never needed a click. Until the Venue Data Rebuild (atlas-kb "PFM Venue
+ * it never needed a click. Until the Venue Data Rebuild (infra-kb "PFM Venue
  * Data Rebuild Plan 2026-10-25", step 1) it also bumped
  * `venues.last_verified` — which made "we downloaded it" read as "someone
  * confirmed it" on the public site. It now writes NO venues row and NO

@@ -1,6 +1,6 @@
 # Release process details
 
-Moved verbatim from AGENTS.md, section "Release schedule". The standing rules (what reaches `main`, agents cut only when Kyle says, PR titles, merge methods) stay in AGENTS.md. The Release Standard in atlas-kb sets the bar.
+Moved verbatim from AGENTS.md, section "Release schedule". The standing rules (what reaches `main`, agents cut only when Kyle says, PR titles, merge methods) stay in AGENTS.md. The Release Standard in infra-kb sets the bar.
 
 - **Versions (semver):** major = something users relied on was removed or changed, set by hand only (`--version` or the workflow's `version` input; a `!` title never bumps major on its own); minor = any `feat`; patch = everything else.
 - **Changelog voice** (the prompt in `release.yml` says the same): Keep a Changelog headings, plain language for food-bank partners and the public. `### New`, `### Improved`, `### Fixed` only. One short sentence per bullet saying what a visitor or admin notices, PR link at the end. Leave out dependency bumps, CI, docs and refactors unless visible; roll security updates into one "Security updates." bullet. No jargon.

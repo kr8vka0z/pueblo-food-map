@@ -1,6 +1,6 @@
 /**
  * careAndShare.ts — the Care and Share Food Bank reader (Venue Data Rebuild
- * step 2; atlas-kb "PFM Venue Data Rebuild Plan 2026-10-25", "Sources").
+ * step 2; infra-kb "PFM Venue Data Rebuild Plan 2026-10-25", "Sources").
  * Care and Share is the named authority for hours, address, phone and
  * website of the pantries and meal sites it partners with.
  *

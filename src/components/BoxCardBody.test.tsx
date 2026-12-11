@@ -1,6 +1,6 @@
 /**
  * BoxCardBody tests (card redesign, 2026-09-19 — see this component's own
- * header, and the atlas-kb note "PFM AGENTS History — Blessing Boxes", for
+ * header, and the infra-kb note "PFM AGENTS History — Blessing Boxes", for
  * the full as-built record; AGENTS.md itself was cut to a 150-line cap the
  * same day (#504) and no longer carries this history inline). Covers: the
  * status pill's "· filled {time}"/"·

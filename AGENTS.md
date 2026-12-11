@@ -11,7 +11,7 @@ How it's built: [README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md). This
 
 ## Release schedule — when Kyle says, usually Sunday
 
-All work merges to `dev`. A release starts when Kyle says "cut the release", and only then: no timer does it (the Release Standard in atlas-kb sets the bar). An agent dispatches `release.yml`, which opens a `Release vX.Y.Z` PR from `dev` into `main`; Kyle merges it, which deploys prod, then tags `vX.Y.Z`, publishes the GitHub Release and records the `cut/vX.Y.Z` tag (`deploy-prod.yml`). If dev and main hold identical files the run stays green and opens nothing. Dispatching with a release PR open updates that PR in place, same link and version, or changes nothing if `dev` hasn't moved.
+All work merges to `dev`. A release starts when Kyle says "cut the release", and only then: no timer does it (the Release Standard in infra-kb sets the bar). An agent dispatches `release.yml`, which opens a `Release vX.Y.Z` PR from `dev` into `main`; Kyle merges it, which deploys prod, then tags `vX.Y.Z`, publishes the GitHub Release and records the `cut/vX.Y.Z` tag (`deploy-prod.yml`). If dev and main hold identical files the run stays green and opens nothing. Dispatching with a release PR open updates that PR in place, same link and version, or changes nothing if `dev` hasn't moved.
 
 - **Only three things reach `main`:** the `release/*` PR, `hotfix/*` PRs, and `publish-bot` (venue data, no version). The `main-source-guard` check fails any other head branch.
 - **Agents open a `dev` → `main` promotion only when Kyle says "cut the release", never propose one, and never ask Kyle to push to prod midweek.** Finished work "ships in the next Sunday release". Say that, nothing more.

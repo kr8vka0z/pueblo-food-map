@@ -37,7 +37,7 @@
  * reads as a search box regardless of the right-end control's state.
  *
  * Icon is a hand-drawn inline SVG (three bars of decreasing width) matching
- * the approved mockup (atlas-kb "Search Filters Redesign - Button Placement",
+ * the approved mockup (infra-kb "Search Filters Redesign - Button Placement",
  * symbol #f, and Filters-In-Bar-Mockup.html's `.c-filter`/`.c-count`) — not
  * lucide's SlidersHorizontal, which Kyle rejected (#528).
  */

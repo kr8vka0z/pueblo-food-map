@@ -1,5 +1,5 @@
 /**
- * website.ts — the venue website reader (Venue Data Rebuild step 3; atlas-kb
+ * website.ts — the venue website reader (Venue Data Rebuild step 3; infra-kb
  * "PFM Venue Data Rebuild Plan 2026-10-25", "Sources" → "Venue websites" and
  * "Pueblo Food Project page"). A venue's own website is the named authority
  * for hours, address, phone and open/closed of the pantries and meal sites

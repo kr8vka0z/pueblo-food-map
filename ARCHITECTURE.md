@@ -6,7 +6,7 @@
 
 This file describes the current design only. Build narratives, superseded
 designs and incident write-ups that used to live here were moved on
-2026-09-24 to the atlas-kb note "PFM ARCHITECTURE History — 2026-09-24
+2026-09-24 to the infra-kb note "PFM ARCHITECTURE History — 2026-09-24
 Trim" (alongside the "PFM AGENTS History — …" notes). Most source files also
 carry a header comment with the detailed WHY; this file links to them rather
 than repeating them.
@@ -479,7 +479,7 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
   real-change proposal into a `venues` mutation — the ingestion job's own
   opt-in auto-apply lane (#543, above) is the one machine exception. How it
   handles the
-  supersede race, stale applies and rejection memory: atlas-kb "PFM AGENTS
+  supersede race, stale applies and rejection memory: infra-kb "PFM AGENTS
   History — Venue-Refresh Pipeline", "Change-proposal review queue (#390)".
   A reject saves the card's optional reason in `change_proposals.review_reason`
   (#904, migration `0028`, null when none was given); the admin doesn't show it.
@@ -1065,7 +1065,7 @@ because the `dev` ruleset requires the same checks as `main` (delete that
 ruleset and auto-merge silently becomes merge-on-open). A consequence: a
 dependency bump, security bumps included, waits on `dev` until the next
 release. Any new workflow that pushes to `main` must avoid `GITHUB_TOKEN`. Incident history:
-atlas-kb "PFM ARCHITECTURE History — 2026-09-24 Trim".
+infra-kb "PFM ARCHITECTURE History — 2026-09-24 Trim".
 
 **Security fixes.** Dependabot *security* updates always target `main` (they
 ignore `target-branch`), so they are off in repo settings and `security-fix.yml`
@@ -1293,7 +1293,7 @@ Map Menu item (phone drawer or desktop side panel) → MapWrapper.startTour dire
 
 ## Blessing Boxes
 
-Full design: atlas-kb `projects/Pueblo Food Map/Blessing Boxes Build Plan.md`.
+Full design: infra-kb `projects/Pueblo Food Map/Blessing Boxes Build Plan.md`.
 
 - **Boxes are live, not published.** A box is a `venues` row with
   `category: 'blessing_box'` plus a `blessing_boxes` row. The Publish
@@ -1833,7 +1833,7 @@ it a draft and publishes it.
 ## Admin panel
 
 Original design record: `docs/admin/cloudflare-native-admin-spec.md`. Per-slice build
-narratives (#253–#259, #390): atlas-kb "PFM AGENTS History — Admin Auth"
+narratives (#253–#259, #390): infra-kb "PFM AGENTS History — Admin Auth"
 and "PFM ARCHITECTURE History — 2026-09-24 Trim".
 
 ### The shape every admin surface follows

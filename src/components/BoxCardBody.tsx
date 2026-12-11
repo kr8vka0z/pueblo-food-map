@@ -8,7 +8,7 @@
  * ... to just happen on the map ... like a venue card, not take you to a
  * different page."
  *
- * Card redesign (2026-09-19, mockups v1-v3 in atlas-kb — see the atlas-kb
+ * Card redesign (2026-09-19, mockups v1-v3 in infra-kb — see the infra-kb
  * note "PFM AGENTS History — Blessing Boxes" for the as-built record;
  * AGENTS.md itself was cut to a 150-line cap on 2026-09-19 (#504) and no
  * longer carries this history inline).
@@ -28,7 +28,7 @@
  * No orange "Directions" button, no Walk/Bus/Drive row — deviation from a
  * literal reading of the original task brief, resolved via `advisor()`
  * mid-build (2026-09-19). `DirectionButtons.tsx` (Walk/Bus/Drive) has
- * existed since PR #134, predating the Blessing Boxes epic; the atlas-kb
+ * existed since PR #134, predating the Blessing Boxes epic; the infra-kb
  * note above documents it being DELIBERATELY extended to box cards on
  * 2026-09-18. Mockup v3's own lede — "The orange button is gone in all
  * three [directions options]" — and Kyle's pick of option B (the address

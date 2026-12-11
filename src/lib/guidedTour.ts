@@ -222,7 +222,7 @@ interface TourCopy {
 
 // Everyday words, one idea per step — many visitors read under stress or in
 // a second language. Sentences are joined with commas and "and"/"so" rather
-// than cut into rows of short ones (Kyle finds those clipped; atlas-kb
+// than cut into rows of short ones (Kyle finds those clipped; infra-kb
 // Writing Standard). Control names match the on-screen labels exactly
 // (i18n.ts's nav.* / filters.* / box.* values) so people can find them.
 export const TOUR_COPY: Record<Locale, TourCopy> = {

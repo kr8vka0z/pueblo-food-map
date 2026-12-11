@@ -7,7 +7,7 @@
  * search bar's category browse; this is the one thing tapping an EMPTY,
  * focused search bar now offers.
  *
- * Mockup (Kyle-approved, "YES - nailed it"): atlas-kb
+ * Mockup (Kyle-approved, "YES - nailed it"): infra-kb
  * "projects/Pueblo Food Map/Map-List Switch Redesign - Search Suggestion
  * Mockup.html", screens 1-2.
  *

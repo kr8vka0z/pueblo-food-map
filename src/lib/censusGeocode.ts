@@ -1,9 +1,19 @@
 /**
  * censusGeocode.ts — the US Census geocoder lookup behind GET
- * /api/admin/geocode (the venue and event forms' "Find location") and the
- * "Share an event" convert (#883), which geocodes the sender's typed address
- * server-side. Why Census and not Mapbox, and the response shape: see the
- * route's header (src/app/api/admin/geocode/route.ts).
+ * /api/admin/geocode, GET /api/agent/geocode, and the "Share an event"
+ * convert (#883), which geocodes a typed address server-side.
+ *
+ * WHY the free US Census Bureau geocoder instead of Mapbox: the app's Mapbox
+ * public token (pk.*) is URL-restricted for map tiles, and its secret
+ * counterpart (sk.*) must never reach a Worker or client bundle just to add a
+ * geocoding scope. The Census geocoder needs no key/token/allowlist to
+ * provision or rotate and covers US street addresses (Pueblo is US).
+ *
+ * Response shape (geocoding.geo.census.gov `onelineaddress` with `address`,
+ * `benchmark`, `format=json`): `result.addressMatches[]`, each with
+ * `coordinates.x` (longitude), `coordinates.y` (latitude), and
+ * `matchedAddress`. Census sends no CORS headers, so lookups always run
+ * server-side.
  */
 
 const CENSUS_GEOCODER_URL = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";

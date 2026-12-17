@@ -15,7 +15,8 @@
  * - Unset, blank, or short (< 32 chars) `EVENTS_API_TOKEN` -> 401 (never
  *   fail-open, and does not advertise whether the endpoint is configured).
  * - Missing or non-Bearer Authorization header -> 401.
- * - Constant-time comparison of SHA-256 digests so neither token content nor
+ * - Constant-time comparison via the repo's existing HMAC-SHA256 + XOR hex
+ *   helpers (`hmacHex` + `timingSafeEqualHex`) so neither token content nor
  *   token length leaks via timing.
  *
  * Audit identity: returns `identity.email = "events-api"` (no "@"), which
@@ -27,6 +28,8 @@
 import { NextResponse } from "next/server";
 import { getCloudflareContext } from "@/lib/cloudflareContext";
 import type { AdminDbAccess } from "@/lib/adminDb";
+import { hmacHex } from "@/lib/checkinRateLimit";
+import { timingSafeEqualHex } from "@/lib/boxNeedsToken";
 import { logEventsApiAuthFailure } from "@/lib/logger";
 
 /** Minimum length for EVENTS_API_TOKEN so an accidental placeholder can never unlock the API. */
@@ -34,21 +37,6 @@ export const MIN_EVENTS_API_TOKEN_LENGTH = 32;
 
 /** System actor stored in events.created_by / updated_by and audit_log.actor_email. */
 export const EVENTS_API_ACTOR = "events-api";
-
-async function sha256Bytes(text: string): Promise<Uint8Array> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return new Uint8Array(buf);
-}
-
-/** Constant-time equality over two fixed-length 32-byte SHA-256 digests. */
-async function tokensMatch(provided: string, expected: string): Promise<boolean> {
-  const [a, b] = await Promise.all([sha256Bytes(provided), sha256Bytes(expected)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i] ^ b[i];
-  }
-  return diff === 0;
-}
 
 function unauthorized(): NextResponse {
   return NextResponse.json(
@@ -62,8 +50,8 @@ function unauthorized(): NextResponse {
  * `AdminDbAccess` scoped to `EVENTS_API_ACTOR`, or a 401 `Response`.
  */
 export async function authorizeEventsApi(req: Request): Promise<AdminDbAccess | Response> {
-  const { env } = await getCloudflareContext({ async: true });
-  const expected = (env.EVENTS_API_TOKEN ?? process.env.EVENTS_API_TOKEN ?? "").trim();
+  // AGENTS.md "Runtime reads": read secrets from process.env inside a request.
+  const expected = (process.env.EVENTS_API_TOKEN ?? "").trim();
   if (expected.length < MIN_EVENTS_API_TOKEN_LENGTH) {
     logEventsApiAuthFailure("not_configured");
     return unauthorized();
@@ -80,11 +68,16 @@ export async function authorizeEventsApi(req: Request): Promise<AdminDbAccess | 
     return unauthorized();
   }
 
-  if (!(await tokensMatch(provided, expected))) {
+  const [providedMac, expectedMac] = await Promise.all([
+    hmacHex(expected, provided),
+    hmacHex(expected, expected),
+  ]);
+  if (!timingSafeEqualHex(providedMac, expectedMac)) {
     logEventsApiAuthFailure("invalid_token");
     return unauthorized();
   }
 
+  const { env } = await getCloudflareContext({ async: true });
   return {
     db: env.ADMIN_DB,
     identity: { email: EVENTS_API_ACTOR },

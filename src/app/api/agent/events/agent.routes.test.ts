@@ -123,13 +123,13 @@ beforeEach(() => {
   mockGeocodeAddress.mockResolvedValue([
     { matchedAddress: "2705 LAKE AVE, PUEBLO, CO, 81004", lat: 38.223251, lng: -104.625204 },
   ]);
+  vi.stubEnv("EVENTS_API_TOKEN", VALID_TOKEN);
   mockGetCloudflareContext.mockReset();
   mockGetCloudflareContext.mockResolvedValue({
     env: {
       ADMIN_DB: sqliteD1(sqlite),
       EVENT_FLYERS: makeR2(),
       AI: { run: mockAiRun },
-      EVENTS_API_TOKEN: VALID_TOKEN,
     },
   });
   cacheDelete = vi.fn().mockResolvedValue(true);
@@ -145,14 +145,15 @@ afterEach(() => {
 describe("EVENTS_API_TOKEN enforcement (fail-closed)", () => {
   test("unset or short EVENTS_API_TOKEN -> 401 and nothing written", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    for (const badConfig of [undefined, "", "   ", "short-token"]) {
-      mockGetCloudflareContext.mockResolvedValueOnce({
-        env: { ADMIN_DB: sqliteD1(sqlite), EVENTS_API_TOKEN: badConfig },
-      });
+    for (const badConfig of ["", "   ", "short-token"]) {
+      vi.stubEnv("EVENTS_API_TOKEN", badConfig);
       const res = await createEvent(req("/api/agent/events", "POST", samplePayload()));
       expect(res.status).toBe(401);
       expect(res.headers.get("cache-control")).toBe("no-store");
     }
+    vi.unstubAllEnvs();
+    const resUnset = await createEvent(req("/api/agent/events", "POST", samplePayload()));
+    expect(resUnset.status).toBe(401);
     expect(sqlite.prepare("SELECT COUNT(*) AS n FROM events").get()).toEqual({ n: 0 });
     expect(warn).toHaveBeenCalled();
   });

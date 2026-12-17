@@ -44,6 +44,7 @@ import { fieldLabel } from "@/lib/fieldLabels";
 const AUTOMATIC_ACTOR_LABELS: Record<string, string> = {
   "refresh-pipeline": "weekly data refresh",
   "refresh-pipeline-ai": "data refresh, AI auto-apply",
+  "events-api": "events added by the CLI",
 };
 
 /** Runs of this many or more consecutive same-tag actions collapse. */

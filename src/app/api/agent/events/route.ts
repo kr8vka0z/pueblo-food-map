@@ -9,40 +9,19 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { authorizeEventsApi } from "@/lib/eventsApiAuth";
+import { loadEventList } from "@/lib/adminEventReads";
 import { handleCreateEvent } from "@/lib/eventRouteHandlers";
-import type { EventStatus } from "@/lib/adminEventValidation";
 
 export const dynamic = "force-dynamic";
-
-interface AgentEventSummary {
-  id: string;
-  name: string;
-  host: string | null;
-  venue_name: string | null;
-  address: string;
-  lat: number;
-  lng: number;
-  starts_at: string;
-  ends_at: string;
-  status: EventStatus;
-  link_url: string | null;
-  flyer_key: string | null;
-  updated_at: string;
-}
-
-const AGENT_LIST_SQL = `SELECT id, name, host, venue_name, address, lat, lng, starts_at, ends_at, status, link_url, flyer_key, updated_at
-  FROM events
-  ORDER BY (status = 'archived'), starts_at DESC
-  LIMIT 500`;
 
 export async function GET(req: NextRequest): Promise<Response> {
   const access = await authorizeEventsApi(req);
   if (access instanceof Response) return access;
 
   try {
-    const { results } = await access.db.prepare(AGENT_LIST_SQL).all<AgentEventSummary>();
+    const events = await loadEventList(access.db);
     return NextResponse.json(
-      { ok: true, events: results },
+      { ok: true, events },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch {

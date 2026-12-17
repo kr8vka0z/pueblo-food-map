@@ -964,7 +964,7 @@ export default function AddVenueForm({
             </div>
 
             {/* Find location from address (US Census geocoder — see
-                src/app/api/admin/geocode/route.ts for why Census, not Mapbox) */}
+                src/lib/censusGeocode.ts for why Census, not Mapbox) */}
             <div>
               {/* Off natively only while there is no address; while it looks up
                   it keeps focus (busyButtonProps), so the keyboard is not lost. */}

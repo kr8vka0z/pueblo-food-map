@@ -1396,7 +1396,19 @@ review** (see "Shared events" below).
   not instructions. Model: `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (on
   Cloudflare's JSON-mode list); a four-field call measured about 33 neurons
   against the free 10,000 per day (roughly 300 clicks), and usage past that bills at Workers Paid
-  rates. Only `EventForm` (admin tree) reaches this; nothing public imports it.
+  rates. Only `EventForm` (admin tree) and `/api/agent/events/translate` reach this; nothing public imports it.
+- **Scoped Agent Events API** (`/api/agent/events`, `/api/agent/events/[id]`,
+  `/api/agent/events/[id]/archive`, `/api/agent/events/[id]/flyer`,
+  `/api/agent/events/translate`, `/api/agent/geocode`; `src/lib/eventsApiAuth.ts`,
+  `src/lib/eventRouteHandlers.ts`). Lets the owner's local CLI (`pfm-events`)
+  manage events without direct D1 writes while keeping Better Auth untouched as
+  the sole gate for `/admin` and `/api/admin/*`. Authenticates only via
+  `Authorization: Bearer <token>` against the Worker runtime secret
+  `EVENTS_API_TOKEN` (constant-time HMAC-SHA256 comparison via `hmacHex` +
+  `timingSafeEqualHex`, fail-closed 401 when unset or `< 32` chars, never reads cookies). Shares the exact create, edit,
+  archive, flyer, translate, and geocode handlers with `/api/admin/*`, ignores
+  `submission_id`, and logs mutations under `actor_email = "events-api"` (no
+  `@`, so `/admin/activity` groups them under "Automatic").
 - **Tests** run the routes and the feed against real SQLite built from the
   migration files (`src/lib/sqliteD1.testutil.ts`).
 
@@ -1838,11 +1850,13 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
 
 ### The shape every admin surface follows
 
-- **Auth:** Better Auth is the sole gate (a 6-digit email code typed on the
-  sign-in page, #684, + passkey; one-email allowlist). **`getAdminDb()` (`src/lib/adminDb.ts`) is the only way to
+- **Auth:** Better Auth is the sole browser gate (a 6-digit email code typed on the
+  sign-in page, #684, + passkey; one-email allowlist) for `/admin` and `/api/admin/*`. **`getAdminDb()` (`src/lib/adminDb.ts`) is the only way for admin code to
   reach the `ADMIN_DB` binding** and calls `requireAdminSession()` first, so
   no page or route — including a client-side navigation a layout guard would
-  miss — reads admin data without a live session. Mutating `/api/admin/*`
+  miss — reads admin data without a live session. (The sole non-browser
+  exception is the scoped events-only agent API under `/api/agent/**`, which
+  fetches `ADMIN_DB` through `authorizeEventsApi()`.) Mutating `/api/admin/*`
   routes also call `requireAdminOrigin()` (CSRF, `src/lib/adminOrigin.ts`),
   through the shared `authorizeAdminWrite()` (`adminDb.ts`: session first,
   then Origin).
@@ -1946,7 +1960,7 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   email, a wrong/expired/used-up code, a failed passkey, passkey added/removed;
   never blocks a sign-in, never stores a token) — and `audit_log`, whose
   `session_id` ties each action to its sign-in. Actor without an `@`
-  (`refresh-pipeline`, `refresh-pipeline-ai`) → an "Automatic" group; human rows from before `0017`
+  (`refresh-pipeline`, `refresh-pipeline-ai`, `events-api`) → an "Automatic" group; human rows from before `0017`
   → a per-person "before sign-ins were recorded" group. Filters are a GET
   form (person, activity type, date range in America/Denver, place/box
   name); paging is "Show older" (`?until=`, 300 rows per source). Both tables

@@ -114,6 +114,17 @@ export function logAdminAuthFailure(reason: AccessDeniedReason): void {
   console.warn(JSON.stringify({ event: "admin_auth_failure", reason }));
 }
 
+export type EventsApiAuthFailureReason = "not_configured" | "missing_token" | "invalid_token";
+
+/**
+ * Emit a single-line JSON structured log entry for a scoped Events API
+ * (/api/agent/*) Bearer-token denial. Reason code only — never the token or
+ * header contents.
+ */
+export function logEventsApiAuthFailure(reason: EventsApiAuthFailureReason): void {
+  console.warn(JSON.stringify({ event: "events_api_auth_failure", reason }));
+}
+
 /**
  * Emit a single-line JSON structured log entry when PATCH
  * /api/admin/venues/[id] (#265, optimistic concurrency) receives an edit

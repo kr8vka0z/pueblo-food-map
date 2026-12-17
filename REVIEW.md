@@ -38,8 +38,7 @@ This repo is public: anything committed is published.
 - Logs: never log an IP, email or form content; `invocation_logs` stays `false`
   (AGENTS.md "Scheduled jobs and observability").
 - Injection: JSON-LD only through `serializeJsonLd`; D1 queries use bound parameters.
-- Auth and permission checks: new admin code fetches D1 only through `getAdminDb()`; every non-GET
-  `/api/admin/*` route calls `requireAdminOrigin()`; `ADMIN_ALLOWLIST` fails toward "only Kyle".
+- Auth and permission checks: new admin code fetches D1 only through `getAdminDb()` (the sole token-gated exception is `/api/agent/**`, events only, through `authorizeEventsApi()`); every non-GET `/api/admin/*` route calls `requireAdminOrigin()`; `ADMIN_ALLOWLIST` fails toward "only Kyle".
   The allowlist plugin's tests (`adminAuthAllowlistPlugin.test.ts`) are the security boundary:
   weakening them is a Blocker.
 - Input: the server re-validates every admin field (`adminVenueValidation.ts`); public forms keep
@@ -100,8 +99,11 @@ that write to the production database. The review's built-in defaults apply on t
 
 ```
 src/app/api/admin/**
+src/app/api/agent/**
 src/app/api/public/**
 src/lib/admin*.ts
+src/lib/eventsApiAuth.ts
+src/lib/eventRouteHandlers.ts
 src/lib/email*.ts
 src/lib/boxAlerts.ts
 src/lib/alertTokens.ts

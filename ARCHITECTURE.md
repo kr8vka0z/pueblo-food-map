@@ -1397,6 +1397,18 @@ review** (see "Shared events" below).
   Cloudflare's JSON-mode list); a four-field call measured about 33 neurons
   against the free 10,000 per day (roughly 300 clicks), and usage past that bills at Workers Paid
   rates. Only `EventForm` (admin tree) reaches this; nothing public imports it.
+- **Scoped Agent Events API** (`/api/agent/events`, `/api/agent/events/[id]`,
+  `/api/agent/events/[id]/archive`, `/api/agent/events/[id]/flyer`,
+  `/api/agent/events/translate`, `/api/agent/geocode`; `src/lib/eventsApiAuth.ts`,
+  `src/lib/eventRouteHandlers.ts`). Lets the owner's local CLI (`pfm-events`)
+  manage events without direct D1 writes while keeping Better Auth untouched as
+  the sole gate for `/admin` and `/api/admin/*`. Authenticates only via
+  `Authorization: Bearer <token>` against the Worker runtime secret
+  `EVENTS_API_TOKEN` (constant-time SHA-256 comparison, fail-closed 401 when
+  unset or `< 32` chars, never reads cookies). Shares the exact create, edit,
+  archive, flyer, translate, and geocode handlers with `/api/admin/*`, ignores
+  `submission_id`, and logs mutations under `actor_email = "events-api"` (no
+  `@`, so `/admin/activity` groups them under "Automatic").
 - **Tests** run the routes and the feed against real SQLite built from the
   migration files (`src/lib/sqliteD1.testutil.ts`).
 

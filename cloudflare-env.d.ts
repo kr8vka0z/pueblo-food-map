@@ -61,6 +61,7 @@ declare global {
     NEXT_PUBLIC_MAPBOX_TOKEN: string;
     RESEND_API_KEY: string;
     HC_PING_URL?: string;
+    EVENTS_API_TOKEN?: string;
   }
 
   // Wrangler's convention: `Cloudflare.Env` is the env type workerd's
@@ -89,6 +90,7 @@ declare global {
       NEXT_PUBLIC_MAPBOX_TOKEN: string;
       RESEND_API_KEY: string;
       HC_PING_URL?: string;
+      EVENTS_API_TOKEN?: string;
     }
   }
 }

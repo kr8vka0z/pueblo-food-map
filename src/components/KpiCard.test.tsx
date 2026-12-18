@@ -45,9 +45,10 @@ describe("computeKpiDelta", () => {
 });
 
 describe("KpiCard render", () => {
-  test("shows 'new' for a 0 -> n jump", () => {
+  // #992 slice C (D1-19): a 0 -> n jump says "No earlier data", not "new".
+  test("shows 'No earlier data' for a 0 -> n jump", () => {
     render(<KpiCard label="Visitors" displayValue="42" value={42} previousValue={0} />);
-    expect(screen.getByText("new")).toBeDefined();
+    expect(screen.getByText("No earlier data")).toBeDefined();
   });
 
   test("both periods zero -> plain 'No change', not '+0%', 'new', or an em dash", () => {

@@ -131,7 +131,7 @@ describe("DashboardPage (/admin) — publish-bot PR status banner (#598)", () =>
     // Layout item 1), not the raw signed-in email AdminNav used to be the
     // only place showing — AdminNav still renders the full email in its
     // header, which this asserts instead.
-    expect(await screen.findByText(/Hi admin/)).toBeDefined();
+    expect(await screen.findByText(/Hi Admin/)).toBeDefined();
     expect(screen.queryByText(/publish in progress/i)).toBeNull();
     expect(screen.queryByText(/publish is stuck/i)).toBeNull();
   });

@@ -476,7 +476,7 @@ function DeckCard({ card, pos, leave, failure, detailsOpen, onToggleDetails, lea
 }
 
 const SHORTCUTS: [string[], string][] = [
-  [["→", "A"], "the yes button"],
+  [["→", "A"], "the yes button (Archive only by its own button)"],
   [["←", "R"], "Reject"],
   [["S"], "Skip"],
   [["U"], "Undo"],
@@ -654,7 +654,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     announce(`Undone: ${last.what}.`);
   }
 
-  /** Add a reason: the queued reject comes back out of the outbox, its card stays off the deck, and nothing is sent until Save or Cancel. */
+  /** Add a reason: the queued reject comes back out of the outbox, its card stays off the deck, and nothing is sent until Save reason or No reason. */
   function openReason() {
     if (!last || last.kind !== "reject" || lastEntry?.status !== "queued") return;
     const action = lastEntry.action;
@@ -811,8 +811,13 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     if (t.closest("textarea, select, input, [contenteditable]")) return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if ((k === "Enter" || k === " ") && top && t === topRef.current) setOpenKey((o) => (o === top.key ? null : top.key));
-    else if (k === "ArrowRight" || k === "a") act("yes", "press");
-    else if (k === "ArrowLeft" || k === "r") act("reject", "press");
+    else if (k === "ArrowRight" || k === "a") {
+      // A key is the keyboard's flick: like a swipe, a run of presses never
+      // takes a place off the map. Archive needs its own button.
+      const yes = top?.model.primary;
+      if (yes?.type === "decide" && yes.danger) refuse(refusalText ?? "");
+      else act("yes", "press");
+    } else if (k === "ArrowLeft" || k === "r") act("reject", "press");
     else if (k === "s") act("skip", "press");
     else if (k === "u") undoLast();
     else return;
@@ -1034,8 +1039,11 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
                 reason={reason}
                 onReason={setReason}
                 busy={false}
-                confirmLabel="Save"
+                confirmLabel="Save reason"
                 busyLabel="Saving…"
+                // The reject is already made: these two only say whether a note goes with it.
+                cancelLabel="No reason"
+                confirmTone="primary"
                 onCancel={cancelReason}
                 onConfirm={() => finishReason(true)}
               />

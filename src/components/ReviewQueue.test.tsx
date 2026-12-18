@@ -237,6 +237,12 @@ describe("ReviewQueue deck", () => {
     expect(statusLine()).toContain("Archive takes a place off the map. Use the Archive button.");
     expect(topCard()).toBe("Westside Grocery: Looks closed: suggests removal");
 
+    // A key is the keyboard's flick: refused on Archive too, even after its 800 ms wait.
+    await wait(1000);
+    fireEvent.keyDown(deck(), { key: "a" });
+    fireEvent.keyDown(deck(), { key: "ArrowRight" });
+    expect(topCard()).toBe("Westside Grocery: Looks closed: suggests removal");
+
     // Left rejects any card.
     swipe(-150);
     await wait(4000);
@@ -248,7 +254,7 @@ describe("ReviewQueue deck", () => {
     ]);
   });
 
-  it("Reject, then Add a reason: nothing is sent while the box is open; Save sends the reason, Cancel the plain reject", async () => {
+  it("Reject, then Add a reason: nothing is sent while the box is open; Save reason sends the reason, No reason the plain reject", async () => {
     renderQueue({ v1: [PHONE], v2: [REPORT] }, []);
     press("Reject: New phone number for Eastside Pantry");
     press("Add a reason: New phone number for Eastside Pantry");
@@ -258,12 +264,12 @@ describe("ReviewQueue deck", () => {
     // The card stays off the deck while the box is open.
     expect(topCard()).toBe("Westside Grocery: Public report “Hours are wrong or out of date”");
 
-    press("Save");
+    press("Save reason");
     expect(statusLine()).toContain("Rejected with a reason: New phone number for Eastside Pantry");
     await wait(300);
     press(/^Reject: Public report/);
     press(/^Add a reason: Public report/);
-    press("Cancel");
+    press("No reason");
     await wait(4000);
     expect(sentActions()).toEqual([
       [

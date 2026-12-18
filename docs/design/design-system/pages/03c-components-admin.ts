@@ -793,7 +793,7 @@ const deckEntry = entry({
   states:
     mid("Dragging right: the card tilts and the yes stamp fades in; past a quarter of its width it flies off on release", deck({ card: phoneCard, drag: "yes" })) +
     mid("Dragging right where only a button may say yes: a third of the finger's speed, the quiet stamp", deck({ card: offCard, drag: "quiet", yes: "Archive", danger: true })) +
-    mid("Add a reason: the reject waits, nothing is sent until Save or Cancel", deck({ card: hoursCard, left: 11, reason: true })) +
+    mid("Add a reason: the reject waits, nothing is sent until Save reason or No reason", deck({ card: hoursCard, left: 11, reason: true })) +
     mid("Done: the tally, and the way back", deck({ done: true, prog: 1, status: decided("Approved", "New phone number") })),
   colors:
     sw("Sage 50", "color-sage-50", `The marked line's block. Ink 900 new value ${r("color-ink-900", "color-sage-50")}; ink 500 old value ${r("color-ink-500", "color-sage-50")}; ink 400 label ${r("color-ink-400", "color-sage-50")}`) +
@@ -811,7 +811,7 @@ const deckEntry = entry({
   ],
   everyone: [
     "The buttons do everything a swipe does (WCAG 2.5.7); nothing needs a drag.",
-    "Keyboard on a computer: → or A the yes button, ← or R Reject, S Skip, U Undo, Enter or Space on the card opens its details; a held key does not repeat. Focus moves to the next card when the card that had it leaves.",
+    "Keyboard on a computer: → or A the yes button (refused on an Archive card, like the swipe), ← or R Reject, S Skip, U Undo, Enter or Space on the card opens its details; a held key does not repeat. Focus moves to the next card when the card that had it leaves.",
     "Screen reader: the card is a named group (place: change); the old value is read as “was”, the new one as “changes to”; each decision, Undo and refusal is read out once from one hidden live region; Reject and the yes button carry the full name (“Approve: New phone number for Eastside Community Pantry”).",
     "A second press within 300 milliseconds of a decision is ignored, 800 when the next card's yes archives or opens a page, so a double tap never acts on a card nobody saw.",
     "Phones: 16-pixel text in the reason box (no iPhone zoom); a pull down never reloads the page; under 480 tall the whole dialog scrolls and the card keeps 280.",

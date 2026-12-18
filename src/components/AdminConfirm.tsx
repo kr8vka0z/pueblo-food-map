@@ -149,6 +149,10 @@ type AdminRejectStepProps = {
   busy: boolean;
   confirmLabel: string;
   busyLabel: string;
+  /** The review deck's reason step: the reject is already made there, so it reads "No reason", not Cancel. */
+  cancelLabel?: string;
+  /** "primary" (green) where confirming only saves a note; the default is the red Confirm. */
+  confirmTone?: "danger" | "primary";
   onCancel: () => void;
   onConfirm: () => void;
   error?: string | null;
@@ -173,6 +177,8 @@ export function AdminRejectStep({
   busy,
   confirmLabel,
   busyLabel,
+  cancelLabel = "Cancel",
+  confirmTone = "danger",
   onCancel,
   onConfirm,
   error,
@@ -185,9 +191,14 @@ export function AdminRejectStep({
       <textarea ref={fieldRef} id={id} rows={2} value={reason} onChange={(e) => onReason(e.target.value)} className={inputClass} />
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" onClick={onCancel} disabled={busy} className={secondaryButtonClass}>
-          Cancel
+          {cancelLabel}
         </button>
-        <button type="button" onClick={onConfirm} {...busyButtonProps(busy)} className={dangerButtonClass}>
+        <button
+          type="button"
+          onClick={onConfirm}
+          {...busyButtonProps(busy)}
+          className={confirmTone === "primary" ? primaryButtonClass : dangerButtonClass}
+        >
           {busy ? busyLabel : confirmLabel}
         </button>
       </div>

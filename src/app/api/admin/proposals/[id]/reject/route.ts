@@ -35,12 +35,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { adminWriteAccess } from "@/lib/adminAuthErrors";
 import { positiveInt } from "@/lib/positiveInt";
 import { readOptionalReason } from "@/lib/adminRequest";
-
-// Same cap as the submissions reject route: both are admin-only free text.
-const REVIEW_REASON_MAX_LENGTH = 1000;
-
-const REJECT_PROPOSAL_SQL =
-  "UPDATE change_proposals SET status = 'rejected', review_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'";
+import { REVIEW_REASON_MAX_LENGTH, rejectProposalById } from "@/lib/adminReviewActions";
 
 export async function POST(
   req: NextRequest,
@@ -57,15 +52,6 @@ export async function POST(
   }
 
   const reason = await readOptionalReason(req, REVIEW_REASON_MAX_LENGTH);
-  const timestamp = new Date().toISOString();
-  const result = await db.prepare(REJECT_PROPOSAL_SQL).bind(reason, identity.email, timestamp, id).run();
-
-  if (result.meta.changes === 0) {
-    return NextResponse.json(
-      { ok: false, error: "stale", handled: true, message: "This proposal is no longer current — it was already reviewed or superseded." },
-      { status: 404 },
-    );
-  }
-
-  return NextResponse.json({ ok: true });
+  const { status, ...body } = await rejectProposalById(db, id, identity, reason);
+  return NextResponse.json(body, { status });
 }

@@ -16,9 +16,9 @@
  * a human typing into a form) and who's recorded as the actor (the
  * REVIEWING admin, not a bot identity).
  *
- * This route only owns the two checks that must happen ONCE per id before
- * any apply logic runs: validating the id shape, and the supersede-race
- * re-check below. Everything after that — the link_health carve-out, the
+ * This route validates the id shape; approveProposalById()
+ * (src/lib/adminReviewActions.ts, shared with POST /api/admin/review/batch)
+ * owns the supersede-race re-check below. Everything after that — the link_health carve-out, the
  * stale-apply guard, and the atomic db.batch() — lives in
  * src/lib/adminProposals.ts's applyApprovedProposal(), shared with
  * POST /api/admin/proposals/approve-date-only (the bulk route added
@@ -37,7 +37,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminWriteAccess } from "@/lib/adminAuthErrors";
 import { positiveInt } from "@/lib/positiveInt";
-import { applyApprovedProposal, type ChangeProposalRow } from "@/lib/adminProposals";
+import { approveProposalById } from "@/lib/adminReviewActions";
 
 export async function POST(
   req: NextRequest,
@@ -53,32 +53,7 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "Invalid id" }, { status: 400 });
   }
 
-  const proposalRow = await db.prepare("SELECT * FROM change_proposals WHERE id = ?").bind(id).first<ChangeProposalRow>();
-  if (!proposalRow) {
-    return NextResponse.json({ ok: false, error: "not_found" }, { status: 404 });
-  }
-  // Correctness requirement 1 (supersede race): re-checked fresh at request
-  // time, not from whatever the reviewer's page happened to show when it
-  // loaded — a later pipeline run's auto-supersede (§6.10a) may have flipped
-  // this row in the meantime.
-  if (proposalRow.status !== "pending") {
-    return NextResponse.json(
-      { ok: false, error: "stale", handled: true, message: "This proposal is no longer current — it was already reviewed or superseded." },
-      { status: 409 },
-    );
-  }
-
-  const outcome = await applyApprovedProposal(db, proposalRow, identity);
-  if (!outcome.ok) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: outcome.error,
-        ...(outcome.message !== undefined ? { message: outcome.message } : {}),
-        ...(outcome.handled ? { handled: true } : {}),
-      },
-      { status: outcome.status },
-    );
-  }
-  return NextResponse.json({ ok: true, id, targetVenueId: outcome.targetVenueId, changeType: outcome.changeType });
+  const { status, ...body } = await approveProposalById(db, id, identity);
+  if (!body.ok) return NextResponse.json(body, { status });
+  return NextResponse.json({ ok: true, id, targetVenueId: body.targetVenueId, changeType: body.changeType });
 }

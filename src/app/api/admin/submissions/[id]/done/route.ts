@@ -51,22 +51,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminWriteAccess } from "@/lib/adminAuthErrors";
 import { positiveInt } from "@/lib/positiveInt";
-import { auditInsertIfExistsSql } from "@/lib/auditLog";
-
-interface PendingClosureRow {
-  target_venue_id: string | null;
-}
-
-const DONE_SUBMISSION_SQL =
-  "UPDATE public_submissions SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending' AND kind = 'closure'";
-
-// SELECT-form so the guard can skip the insert entirely when the UPDATE
-// above didn't actually apply — same shape as the venue edit/archive
-// routes' AUDIT_INSERT_SQL (src/lib/adminVenueEditSql.ts).
-const AUDIT_INSERT_SQL = auditInsertIfExistsSql(
-  "?, 'venue', ?, 'update', NULL, ?, ?, ?",
-  "SELECT 1 FROM public_submissions WHERE id = ? AND status = 'approved'",
-);
+import { markSubmissionDoneById } from "@/lib/adminReviewActions";
 
 export async function POST(
   req: NextRequest,
@@ -82,34 +67,6 @@ export async function POST(
     return NextResponse.json({ ok: false, error: "Invalid id" }, { status: 400 });
   }
 
-  // Read target_venue_id first — needed for the audit row's entity_id, and
-  // this SELECT also confirms the row is still a pending closure BEFORE the
-  // batch runs, so an already-resolved or new_venue id 404s cleanly rather
-  // than reporting success on a batch that quietly did nothing.
-  const pending = await db
-    .prepare("SELECT target_venue_id FROM public_submissions WHERE id = ? AND status = 'pending' AND kind = 'closure'")
-    .bind(id)
-    .first<PendingClosureRow>();
-  if (!pending || !pending.target_venue_id) {
-    return NextResponse.json({ ok: false, error: "Not found or already reviewed" }, { status: 404 });
-  }
-
-  const timestamp = new Date().toISOString();
-  const markDone = db.prepare(DONE_SUBMISSION_SQL).bind(identity.email, timestamp, id);
-  const insertAudit = db
-    .prepare(AUDIT_INSERT_SQL)
-    .bind(identity.email, pending.target_venue_id, JSON.stringify({ event: "public_submission_marked_done", submissionId: id }), timestamp, identity.sessionId ?? null, id);
-
-  // Atomic: same "no dependent write without its trigger having actually
-  // applied" reasoning as every other admin mutation batch in this app.
-  const results = await db.batch([markDone, insertAudit]);
-
-  if (results[0].meta.changes === 0) {
-    // A true concurrent race between the SELECT above and this batch —
-    // same residual-race tolerance this app's other submissionId/proposalId
-    // flows already accept (single-admin internal tool).
-    return NextResponse.json({ ok: false, error: "Not found or already reviewed" }, { status: 404 });
-  }
-
-  return NextResponse.json({ ok: true });
+  const { status, ...body } = await markSubmissionDoneById(db, id, identity);
+  return NextResponse.json(body, { status });
 }

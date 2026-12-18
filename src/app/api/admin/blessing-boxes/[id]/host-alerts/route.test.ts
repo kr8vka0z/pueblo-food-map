@@ -156,6 +156,23 @@ describe("/api/admin/blessing-boxes/[id]/host-alerts", () => {
     expect(JSON.parse(afterJson as string)).toEqual({ venue_id: BOX_ID, email: "host@example.com" });
   });
 
+  test("POST: the welcome email goes to waitUntil, never holds up the response, and carries the stored stop token", async () => {
+    const { db, batchCalls } = makeFakeDb({ hosts: [{ id: 1, email: "host@example.com" }] });
+    const waitUntil = vi.fn();
+    mockGetCloudflareContext.mockImplementation((opts?: { async: true }) =>
+      opts?.async ? Promise.resolve({ env: { ADMIN_DB: db } }) : { env: { ADMIN_DB: db }, ctx: { waitUntil } },
+    );
+    mockFetch.mockReturnValue(new Promise(() => {})); // Resend never answers
+    const res = await POST(makeRequest("POST", { origin: ADMIN_ORIGIN, body: { email: "host@example.com" } }), {
+      params: Promise.resolve({ id: BOX_ID }),
+    });
+    expect(res.status).toBe(200);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    const storedToken = (batchCalls[0][0] as { __args: unknown[] }).__args[3] as string;
+    expect((mockFetch.mock.calls[0][1] as RequestInit).body).toContain(storedToken);
+  });
+
   // Single-language alert emails: the admin's own language pick on the
   // "add a host" panel is stored on the row and used for the welcome email.
   test("POST: lang 'es' is stored on the row and used for the welcome email", async () => {

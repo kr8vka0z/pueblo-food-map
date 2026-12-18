@@ -44,6 +44,7 @@ import {
   sendHostWelcomeEmail,
 } from "@/lib/boxAlerts";
 import { auditStatement } from "@/lib/auditLog";
+import { getCloudflareContext } from "@/lib/cloudflareContext";
 
 /** Normalizes ONCE at this route's boundary (item 3) — every lookup/write below reuses this same value, so "Foo@X.com" and "foo@x.com" are always the same row. */
 function parseEmail(raw: unknown): string | null {
@@ -86,7 +87,11 @@ export async function POST(
   }
 
   const timestamp = new Date().toISOString();
-  const insertStatement = insertHostSubscriptionStatement(db, { venueId, email, lang }, new Date(timestamp));
+  const { statement: insertStatement, unsubscribeToken } = insertHostSubscriptionStatement(
+    db,
+    { venueId, email, lang },
+    new Date(timestamp),
+  );
   const insertAudit = auditStatement(db, identity, {
     entity: "box_host_alert",
     entityId: venueId,
@@ -97,25 +102,28 @@ export async function POST(
   });
   await db.batch([insertStatement, insertAudit]);
 
-  try {
+  // The welcome email is best-effort and never holds up the response: it runs
+  // via ctx.waitUntil (same shape as the public check-in route's alerts),
+  // falling back to an un-awaited, already-caught promise with no live ctx.
+  const origin = resolveEmailOrigin(req);
+  const welcomePromise = (async () => {
     const boxRow = await db.prepare("SELECT name FROM venues WHERE id = ?").bind(venueId).first<{ name: string }>();
-    const subscription = await db
-      .prepare("SELECT unsubscribe_token FROM alert_subscriptions WHERE role = 'host' AND venue_id = ? AND email = ?")
-      .bind(venueId, email)
-      .first<{ unsubscribe_token: string }>();
-    if (subscription) {
-      await sendHostWelcomeEmail({
-        to: email,
-        boxName: boxRow?.name ?? venueId,
-        origin: resolveEmailOrigin(req),
-        unsubscribeToken: subscription.unsubscribe_token,
-        // The value already validated above — no reason to round-trip D1
-        // for a lang we just inserted ourselves.
-        lang,
-      });
-    }
-  } catch (err) {
+    await sendHostWelcomeEmail({
+      to: email,
+      boxName: boxRow?.name ?? venueId,
+      origin,
+      unsubscribeToken,
+      // The value already validated above — no reason to round-trip D1
+      // for a lang we just inserted ourselves.
+      lang,
+    });
+  })().catch((err) => {
     logFormFailure("alerts", "send_failed", { message: err instanceof Error ? err.message : "unknown error" });
+  });
+  try {
+    getCloudflareContext().ctx.waitUntil(welcomePromise);
+  } catch {
+    // No live ExecutionContext: the promise above still runs and is caught.
   }
 
   const hosts = await loadHostSubscriptions(db, venueId);

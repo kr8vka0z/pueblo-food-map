@@ -46,9 +46,7 @@ export default async function AdminEventsPage({ searchParams }: { searchParams?:
       <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
         <h2 className={pageTitleClass}>Events</h2>
         <EventSubmissionsList items={submissions} />
-        {/* key: a navigation that changes the address (the Events tab from
-            ?show=past) remounts the list, so its chips follow the address. */}
-        <EventsList key={show ?? ""} events={events} now={new Date().toISOString()} initialShow={show} />
+        <EventsList events={events} now={new Date().toISOString()} initialShow={show} />
       </main>
     </div>
   );

@@ -10,8 +10,8 @@
  * Past, Archived, each with its count, any number pressed at once, Upcoming
  * plus Drafts by default. The choice lives in the address (`?show=past,archived`,
  * left out at the default) through history.replaceState, so a link or a
- * reload keeps the view; the page remounts this list when a navigation
- * changes the address. Past and Upcoming split published and cancelled
+ * reload keeps the view; a navigation that changes the address (the Events
+ * tab after pressing chips) resets the chips from it. Past and Upcoming split published and cancelled
  * events on their end time against `now`, which the server passes so the
  * server render and hydration agree.
  *
@@ -24,8 +24,8 @@
  */
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useId, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatEventWhen } from "@/lib/eventTime";
 import {
   chipClass,
@@ -116,6 +116,19 @@ export default function EventsList({ events, now, initialShow }: EventsListProps
   const rowId = useId();
   const [on, setOn] = useState<EventFilter[]>(() => parseShow(initialShow));
   const chipsRef = useRef<HTMLDivElement>(null);
+
+  // Follow the live address, as AllBoxesTable does: the Events tab (plain
+  // /admin/events) after pressing chips keeps this list mounted, so the chips
+  // must reset from the address. Our own replaceState comes back here too and
+  // parses to the same choice.
+  const searchParams = useSearchParams();
+  const showKey = searchParams?.get("show") ?? undefined;
+  const prevShowKey = useRef(showKey);
+  useEffect(() => {
+    if (prevShowKey.current === showKey) return;
+    prevShowKey.current = showKey;
+    setOn(parseShow(showKey));
+  }, [showKey]);
 
   function choose(next: EventFilter[]) {
     setOn(next);

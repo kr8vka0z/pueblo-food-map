@@ -20,6 +20,7 @@ vi.mock("next/headers", () => ({ headers: vi.fn(async () => ({ get: () => null }
 vi.mock("@/lib/logger", () => ({ logAdminAuthFailure: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
   redirect: vi.fn(() => {
     throw new Error("REDIRECT");
   }),

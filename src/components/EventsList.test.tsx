@@ -10,7 +10,11 @@ import userEvent from "@testing-library/user-event";
 import EventsList from "@/components/EventsList";
 import type { EventListItem } from "@/lib/adminEventReads";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }) }));
+let mockSearchParams = new URLSearchParams();
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => mockSearchParams,
+}));
 
 const NOW = "2026-12-01T00:00:00.000Z";
 const ev = (id: string, status: EventListItem["status"], endsAt: string): EventListItem => ({
@@ -29,7 +33,10 @@ const EVENTS = [
 ];
 const names = () => screen.queryAllByRole("link", { name: /^(?!Add event)/ }).map((a) => a.textContent);
 
-beforeEach(() => window.history.replaceState(null, "", "/admin/events"));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/admin/events");
+  mockSearchParams = new URLSearchParams();
+});
 
 describe("EventsList chips", () => {
   test.each([
@@ -64,5 +71,22 @@ describe("EventsList chips", () => {
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(names()).toEqual(["Soon drive", "Called off", "Unfinished"]);
     expect(window.location.search).toBe("?keep=1");
+  });
+
+  test("a navigation to the bare address (the Events tab) resets pressed chips", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<EventsList events={EVENTS} now={NOW} />);
+    await user.click(screen.getByRole("button", { name: "Past (1)" }));
+    // vinext forwards our replaceState to useSearchParams.
+    mockSearchParams = new URLSearchParams(window.location.search);
+    rerender(<EventsList events={EVENTS} now={NOW} />);
+    expect(names()).toEqual(["Soon drive", "Called off", "Unfinished", "Last month"]);
+
+    // The tab's <Link href="/admin/events">: same server props, the address loses ?show.
+    window.history.replaceState(null, "", "/admin/events");
+    mockSearchParams = new URLSearchParams();
+    rerender(<EventsList events={EVENTS} now={NOW} />);
+    expect(screen.getByRole("button", { name: "Past (1)" })).toHaveAttribute("aria-pressed", "false");
+    expect(names()).toEqual(["Soon drive", "Called off", "Unfinished"]);
   });
 });

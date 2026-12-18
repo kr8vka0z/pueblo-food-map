@@ -48,7 +48,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PublishChangeSummary } from "@/lib/adminVenues";
 import { pluralize } from "@/lib/pluralize";
-import { cardSlimClass, failureLineClass, linkClass, primaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { cardClass, cardSlimClass, failureLineClass, linkClass, primaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
 import AdminSuccessTick from "@/components/AdminSuccessTick";
 import { busyButtonProps } from "@/components/formClasses";
@@ -57,6 +57,8 @@ export interface PublishPanelProps {
   summary: PublishChangeSummary;
   /** Optional "Review changes" link shown next to the summary text (Dashboard only). */
   reviewHref?: string;
+  /** The slim card, for Places, where it lines up with the To review box (#992 D2-17); the Dashboard keeps the full card its sections use. */
+  slim?: boolean;
 }
 
 interface PublishSuccessBody {
@@ -147,7 +149,7 @@ function friendlyErrorMessage(status: number, error?: string): string {
   return "The publish didn’t finish, so we can’t tell whether the map changed. Reload the page to see what’s still waiting, then try again.";
 }
 
-export default function PublishPanel({ summary, reviewHref }: PublishPanelProps) {
+export default function PublishPanel({ summary, reviewHref, slim }: PublishPanelProps) {
   const router = useRouter();
   const [state, setState] = useState<PublishState>({ status: "idle" });
   const { newDrafts, editedSincePublish, archived } = summary;
@@ -186,9 +188,7 @@ export default function PublishPanel({ summary, reviewHref }: PublishPanelProps)
   }
 
   return (
-    // The slim card, like the summary box above it on Places, so their text
-    // edges line up (#992 D2-17).
-    <section className={cardSlimClass}>
+    <section className={slim ? cardSlimClass : cardClass}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm tabular-nums text-[var(--color-ink-700)]">
           {upToDate ? (

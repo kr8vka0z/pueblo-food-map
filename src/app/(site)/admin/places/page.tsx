@@ -224,7 +224,7 @@ export default async function PlacesPage({
               // waiting," would only teach an admin to distrust this screen.
               <p className={clayNoticeClass}>Test site: publishing is turned off here.</p>
             ) : (
-              <PublishPanel summary={publishSummary} />
+              <PublishPanel summary={publishSummary} slim />
             )
           }
           venues={toVenueListRows(venues, itemsByVenueId)}

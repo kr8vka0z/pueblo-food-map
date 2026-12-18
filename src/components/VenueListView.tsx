@@ -589,8 +589,14 @@ export default function VenueListView({
 
   return (
     <div>
-      {/* The Publish bar describes the table, so it hides with it (#992). */}
-      {quickFilter !== "to_review" && publishBar && <div className="mb-5">{publishBar}</div>}
+      {/* The Publish bar describes the table, so it hides with it (#992).
+          Hidden, not unmounted: PublishPanel holds its in-flight guard and
+          result line in its own state, which a remount would lose. */}
+      {publishBar && (
+        <div hidden={quickFilter === "to_review"} className="mb-5">
+          {publishBar}
+        </div>
+      )}
 
       {/* Quick-filter chips (#674, moved the concept of a filter row up from
           the old /admin/flags queue's source/change-type chips). */}
@@ -836,7 +842,10 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
           <StatusBadge status="suggested" />
         </td>
         <td className={REVIEW_CELL}>
-          <ReviewCell items={[item]} />
+          {/* The tag already says "Suggested new place" (D2-14), so the line says where it came from. */}
+          <span className="text-[var(--color-ink-700)]">
+            {item.kind === "proposal" ? `From ${SOURCE_BADGE[item.proposal.row.source as ProposalSourceValue]?.label ?? item.proposal.row.source}` : "From the public"}
+          </span>
         </td>
         <td className={ADDRESS_CELL}>{rowAddress(row) || "Not set"}</td>
         <td className={VERIFIED_CELL}>Not yet</td>

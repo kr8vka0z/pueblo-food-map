@@ -396,6 +396,30 @@ describe("VenueListView — quick-filter chips (#674)", () => {
     expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
   });
 
+  // #992: PublishPanel keeps its in-flight guard and result in its own state;
+  // a remount on the To review toggle would allow a second publish mid-request.
+  test("'To review' hides the Publish bar without unmounting it", async () => {
+    const venues = [makeVenue({ id: "manual-abc", name: "Eastside Pantry" })];
+    const user = userEvent.setup();
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={{ "manual-abc": [makeUpdateProposal()].map(wrapProposal) }}
+        publishBar={<p data-testid="bar">Publish bar</p>}
+      />,
+    );
+    const bar = screen.getByTestId("bar");
+
+    await user.click(screen.getByRole("button", { name: /To review/ }));
+    expect(bar.isConnected).toBe(true);
+    expect(bar.parentElement!.hidden).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /All places/ }));
+    expect(screen.getByTestId("bar")).toBe(bar);
+    expect(bar.parentElement!.hidden).toBe(false);
+  });
+
   test("?show=review pre-selects the To review chip", () => {
     const venues = [makeVenue({ id: "manual-abc", name: "Eastside Pantry" }), makeVenue({ id: "manual-xyz", name: "Westside Grocery" })];
     render(
@@ -480,9 +504,10 @@ describe("VenueListView — 'Suggested new place' rows (#674)", () => {
 
     const link = screen.getByRole("link", { name: "Northside Pantry" });
     expect(link.getAttribute("href")).toBe("/admin/venues/new?proposal=10");
-    // "Suggested new place" appears twice — the status badge AND the To
-    // review column's own summary for an `add` proposal (both correct).
-    expect(screen.getAllByText("Suggested new place").length).toBeGreaterThanOrEqual(1);
+    // #992 D2-14: the tag says it once; the To review line says where it came from.
+    const row = link.closest("tr")!;
+    expect(within(row).getAllByText("Suggested new place")).toHaveLength(1);
+    expect(within(row).getByText("From OpenStreetMap")).toBeDefined();
   });
 
   test("counts toward the total and the 'To review' chip", () => {
@@ -654,7 +679,9 @@ describe("VenueListView — a new_venue submission renders its own 'Suggested ne
 
     const link = screen.getByRole("link", { name: "Northside Pantry" });
     expect(link.getAttribute("href")).toBe("/admin/venues/new?submission=5");
-    expect(screen.getAllByText("Suggested new place").length).toBeGreaterThanOrEqual(1);
+    const row = link.closest("tr")!;
+    expect(within(row).getAllByText("Suggested new place")).toHaveLength(1);
+    expect(within(row).getByText("From the public")).toBeDefined();
   });
 });
 

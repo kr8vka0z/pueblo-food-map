@@ -117,7 +117,7 @@ describe("PATCH /api/admin/venues/[id] — archived-venue guard (#568 item 1)", 
     const data = (await res.json()) as { ok: boolean; error: string; message: string };
     expect(data.ok).toBe(false);
     expect(data.error).toBe("archived");
-    expect(data.message).toMatch(/archived/i);
+    expect(data.message).toBe("This place is removed from the map and can’t be changed.");
     expect(batch).not.toHaveBeenCalled();
   });
 

@@ -283,7 +283,7 @@ export async function PATCH(
       {
         ok: false,
         error: "archived",
-        message: "This venue is archived and can't be edited. Archiving is final — there is no restore/edit path today.",
+        message: "This place is removed from the map and can’t be changed.",
       },
       { status: 409 },
     );

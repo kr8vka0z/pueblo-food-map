@@ -76,10 +76,22 @@ export async function refreshDashboardSnapshot(
   now: Date,
 ): Promise<{ visitors: VisitorsAnalytics | null; mapUsage: MapUsageAnalytics | null }> {
   const limit = createFetchLimiter();
+  const started = Date.now();
   const [visitors, mapUsage] = await Promise.all([
     loadVisitorsAnalytics(period, now, limit),
     loadMapUsageAnalytics(period, env.POSTHOG_PROJECT_ID, env.POSTHOG_API_HOST, now, limit),
   ]);
+  // How long the outside calls took: what every Dashboard render waited on
+  // before #992, logged beside admin_dashboard_timing so the two can be compared.
+  console.log(
+    JSON.stringify({
+      event: "admin_dashboard_analytics_refresh",
+      period,
+      ms: Date.now() - started,
+      visitors: visitors !== null,
+      mapUsage: mapUsage !== null,
+    }),
+  );
   const fetchedAt = now.toISOString();
   // The fetched_at guard keeps a slow, older refresh from overwriting a newer row.
   const upsert = (key: string, data: unknown) =>

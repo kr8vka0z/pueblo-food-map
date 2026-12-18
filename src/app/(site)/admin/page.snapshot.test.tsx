@@ -81,10 +81,11 @@ afterEach(() => {
 
 describe("DashboardPage — analytics snapshot", () => {
   test.each([
-    { label: "fresh (10 min)", ageMs: 10 * 60 * 1000, live: false, background: false },
-    { label: "stale (2 h)", ageMs: 2 * HOUR, live: false, background: true },
-    { label: "too old (25 h)", ageMs: 25 * HOUR, live: true, background: false },
-  ])("$label snapshot: the page awaits no outside fetch; live=$live, background refresh=$background", async ({ ageMs, live, background }) => {
+    { label: "just fetched (1 min)", ageMs: 60 * 1000, live: false, background: false, updated: false },
+    { label: "fresh (10 min)", ageMs: 10 * 60 * 1000, live: false, background: false, updated: true },
+    { label: "stale (2 h)", ageMs: 2 * HOUR, live: false, background: true, updated: true },
+    { label: "too old (25 h)", ageMs: 25 * HOUR, live: true, background: false, updated: false },
+  ])("$label snapshot: the page awaits no outside fetch; live=$live, background refresh=$background, age shown=$updated", async ({ ageMs, live, background, updated }) => {
     const db = buildDb();
     vi.stubGlobal("fetch", analyticsFetch());
     await refreshDashboardSnapshot(db, ENV, "30d", new Date(Date.now() - ageMs));
@@ -100,6 +101,8 @@ describe("DashboardPage — analytics snapshot", () => {
     expect(waitUntil).toHaveBeenCalledTimes(background ? 1 : 0);
     render(tree); // rendering in jsdom starts the Suspense children (GitHub, live analytics)
     expect(screen.queryByText("Loading visitor and map numbers…") !== null).toBe(live);
+    // The age of stored numbers is shown once they are more than 5 minutes old.
+    expect(screen.queryAllByText(/^Updated /).length > 0).toBe(updated);
     if (!live) {
       expect(screen.getByText("Page views")).toBeDefined();
       expect(screen.queryByText("Visitor numbers are unavailable right now.")).toBeNull();

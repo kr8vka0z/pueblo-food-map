@@ -208,23 +208,14 @@ export default function ProposalCard({ proposal, venue }: ProposalCardProps) {
   const { asking, ask, cancel, triggerRef } = useAdminConfirm();
 
   const { row } = proposal;
-  const source = row.source as ProposalSourceValue;
-  const changeType = row.change_type as ProposalChangeType;
-  const sourceBadge = SOURCE_BADGE[source] ?? { label: row.source, tone: "quiet" as const };
+  const { source, changeType, sourceBadge, venueName, isRestore, rename } = proposalFacts(proposal, venue);
   const reasonFieldId = `proposal-reject-reason-${row.id}`;
-
-  const afterName = !proposal.parseError && typeof proposal.diff.after?.name === "string" ? proposal.diff.after.name : undefined;
-  const beforeName = !proposal.parseError && typeof proposal.diff.before?.name === "string" ? proposal.diff.before.name : undefined;
-  const venueName = venue?.name ?? afterName ?? beforeName ?? row.target_venue_id;
-  const isRestore = changeType === "add" && venue?.status === "archived";
   // A brand-new `add` (no existing row at all) routes through the "Add a
   // venue" form instead of a one-click Approve here — see this file's own
   // header for why.
   const isNewPlace = changeType === "add" && !isRestore;
   const lane = reviewLaneOf(row, proposal.parseError ? null : proposal.diff);
   const laneBadge = LANE_BADGE[lane];
-  const summary = triageSummary(row);
-  const rename = proposal.parseError ? null : renameMetaOf(proposal.diff);
 
   async function postAction(path: "approve" | "reject", body?: unknown) {
     return fetch(`/api/admin/proposals/${row.id}/${path}`, {
@@ -297,55 +288,7 @@ export default function ProposalCard({ proposal, venue }: ProposalCardProps) {
         </p>
       </div>
 
-      {/* Container-aware layout: inside formPageBodyClass (672px) the preview
-          stacks below details with full width; inside wider containers (>=768px)
-          the two columns sit side-by-side without squeezing details. */}
-      <div className="@container mt-3">
-        <div className="flex flex-col gap-4 @3xl:flex-row @3xl:items-start">
-          {/* data-testid: the preview column intentionally re-renders the
-              venue's name/address/category via the real VenueCard — tests
-              need to scope queries to one column or the other rather than
-              asserting on now-legitimately-duplicated text. */}
-          <div data-testid="proposal-detail" className="min-w-0 flex-1">
-            <p className={cardNameClass}>{venueName}</p>
-            {/* Address alongside the name — recognising the actual place, not just
-                matching an id, is what lets an admin judge the change at all. */}
-            {venue?.address && <p className="text-sm text-[var(--color-ink-500)]">{venue.address}</p>}
-            <p className="text-xs text-[var(--color-ink-400)]">{row.target_venue_id}</p>
-            {rename && (
-              <p className="mt-2 text-sm text-[var(--color-ink-700)]">
-                {sourceBadge.label} stopped listing this place and started listing <span className="[overflow-wrap:anywhere]">{rename.to_id}</span> at
-                the same spot or phone. Approving updates this venue in place, on the same page and link, with the new details below.
-              </p>
-            )}
-            {summary && <p className="mt-2 text-xs text-[var(--color-ink-500)]">{summary}</p>}
-
-            {proposal.parseError ? (
-              <p className="mt-2 text-sm text-[var(--color-clay-700)]">
-                Couldn&rsquo;t read details for this proposal. The stored data may be malformed. You can still
-                reject it below.
-              </p>
-            ) : source === "link_health" ? (
-              <LinkHealthDetails diff={proposal.diff} />
-            ) : changeType === "remove" ? (
-              <RemoveDetails name={venueName} venue={venue} sourceLabel={sourceBadge.label} reason={metaSummaryOf(proposal.diff)} />
-            ) : changeType === "add" ? (
-              <AddDetails diff={proposal.diff} sourceLabel={sourceBadge.label} isRestore={isRestore} />
-            ) : (
-              <FieldDiff diff={proposal.diff} sourceLabel={sourceBadge.label} />
-            )}
-            {!proposal.parseError && (
-              <ProposalSourceNotes diff={proposal.diff} showSummary={changeType !== "remove"} sourceLabel={sourceBadge.label} />
-            )}
-          </div>
-
-          {!proposal.parseError && source !== "link_health" && (
-            <div data-testid="proposal-preview" className="min-w-0 @3xl:w-[320px] @3xl:shrink-0">
-              <ProposalPreview changeType={changeType} diff={proposal.diff} venue={venue} venueId={row.target_venue_id} />
-            </div>
-          )}
-        </div>
-      </div>
+      <ProposalDetails proposal={proposal} venue={venue} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!proposal.parseError && source === "link_health" && (
@@ -428,6 +371,87 @@ export default function ProposalCard({ proposal, venue }: ProposalCardProps) {
           error={rejectState.status === "error" ? rejectState.message : null}
         />
       )}
+    </div>
+  );
+}
+
+/** What ProposalCard and ProposalDetails both read off one proposal. */
+function proposalFacts(proposal: ParsedProposal, venue: VenueLookup | undefined) {
+  const { row } = proposal;
+  const source = row.source as ProposalSourceValue;
+  const changeType = row.change_type as ProposalChangeType;
+  const sourceBadge = SOURCE_BADGE[source] ?? { label: row.source, tone: "quiet" as const };
+  const afterName = !proposal.parseError && typeof proposal.diff.after?.name === "string" ? proposal.diff.after.name : undefined;
+  const beforeName = !proposal.parseError && typeof proposal.diff.before?.name === "string" ? proposal.diff.before.name : undefined;
+  const venueName = venue?.name ?? afterName ?? beforeName ?? row.target_venue_id;
+  const isRestore = changeType === "add" && venue?.status === "archived";
+  const rename = proposal.parseError ? null : renameMetaOf(proposal.diff);
+  return { source, changeType, sourceBadge, venueName, isRestore, rename };
+}
+
+/**
+ * The card's full detail (field diff, source notes, triage sentence, public
+ * card preview) without its tags or buttons. Exported for the Places review
+ * queue (ReviewQueue.tsx), which opens it in place under a row (#992).
+ */
+export function ProposalDetails({ proposal, venue, hidePlace = false }: ProposalCardProps & { hidePlace?: boolean }) {
+  const { row } = proposal;
+  const { source, changeType, sourceBadge, venueName, isRestore, rename } = proposalFacts(proposal, venue);
+  const summary = triageSummary(row);
+  // Container-aware layout: inside formPageBodyClass (672px) the preview
+  // stacks below details with full width; inside wider containers (>=768px)
+  // the two columns sit side-by-side without squeezing details.
+  return (
+    <div className="@container mt-3">
+      <div className="flex flex-col gap-4 @3xl:flex-row @3xl:items-start">
+        {/* data-testid: the preview column intentionally re-renders the
+            venue's name/address/category via the real VenueCard — tests
+            need to scope queries to one column or the other rather than
+            asserting on now-legitimately-duplicated text. */}
+        <div data-testid="proposal-detail" className="min-w-0 flex-1">
+          {/* hidePlace: the review queue's card heading already shows the place. */}
+          {!hidePlace && (
+            <>
+              <p className={cardNameClass}>{venueName}</p>
+              {/* Address alongside the name — recognising the actual place, not just
+                  matching an id, is what lets an admin judge the change at all. */}
+              {venue?.address && <p className="text-sm text-[var(--color-ink-500)]">{venue.address}</p>}
+              <p className="text-xs text-[var(--color-ink-400)]">{row.target_venue_id}</p>
+            </>
+          )}
+          {rename && (
+            <p className="mt-2 text-sm text-[var(--color-ink-700)]">
+              {sourceBadge.label} stopped listing this place and started listing <span className="[overflow-wrap:anywhere]">{rename.to_id}</span> at
+              the same spot or phone. Approving updates this venue in place, on the same page and link, with the new details below.
+            </p>
+          )}
+          {summary && <p className="mt-2 text-xs text-[var(--color-ink-500)]">{summary}</p>}
+
+          {proposal.parseError ? (
+            <p className="mt-2 text-sm text-[var(--color-clay-700)]">
+              Couldn&rsquo;t read details for this proposal. The stored data may be malformed. You can still
+              reject it below.
+            </p>
+          ) : source === "link_health" ? (
+            <LinkHealthDetails diff={proposal.diff} />
+          ) : changeType === "remove" ? (
+            <RemoveDetails name={venueName} venue={venue} sourceLabel={sourceBadge.label} reason={metaSummaryOf(proposal.diff)} />
+          ) : changeType === "add" ? (
+            <AddDetails diff={proposal.diff} sourceLabel={sourceBadge.label} isRestore={isRestore} />
+          ) : (
+            <FieldDiff diff={proposal.diff} sourceLabel={sourceBadge.label} />
+          )}
+          {!proposal.parseError && (
+            <ProposalSourceNotes diff={proposal.diff} showSummary={changeType !== "remove"} sourceLabel={sourceBadge.label} />
+          )}
+        </div>
+
+        {!proposal.parseError && source !== "link_health" && (
+          <div data-testid="proposal-preview" className="min-w-0 @3xl:w-[320px] @3xl:shrink-0">
+            <ProposalPreview changeType={changeType} diff={proposal.diff} venue={venue} venueId={row.target_venue_id} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

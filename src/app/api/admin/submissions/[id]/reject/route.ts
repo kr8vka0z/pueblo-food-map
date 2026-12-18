@@ -25,16 +25,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { adminWriteAccess } from "@/lib/adminAuthErrors";
 import { positiveInt } from "@/lib/positiveInt";
 import { readOptionalReason } from "@/lib/adminRequest";
-
-const REJECT_SUBMISSION_SQL =
-  "UPDATE public_submissions SET status = 'rejected', review_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'";
-
-// No shared FIELD_LIMITS entry fits: SUGGEST_NOTES/REPORT_DESCRIPTION/
-// FEEDBACK_MESSAGE (src/lib/fieldLimits.ts) each already describe a specific
-// PUBLIC-facing field's own length contract — this is a distinct, admin-only
-// free-text reason with no natural existing owner. A local cap, not a new
-// shared constant, since nothing else references this limit.
-const REVIEW_REASON_MAX_LENGTH = 1000;
+import { REVIEW_REASON_MAX_LENGTH, rejectSubmissionById } from "@/lib/adminReviewActions";
 
 export async function POST(
   req: NextRequest,
@@ -51,16 +42,6 @@ export async function POST(
   }
 
   const reason = await readOptionalReason(req, REVIEW_REASON_MAX_LENGTH);
-  const timestamp = new Date().toISOString();
-
-  const result = await db
-    .prepare(REJECT_SUBMISSION_SQL)
-    .bind(reason, identity.email, timestamp, id)
-    .run();
-
-  if (result.meta.changes === 0) {
-    return NextResponse.json({ ok: false, error: "Not found or already reviewed" }, { status: 404 });
-  }
-
-  return NextResponse.json({ ok: true });
+  const { status, ...body } = await rejectSubmissionById(db, id, identity, reason);
+  return NextResponse.json(body, { status });
 }

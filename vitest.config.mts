@@ -30,6 +30,7 @@ const JSDOM_TS_TESTS = [
   "src/lib/overlayStack.test.ts",
   "src/lib/share.test.ts",
   "src/lib/useMediaQuery.test.ts",
+  "src/lib/useReviewOutbox.test.ts",
   "src/lib/useWalkingRoute.test.ts",
   "src/lib/webgl.test.ts",
 ];

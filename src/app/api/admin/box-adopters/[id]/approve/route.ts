@@ -30,6 +30,7 @@ import { resolveEmailOrigin } from "@/lib/alertOrigin";
 import { bustEdgeCache } from "@/lib/edgeCache";
 import { logFormFailure } from "@/lib/logger";
 import { auditStatement } from "@/lib/auditLog";
+import { getCloudflareContext } from "@/lib/cloudflareContext";
 
 export async function POST(
   req: NextRequest,
@@ -92,27 +93,39 @@ export async function POST(
   // Best-effort "you're approved" email — the approval itself already
   // committed above; a failed send here just means the adopter finds out
   // when they next look at the box's card, same posture every other
-  // best-effort admin-triggered email in this app already takes.
-  try {
-    const subscription = await db
-      .prepare("SELECT unsubscribe_token FROM alert_subscriptions WHERE role = 'adopter' AND venue_id = ? AND email = ?")
-      .bind(existing.venue_id, existing.email)
-      .first<{ unsubscribe_token: string }>();
-    const boxName =
-      (await db.prepare("SELECT name FROM venues WHERE id = ?").bind(existing.venue_id).first<{ name: string }>())
-        ?.name ?? existing.venue_id;
+  // best-effort admin-triggered email in this app already takes. It runs
+  // via ctx.waitUntil (same shape as the public check-in route's alerts),
+  // falling back to an un-awaited, already-caught promise with no live ctx,
+  // so its reads and the Resend call never hold up the response. The token
+  // is read back, not taken from the upsert: on a re-approval the upsert
+  // keeps the row's existing tokens (its own header), so only the stored
+  // one is a working stop link.
+  const origin = resolveEmailOrigin(req);
+  const emailPromise = (async () => {
+    const [subscription, boxRow] = await Promise.all([
+      db
+        .prepare("SELECT unsubscribe_token FROM alert_subscriptions WHERE role = 'adopter' AND venue_id = ? AND email = ?")
+        .bind(existing.venue_id, existing.email)
+        .first<{ unsubscribe_token: string }>(),
+      db.prepare("SELECT name FROM venues WHERE id = ?").bind(existing.venue_id).first<{ name: string }>(),
+    ]);
     if (subscription) {
       await sendAdopterApprovedEmail({
         to: existing.email,
-        boxName,
+        boxName: boxRow?.name ?? existing.venue_id,
         displayName: existing.display_name,
-        origin: resolveEmailOrigin(req),
+        origin,
         unsubscribeToken: subscription.unsubscribe_token,
         lang: existing.lang,
       });
     }
-  } catch (err) {
+  })().catch((err) => {
     logFormFailure("adopt", "send_failed", { message: err instanceof Error ? err.message : "unknown error" });
+  });
+  try {
+    getCloudflareContext().ctx.waitUntil(emailPromise);
+  } catch {
+    // No live ExecutionContext: the promise above still runs and is caught.
   }
 
   return NextResponse.json({ ok: true, id: adopterId, status: "approved" });

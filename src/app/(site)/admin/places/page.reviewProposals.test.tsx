@@ -116,7 +116,7 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
 
     render(await PlacesPage());
 
-    expect(screen.getByText("1 to review · 1 from the data refresh, 0 from the public")).toBeDefined();
+    expect(screen.getByText("1 change at 1 place · 1 from the data refresh, 0 from the public")).toBeDefined();
     expect(screen.queryByText("Suggested new place")).toBeNull();
   });
 
@@ -143,7 +143,7 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
     render(await PlacesPage());
 
     expect(screen.getByRole("link", { name: "Northside Pantry" }).getAttribute("href")).toBe("/admin/venues/new?proposal=2");
-    expect(screen.getByText("1 to review · 1 from the data refresh, 0 from the public")).toBeDefined();
+    expect(screen.getByText("1 change at 1 place · 1 from the data refresh, 0 from the public")).toBeDefined();
   });
 
   test("no pending proposals -> no ToReviewSummaryBox at all", async () => {
@@ -154,7 +154,7 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
 
     render(await PlacesPage());
 
-    expect(screen.queryByText(/to review ·/)).toBeNull();
+    expect(screen.queryByText(/ at \d+ places? ·/)).toBeNull();
   });
 
   test("?show=review pre-selects the To review chip", async () => {

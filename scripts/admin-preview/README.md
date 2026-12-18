@@ -36,7 +36,9 @@ running after the terminal or agent session that started them closes. They stop 
 
 ## Addresses it prints
 
-- **Local:** `http://127.0.0.1:8792/__preview/signin`. Opening it signs you in and takes you to the Dashboard.
+- **Local:** `http://127.0.0.1:8795/__preview/signin`. Opening it signs you in and takes you to the Dashboard. If another
+  service on the machine holds port 8794 or 8795, set `PFM_PREVIEW_WORKER_PORT` and `PFM_PREVIEW_PROXY_PORT` to
+  free ports before `start.sh`.
 - **Public** (unless `--no-tunnel`): a random `https://<words>.trycloudflare.com` address with
   `/__preview/signin` on the end. It stays the same while the tunnel runs (a second `start.sh` keeps it) and
   changes after `stop.sh` or `start.sh --no-tunnel`. Send it to the site's owner in chat only, never in a pull

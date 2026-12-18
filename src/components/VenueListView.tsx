@@ -54,6 +54,10 @@
  * would ship its entire contents to the browser for no reason; the page
  * only ever hands this component the small per-id status strings it needs.
  *
+ * #992: while To review is on, the table gives way to ReviewQueue.tsx, a
+ * list with each item's decision buttons on it (one group per place, built
+ * from the same filtered, sorted rows), so approving never leaves this page.
+ *
  * The name links to /admin/venues/[id]/edit (src/app/(site)/admin/venues/[id]/edit/page.tsx),
  * where AddVenueForm and ArchiveVenueButton own the actual mutations. An
  * archived row's name stays plain text UNLESS it has a pending review item
@@ -65,7 +69,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
@@ -92,6 +96,7 @@ import { SOURCE_BADGE, LANE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
 import { openRowLink } from "@/lib/rowLinkClick";
 import { summarizeSubmissionForRow } from "@/components/SubmissionCard";
+import ReviewQueue, { type ReviewGroup } from "@/components/ReviewQueue";
 import { renameMetaOf, reviewableDiffFields, reviewLaneOf } from "@/lib/adminProposals";
 import type { ProposalSourceValue, ReviewLane } from "@/lib/adminProposals";
 import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
@@ -484,9 +489,11 @@ export default function VenueListView({
     return counts;
   }, [rows, statusByVenueId]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((row) => {
+  // One test for the table's rows and the review queue's stubs (#992), so a
+  // decided row obeys search and filters exactly like a live one.
+  const rowMatches = useCallback(
+    (row: Row) => {
+      const q = query.trim().toLowerCase();
       if (quickFilter === "to_review" && !rowNeedsReview(row)) return false;
       if (quickFilter !== "all" && quickFilter !== "to_review") {
         if (row.kind !== "venue" || statusByVenueId[row.venue.id] !== quickFilter) return false;
@@ -500,8 +507,16 @@ export default function VenueListView({
         if (!name.includes(q) && !address.includes(q)) return false;
       }
       return true;
-    });
-  }, [rows, quickFilter, categoryFilter, sourceFilter, laneFilter, query, statusByVenueId]);
+    },
+    [quickFilter, categoryFilter, sourceFilter, laneFilter, query, statusByVenueId],
+  );
+  const filtered = useMemo(() => rows.filter(rowMatches), [rows, rowMatches]);
+  // A queue row passes when its place, holding only that item, would pass.
+  const reviewItemMatches = useCallback(
+    (group: ReviewGroup, item: ReviewItem) =>
+      rowMatches(group.venue ? { kind: "venue", venue: group.venue, items: [item] } : { kind: "new", item }),
+    [rowMatches],
+  );
 
   // Default sort: something-to-review rows first — Array.prototype.sort is
   // stable (guaranteed since ES2019), so this is a partition on top of
@@ -513,9 +528,41 @@ export default function VenueListView({
 
   const showReviewSubfilters = quickFilter === "to_review" || sourceFilter !== "all" || laneFilter !== "all";
 
+  // #992: under To review the list is the review queue, one group per place
+  // holding only the items the source and lane filters let through.
+  const reviewGroups = useMemo<ReviewGroup[]>(
+    () =>
+      quickFilter !== "to_review"
+        ? []
+        : sorted.map((row) => ({
+            key: row.kind === "venue" ? row.venue.id : reviewItemKey(row.item),
+            name: rowName(row),
+            address: rowAddress(row),
+            href: row.kind === "venue" ? `/admin/venues/${row.venue.id}/edit` : newItemHref(row.item),
+            venue: row.kind === "venue" ? row.venue : undefined,
+            items: rowItems(row).filter(
+              (item) =>
+                (sourceFilter === "all" || itemSourceFilterValue(item) === sourceFilter) &&
+                (laneFilter === "all" || itemLane(item) === laneFilter),
+            ),
+          }))
+            // A place can pass the row filters through two different items
+            // while no single item passes both; it then has nothing to show.
+            .filter((g) => g.items.length > 0),
+    [quickFilter, sorted, sourceFilter, laneFilter],
+  );
+
+  // Above the review queue, so its fixed bulk bar can never cover it.
+  const countLine = (margin: string) => (
+    <p className={`${margin} text-xs tabular-nums text-[var(--color-ink-400)]`}>
+      {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
+    </p>
+  );
+
   return (
     <div>
-      <StatusKey />
+      {/* The key describes the table's Status column, so it hides with the table. */}
+      {quickFilter !== "to_review" && <StatusKey />}
 
       {/* Quick-filter chips (#674, moved the concept of a filter row up from
           the old /admin/flags queue's source/change-type chips). */}
@@ -627,7 +674,20 @@ export default function VenueListView({
         </div>
       </div>
 
-      {sorted.length === 0 ? (
+      {quickFilter === "to_review" && countLine("mb-3")}
+      {quickFilter === "to_review" ? (
+        <ReviewQueue
+          groups={reviewGroups}
+          matches={reviewItemMatches}
+          scrollOnArrival={initialShowReview}
+          hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
+          onClearFilters={() => {
+            clearFilters();
+            setQuickFilter("to_review");
+          }}
+          onShowAll={() => handleQuickFilter("all")}
+        />
+      ) : sorted.length === 0 ? (
         <div className={emptyStateClass}>
           <p>{hasFilters ? "No places match your search or filters." : "No places yet."}</p>
           {hasFilters && (
@@ -674,9 +734,7 @@ export default function VenueListView({
         </div>
       )}
 
-      <p className="mt-3 text-xs tabular-nums text-[var(--color-ink-400)]">
-        {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
-      </p>
+      {quickFilter !== "to_review" && countLine("mt-3")}
     </div>
   );
 }

@@ -402,6 +402,9 @@ export default async function EditVenuePage({
             </div>
           )}
           <AddVenueForm
+            // A refresh that brings a newer row remounts the form, so old field
+            // values are never paired with the new row's updated_at precondition.
+            key={venue.updated_at}
             venueId={venue.id}
             initialValues={mapVenueRowToFormValues(venue)}
             proposalId={linkHealthContext?.proposalId}

@@ -67,9 +67,10 @@ export default function DailyBars({ points, emptyMessage }: DailyBarsProps) {
               height={Math.max(barHeight, p.value > 0 ? 1 : 0)}
               fill="currentColor"
             >
-              <title>
-                {p.date}: {p.value}
-              </title>
+              {/* One string: React drops a <title> with several children from the
+                  server HTML, so the client's copy no longer matched it (a
+                  hydration error on every Dashboard load that had visitor numbers). */}
+              <title>{`${p.date}: ${p.value}`}</title>
             </rect>
           );
         })}

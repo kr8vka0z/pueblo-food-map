@@ -96,6 +96,7 @@ import {
   DISPLAY_STATUS_LABELS,
   formatLastVerified,
   type AdminDisplayStatus,
+  type StatusColumnTag,
   type VenueListRow,
 } from "@/lib/adminVenues";
 import { SOURCE_BADGE, LANE_BADGE } from "@/components/ProposalCard";
@@ -155,16 +156,14 @@ const QUICK_FILTER_LABELS: Record<QuickFilter, string> = {
 const ALL_CATEGORIES = Object.keys(categoryLabels) as VenueCategory[];
 
 // Draft is the yellow caution tag (DESIGN.md "Lists and tables").
-const STATUS_TONE: Record<AdminDisplayStatus, TagTone> = {
+const STATUS_TONE: Record<StatusColumnTag, TagTone> = {
+  suggested: "attention",
   live: "calm",
   draft: "caution",
   live_edits_waiting: "attention",
   removed: "quiet",
 };
-
-// A public item carries the same "needs a look" tone as SubmissionCard's
-// "Public report" tag, so it reads the same everywhere it appears.
-const PUBLIC_TONE: TagTone = "attention";
+const STATUS_TAG_LABELS: Record<StatusColumnTag, string> = { suggested: "Suggested new place", ...DISPLAY_STATUS_LABELS };
 
 // ─── Item helpers — read across the ReviewItem union without callers caring
 // which table an item came from ─────────────────────────────────────────────
@@ -302,23 +301,23 @@ function summarizeItemForRow(item: ReviewItem): string {
   return item.kind === "proposal" ? summarizeProposalForRow(item.proposal) : `Public: ${summarizeSubmissionForRow(item.submission)}`;
 }
 
+/**
+ * #992: one line per row, so rows stay one height and scan: the single
+ * change's own summary, or "3 changes · 2 need a human" (a public item always
+ * needs one: it has no triage lane). The detail lives on the edit page and in
+ * the review queue.
+ */
+function reviewLine(items: ReviewItem[]): string {
+  if (items.length === 1) return summarizeItemForRow(items[0]);
+  const human = items.filter((item) => (itemLane(item) ?? "needs_human") === "needs_human").length;
+  return human > 0 ? `${items.length} changes · ${human} ${human === 1 ? "needs" : "need"} a human` : `${items.length} changes`;
+}
+
 function ReviewCell({ items }: { items: ReviewItem[] }) {
   // ink 500, not 400: the row's hover tint (sage 100) needs ink 500 or darker.
-  if (items.length === 0) return <span className="text-[var(--color-ink-500)]">None</span>;
-  return (
-    <ul className="flex flex-col gap-1">
-      {items.map((item) => {
-        const lane = itemLane(item);
-        const badge = lane ? LANE_BADGE[lane] : { label: "Public", tone: PUBLIC_TONE };
-        return (
-          <li key={reviewItemKey(item)} className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[var(--color-ink-700)]">{summarizeItemForRow(item)}</span>
-            <span className={tagClass(badge.tone)}>{badge.label}</span>
-          </li>
-        );
-      })}
-    </ul>
-  );
+  // Hidden on a phone row, where it would sit beside the status tag saying nothing.
+  if (items.length === 0) return <span className="text-[var(--color-ink-500)] max-sm:hidden">None</span>;
+  return <span className="text-[var(--color-ink-700)]">{reviewLine(items)}</span>;
 }
 
 const VALID_QUICK_FILTERS = new Set<string>(QUICK_FILTER_ORDER);
@@ -708,13 +707,15 @@ export default function VenueListView({
       ) : (
         <div className={tableWrapClass}>
           {/* WHY 1080 with a 240 name and a 200 address column: at 680 the name
-              was squeezed to 125 on a phone and wrapped to four lines, and the
-              address to 101 and five lines. Now a name takes two lines at most
-              and the table scrolls sideways inside its box (#926). */}
-          <table className="w-full min-w-[1080px] text-left text-sm">
-            <thead>
+              was squeezed to 125 and wrapped to four lines, and the address to
+              101 and five lines. From 640 a name takes two lines at most, the
+              Name column takes the spare width (30%), and the table scrolls
+              sideways inside its box (#926). Under 640 the rows stack instead
+              (PHONE_ROW below), so nothing scrolls sideways (#992). */}
+          <table className="w-full text-left text-sm max-sm:block sm:min-w-[1080px]">
+            <thead className="max-sm:hidden">
               <tr className={tableHeadRowClass}>
-                <th scope="col" className={`${tableHeadCellClass} sticky left-0 z-10 min-w-[240px] bg-white shadow-[1px_0_0_var(--color-bone-200)] sm:static sm:shadow-none`}>
+                <th scope="col" className={`${tableHeadCellClass} w-[30%] min-w-[240px]`}>
                   Name
                 </th>
                 <th scope="col" className={tableHeadCellClass}>
@@ -734,7 +735,7 @@ export default function VenueListView({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {sorted.map((row) => (
                 <VenueRow key={row.kind === "venue" ? row.venue.id : reviewItemKey(row.item)} row={row} statusByVenueId={statusByVenueId} />
               ))}
@@ -765,34 +766,41 @@ function CategoryCell({ category, snap = false, wic = false }: { category: Venue
 const CATEGORY_ON_ROW_CLASS =
   "text-sm *:transition-colors *:duration-150 group-hover:*:text-[var(--color-ink-700)]!";
 
-const STICKY_NAME_CELL =
-  `${tableCellClass} sticky left-0 z-10 bg-white font-medium shadow-[1px_0_0_var(--color-bone-200)] ` +
-  "transition-colors duration-150 sm:static sm:bg-transparent sm:shadow-none";
+// #992: under 640 a row is a stack, not a table row, so the page never
+// scrolls sideways (the pinned 240 name left 70 px for every other column):
+// the name, the address under it, then the status tag and the to-review line
+// on one line. Category and Last verified wait for the edit page. Only
+// classes change between the two layouts, so the row keeps one link and its
+// whole-row tap.
+const ROW_CLASS = "[content-visibility:auto] [contain-intrinsic-size:auto_56px] max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3";
+const NAME_CELL = `${tableCellClass} font-medium text-balance max-sm:col-span-2 max-sm:p-0`;
+const CATEGORY_CELL = `${tableCellClass} text-[var(--color-ink-700)] max-sm:hidden`;
+const STATUS_CELL = `${tableCellClass} max-sm:order-2 max-sm:p-0`;
+const REVIEW_CELL = `${tableCellClass} max-sm:order-3 max-sm:p-0 max-sm:text-xs`;
+const ADDRESS_CELL = `${tableCellClass} text-[var(--color-ink-500)] max-sm:order-1 max-sm:col-span-2 max-sm:p-0 max-sm:text-xs`;
+const VERIFIED_CELL = `${tableCellClass} whitespace-nowrap tabular-nums text-[var(--color-ink-500)] max-sm:hidden`;
 
 function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<string, AdminDisplayStatus> }) {
   if (row.kind === "new") {
     const { item } = row;
     return (
-      <tr className={`${tableLinkRowClass} [content-visibility:auto] [contain-intrinsic-size:auto_56px]`} onClick={openRowLink}>
-        <td className={`${STICKY_NAME_CELL} group-hover:bg-[var(--color-sage-100)] sm:group-hover:bg-transparent`}>
+      <tr className={`${tableLinkRowClass} ${ROW_CLASS}`} onClick={openRowLink}>
+        <td className={NAME_CELL}>
           <Link href={newItemHref(item)} data-row-link className={linkClass}>
             {rowName(row)}
           </Link>
         </td>
-        <td className={`${tableCellClass} text-[var(--color-ink-700)]`}>
+        <td className={CATEGORY_CELL}>
           <CategoryCell category={rowCategory(row)} />
         </td>
-        <td className={tableCellClass}>
-          <div className="flex flex-wrap items-center gap-1">
-            <span className={tagClass("attention")}>Suggested new place</span>
-            {item.kind === "submission" && <span className={tagClass(PUBLIC_TONE)}>Public</span>}
-          </div>
+        <td className={STATUS_CELL}>
+          <StatusBadge status="suggested" />
         </td>
-        <td className={tableCellClass}>
+        <td className={REVIEW_CELL}>
           <ReviewCell items={[item]} />
         </td>
-        <td className={`${tableCellClass} text-[var(--color-ink-500)]`}>{rowAddress(row) || "Not set"}</td>
-        <td className={`${tableCellClass} whitespace-nowrap text-[var(--color-ink-500)]`}>Not yet</td>
+        <td className={ADDRESS_CELL}>{rowAddress(row) || "Not set"}</td>
+        <td className={VERIFIED_CELL}>Not yet</td>
       </tr>
     );
   }
@@ -812,12 +820,10 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
     // The row tint, and a click anywhere on the row, only where the name
     // links somewhere (#926 decision 1; src/lib/rowLinkClick.ts).
     <tr
-      className={`${isArchivedRowLinkable ? tableLinkRowClass : tableRowClass} [content-visibility:auto] [contain-intrinsic-size:auto_56px]`}
+      className={`${isArchivedRowLinkable ? tableLinkRowClass : tableRowClass} ${ROW_CLASS}`}
       onClick={isArchivedRowLinkable ? openRowLink : undefined}
     >
-      <td
-        className={`${STICKY_NAME_CELL} ${isArchivedRowLinkable ? "group-hover:bg-[var(--color-sage-100)] sm:group-hover:bg-transparent" : ""}`}
-      >
+      <td className={NAME_CELL}>
         {isArchivedRowLinkable ? (
           <Link href={`/admin/venues/${venue.id}/edit`} data-row-link className={linkClass}>
             {venue.name}
@@ -826,17 +832,17 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
           <span className="text-[var(--color-ink-700)]">{venue.name}</span>
         )}
       </td>
-      <td className={`${tableCellClass} text-[var(--color-ink-700)]`}>
+      <td className={CATEGORY_CELL}>
         <CategoryCell category={venue.category} snap={venue.accepts_snap === 1} wic={venue.accepts_wic === 1} />
       </td>
-      <td className={tableCellClass}>
+      <td className={STATUS_CELL}>
         <StatusBadge status={statusByVenueId[venue.id]} />
       </td>
-      <td className={tableCellClass}>
+      <td className={REVIEW_CELL}>
         <ReviewCell items={items} />
       </td>
-      <td className={`${tableCellClass} text-[var(--color-ink-500)]`}>{venue.address}</td>
-      <td className={`${tableCellClass} whitespace-nowrap tabular-nums text-[var(--color-ink-500)]`}>{formatLastVerified(venue.last_verified)}</td>
+      <td className={ADDRESS_CELL}>{venue.address}</td>
+      <td className={VERIFIED_CELL}>{formatLastVerified(venue.last_verified)}</td>
     </tr>
   );
 }
@@ -874,6 +880,6 @@ function StatusKey() {
   );
 }
 
-function StatusBadge({ status }: { status: AdminDisplayStatus }) {
-  return <span className={tagClass(STATUS_TONE[status])}>{DISPLAY_STATUS_LABELS[status]}</span>;
+function StatusBadge({ status }: { status: StatusColumnTag }) {
+  return <span className={tagClass(STATUS_TONE[status])}>{STATUS_TAG_LABELS[status]}</span>;
 }

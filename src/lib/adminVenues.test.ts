@@ -95,8 +95,9 @@ describe("DISPLAY_STATUS_LABELS / DISPLAY_STATUS_KEY", () => {
     expect(DISPLAY_STATUS_LABELS.removed).toBe("Removed");
   });
 
-  test("the status key has one entry per status, in the same order the labels are listed in", () => {
-    expect(DISPLAY_STATUS_KEY.map((k) => k.status)).toEqual(["draft", "live", "live_edits_waiting", "removed"]);
+  // #992 D2-15: the key lists every tag the Status column can show, in the chips' order.
+  test("the status key has one entry per Status column tag, in the status chips' order", () => {
+    expect(DISPLAY_STATUS_KEY.map((k) => k.status)).toEqual(["suggested", "live_edits_waiting", "draft", "live", "removed"]);
     expect(DISPLAY_STATUS_KEY.every((k) => k.description.length > 0)).toBe(true);
   });
 });

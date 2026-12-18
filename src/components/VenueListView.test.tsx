@@ -426,6 +426,20 @@ describe("VenueListView — To review column", () => {
     expect(screen.getByText(/phone number/i)).toBeDefined();
   });
 
+  // #992 D2-14: several items read as one line; a public item always needs a human.
+  test("several pending items read as one line counting the ones that need a human", () => {
+    const venues = [makeVenue({ id: "manual-abc" })];
+    const noise = makeUpdateProposal({ row: { ...makeUpdateProposal().row, id: 2, triage_lane: "likely_noise" } as ParsedProposal["row"] });
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={{ "manual-abc": [wrapProposal(makeUpdateProposal()), wrapProposal(noise), makeClosureSubmissionItem()] }}
+      />,
+    );
+    expect(screen.getByText("3 changes · 2 need a human")).toBeDefined();
+  });
+
   test("a venue with nothing pending shows plain 'None' instead of a dash", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
     render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} />);
@@ -596,7 +610,8 @@ function makeNewVenueSubmissionItem(): ReviewItem {
 }
 
 describe("VenueListView — public submissions in the To review column (#675)", () => {
-  test("a venue with a pending public report shows 'Public: <issue label>' and a Public tag", () => {
+  // #992 D2-14: the To review cell is one line, with no tag beside it.
+  test("a venue with a pending public report shows 'Public: <issue label>'", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
     render(
       <VenueListView
@@ -607,7 +622,6 @@ describe("VenueListView — public submissions in the To review column (#675)", 
     );
 
     expect(screen.getByText(/Public: “Hours are wrong or out of date”/)).toBeDefined();
-    expect(screen.getByText("Public")).toBeDefined();
   });
 
   test("a report against an archived (Removed) venue still shows on that venue's row", () => {
@@ -626,7 +640,8 @@ describe("VenueListView — public submissions in the To review column (#675)", 
 });
 
 describe("VenueListView — a new_venue submission renders its own 'Suggested new place' row, tagged Public (#675)", () => {
-  test("links to the new-venue form via ?submission=<id>, and shows a Public tag alongside 'Suggested new place'", () => {
+  // #992 D2-14: Status holds one tag, so the Public tag beside it is gone.
+  test("links to the new-venue form via ?submission=<id>, tagged 'Suggested new place'", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
     render(
       <VenueListView
@@ -639,10 +654,6 @@ describe("VenueListView — a new_venue submission renders its own 'Suggested ne
     const link = screen.getByRole("link", { name: "Northside Pantry" });
     expect(link.getAttribute("href")).toBe("/admin/venues/new?submission=5");
     expect(screen.getAllByText("Suggested new place").length).toBeGreaterThanOrEqual(1);
-    // "Public" appears twice — the row-status badge AND the To review
-    // column's own item tag (both correct, same reasoning as the
-    // "Suggested new place" double-render above).
-    expect(screen.getAllByText("Public").length).toBeGreaterThanOrEqual(1);
   });
 });
 

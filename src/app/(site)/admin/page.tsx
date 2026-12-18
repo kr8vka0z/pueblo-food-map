@@ -25,11 +25,18 @@
  *
  * VISITORS DEGRADES INDEPENDENTLY: loadVisitorsAnalytics() never throws —
  * missing token, missing account var, a Cloudflare outage, or a timeout all
- * return null, which this page renders as "Visitor numbers are unavailable
- * right now" while every other section renders normally (#680's "Done
- * when"). It starts in the same Promise.all as the D1 reads (so their
- * latencies overlap, not add) but can never fail the page closed, because it
- * never rejects: a Cloudflare hiccup only nulls this one section.
+ * return null, which renders as "Visitor numbers are unavailable right now"
+ * while every other section renders normally (#680's "Done when").
+ *
+ * NO OUTSIDE CALL BEFORE FIRST PAINT (#992): this function awaits only D1.
+ * The two analytics sections come from `dashboard_snapshots`
+ * (src/lib/dashboardSnapshot.ts), read in the same Promise.all as the other
+ * D1 reads: a snapshot under 1 hour old is used as is, 1 to 24 hours old is
+ * shown and refreshed in the background (waitUntil), and anything older or
+ * missing streams in live inside Suspense. In production an hourly warm job
+ * (src/lib/scheduledTasks.ts) keeps the default 30d snapshot under an hour
+ * old; staging has no cron and relies on the 1 to 24 hour band. The GitHub
+ * publish-bot status streams in the same way.
  *
  * BoxHealthEntry is read here ONLY for its `health` status (rankNeedsHelp's
  * count) — this page never renders a sponsor name itself, so it never
@@ -44,6 +51,7 @@
  * for the same "Test site" banner.
  */
 
+import { Suspense } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { getCloudflareContext } from "@/lib/cloudflareContext";
@@ -52,10 +60,10 @@ import { handlePageAuthError } from "@/lib/adminAuthErrors";
 import { summarizePublishChanges } from "@/lib/adminVenues";
 import { rankNeedsHelp } from "@/lib/boxHealth";
 import { loadBoxHealthEntries } from "@/lib/adminBoxes";
-import { countStalePlaces, resolvePlaceUsageRows } from "@/lib/adminDashboard";
+import { countStalePlaces } from "@/lib/adminDashboard";
 import { loadReviewQueue, type AdminBoxPhotoRow } from "@/lib/boxPhotos";
 import { loadPendingAdopters, type AdminBoxAdopterRow } from "@/lib/boxAdopters";
-import { fetchPublishBotPrStatus, isProductionWorker } from "@/lib/publishVenues";
+import { isProductionWorker } from "@/lib/publishVenues";
 import {
   filterByPeriod,
   filterByPreviousPeriod,
@@ -75,18 +83,21 @@ import {
 import { formatDurationLabel } from "@/lib/formatDurationLabel";
 import { t } from "@/lib/i18n";
 import { pluralize } from "@/lib/pluralize";
-import { loadVisitorsAnalytics, DASHBOARD_PERIODS, type DashboardPeriod } from "@/lib/cfAnalytics";
-import { loadMapUsageAnalytics } from "@/lib/posthogQuery";
-import { createFetchLimiter } from "@/lib/analyticsFetch";
+import { DASHBOARD_PERIODS, type DashboardPeriod } from "@/lib/cfAnalytics";
+import { readDashboardSnapshot, refreshDashboardSnapshot, snapshotFreshness } from "@/lib/dashboardSnapshot";
 import { countPendingProposals, countPendingSubmissions, type AdminNavCounts } from "@/lib/adminNavCounts";
 import type { AdminVenueRow } from "@/types/venue";
 import AdminNav from "@/components/AdminNav";
 import PublishPanel from "@/components/PublishPanel";
-import PublishBotStatusBanner from "@/components/PublishBotStatusBanner";
+import { PublishBotStatus } from "@/components/PublishBotStatusBanner";
 import DashboardNeedsStrip, { type NeedsCardData } from "@/components/DashboardNeedsStrip";
+import DashboardAnalyticsSections, {
+  DashboardAnalyticsSkeleton,
+  LiveDashboardAnalytics,
+  formatInt,
+} from "@/components/DashboardAnalyticsSections";
 import KpiCard from "@/components/KpiCard";
 import BarList from "@/components/BarList";
-import DailyBars from "@/components/DailyBars";
 import DashboardPeriodPicker from "@/components/DashboardPeriodPicker";
 import {
   cardClass,
@@ -108,32 +119,16 @@ function parsePeriod(raw: string | undefined): DashboardPeriod {
   return (DASHBOARD_PERIODS as readonly string[]).includes(raw ?? "") ? (raw as DashboardPeriod) : DEFAULT_PERIOD;
 }
 
-/** Google's own "good" LCP threshold — issue #680's "with Google's 2.5s 'good' line". */
-const LCP_GOOD_MS = 2500;
-
-/** Acronym filter keys FilterPanel.tsx sends that Title Case would mangle ("Snap", "Wic") — every other filter key (a VenueCategory, or "open_now") reads fine through the generic fallback below it. */
-const FILTER_ACRONYM_LABELS: Record<string, string> = { snap: "SNAP", wic: "WIC" };
-
-/** "open_now" -> "Open Now", "meal_site" -> "Meal Site" — a generic fallback rather than an exhaustive VenueCategory map, so a future category needs no Dashboard-side update to show up here. */
-function filterLabel(key: string): string {
-  return FILTER_ACRONYM_LABELS[key] ?? key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-}
-
-const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
 const REFRESH_DATE_FORMAT = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: TIME_ZONE });
 
-function formatInt(n: number): string {
-  return NUMBER_FORMAT.format(n);
-}
+/** A snapshot younger than this shows no "Updated <time>" line: it is as good as live. */
+const UPDATED_LINE_AFTER_MS = 5 * 60 * 1000;
 
-/** `null` when the denominator is 0 or unavailable — rendered as "No data", never a divide-by-zero NaN. Rounded to a whole percent; these are share-of-an-event-count numbers, not precise measurements. */
-function pctOf(count: number, total: number | null | undefined): number | null {
-  if (!total) return null;
-  return Math.round((count / total) * 100);
-}
-
-function formatPct(pct: number | null): string {
-  return pct === null ? "No data" : `${pct}%`;
+/** Runs `task` and reports how long it took (ms), for the timing log line. */
+async function timed<T>(task: () => Promise<T>): Promise<[T, number]> {
+  const start = Date.now();
+  const result = await task();
+  return [result, Date.now() - start];
 }
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
@@ -141,41 +136,21 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const period: DashboardPeriod = parsePeriod(rawPeriod);
   const now = new Date();
 
-  const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
-  // Read only after the session check above. Both bindings are needed
-  // before the D1 burst below so the two analytics calls can start with it.
-  const { env } = await getCloudflareContext({ async: true });
+  const requestHeaders = await headers();
+  const [{ db, identity }, authMs] = await timed(() => getAdminDb(requestHeaders).catch(handlePageAuthError));
+  // Read only after the session check above.
+  const { env, ctx } = await getCloudflareContext({ async: true });
 
-  const publishToken = process.env.GITHUB_PUBLISH_TOKEN;
   const periodStart = periodStartMs(period, now);
   const cutoffIso = periodStart === null ? new Date(0).toISOString() : new Date(periodStart).toISOString();
-  // One limiter for this render, shared by both analytics loaders, so their
-  // fetches together never exceed 5 open (the Worker's limit is 6 and the
-  // publish-status GitHub fetch takes one): src/lib/analyticsFetch.ts.
-  const analyticsLimit = createFetchLimiter();
 
-  const [
-    venuesResult,
-    submissionsTotal,
-    proposalsTotal,
-    photos,
-    adopters,
-    boxHealthEntries,
-    publishBotStatus,
-    networkStats,
-    needRows,
-    problemReportRows,
-    latestRefreshRow,
-    visitors,
-    mapUsage,
-  ] = await Promise.all([
+  const [d1Results, d1Ms] = await timed(() => Promise.all([
     db.prepare("SELECT * FROM venues ORDER BY name COLLATE NOCASE ASC").all<AdminVenueRow>(),
     countPendingSubmissions(db),
     countPendingProposals(db),
     loadReviewQueue(db).catch(() => [] as AdminBoxPhotoRow[]),
     loadPendingAdopters(db).catch(() => [] as AdminBoxAdopterRow[]),
     loadBoxHealthEntries(db).catch(() => [] as Awaited<ReturnType<typeof loadBoxHealthEntries>>),
-    publishToken ? fetchPublishBotPrStatus(publishToken).catch(() => null) : Promise.resolve(null),
     loadNetworkStatsData(db).catch(() => ({ boxes: [], checkins: [], photos: [], approvedSponsorCount: 0 })),
     loadNetworkNeedRows(db, cutoffIso),
     loadProblemReports(db),
@@ -190,20 +165,46 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           "FROM (SELECT run_id, created_at FROM change_proposals ORDER BY created_at DESC LIMIT 1) l",
       )
       .first<{ run_id: string; created_at: string; n: number }>(),
-    // WHY these two sit in the same Promise.all as the D1 reads: Cloudflare
-    // and PostHog are independent network calls (8s timeout per attempt, one
-    // retry, at most 5 open at once, each loader gives up after 20s:
-    // src/lib/analyticsFetch.ts), and the
-    // in-memory caches are empty on a cold Worker, the usual first
-    // visit after sign-in). Awaiting them after the D1 burst stacked their
-    // latency on top of it. Neither ever rejects (both return null on any
-    // failure), so they still degrade independently of every D1 read, see
-    // this file's own header. PostHog's project id / API host are plain
-    // wrangler vars, read via the binding per AGENTS.md "Runtime reads".
-    loadVisitorsAnalytics(period, now, analyticsLimit),
-    loadMapUsageAnalytics(period, env.POSTHOG_PROJECT_ID, env.POSTHOG_API_HOST, now, analyticsLimit),
-  ]);
+    readDashboardSnapshot(db, period),
+  ]));
+  const [
+    venuesResult,
+    submissionsTotal,
+    proposalsTotal,
+    photos,
+    adopters,
+    boxHealthEntries,
+    networkStats,
+    needRows,
+    problemReportRows,
+    latestRefreshRow,
+    snapshot,
+  ] = d1Results;
   const venues = venuesResult.results;
+
+  // Snapshot selection (dashboardSnapshot.ts): both sections must be usable
+  // to render from it, because the map section's shares divide by the
+  // visitor count; otherwise both stream in live together.
+  const visitorsFreshness = snapshotFreshness(snapshot.visitors, now);
+  const mapUsageFreshness = snapshotFreshness(snapshot.mapUsage, now);
+  const fromSnapshot = visitorsFreshness !== "missing" && mapUsageFreshness !== "missing";
+  const analytics = !fromSnapshot ? "live" : visitorsFreshness === "stale" || mapUsageFreshness === "stale" ? "stale" : "fresh";
+  // PostHog's project id / API host are plain wrangler vars, read via the binding per AGENTS.md "Runtime reads".
+  if (analytics === "stale") ctx.waitUntil(refreshDashboardSnapshot(db, env, period, now));
+  const ageMs = (s: { fetchedAt: string } | null) => (s ? now.getTime() - Date.parse(s.fetchedAt) : 0);
+  const snapshotAgeMs = fromSnapshot ? Math.max(ageMs(snapshot.visitors), ageMs(snapshot.mapUsage)) : null;
+  const updatedAt = (s: { fetchedAt: string } | null) => (ageMs(s) > UPDATED_LINE_AFTER_MS ? (s?.fetchedAt ?? null) : null);
+  // One PII-free line per render (no email, IP or ids), same JSON-line style as src/lib/logger.ts.
+  console.log(
+    JSON.stringify({
+      event: "admin_dashboard_timing",
+      period,
+      authMs,
+      d1Ms,
+      analytics,
+      snapshotAgeMin: snapshotAgeMs === null ? null : Math.round(snapshotAgeMs / 60_000),
+    }),
+  );
 
   // `latestRefreshRow?.run_id` (not just `latestRefreshRow`) — a lenient
   // test fake or a D1 shape mismatch could hand back a truthy row with no
@@ -217,35 +218,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // a live "waiting to publish" bar on staging would show test-only D1 data
   // that can never actually be cleared by a Publish click there.
   const isStaging = !isProductionWorker(env);
-
-  const placeUsage = resolvePlaceUsageRows(mapUsage?.topPlaces ?? [], venues);
-  const posthogProjectId = env.POSTHOG_PROJECT_ID;
-
-  // "Switched to Spanish" is the one headline card the issue asks for as a
-  // % of VISITORS (Kyle's 2026-09-26 rule) rather than a raw event count —
-  // divided by Cloudflare's own number, never PostHog's. cfVisits === null
-  // (Cloudflare unavailable) falls back to the raw switch count instead of
-  // hiding the card outright — see the KpiCard call site below.
-  const cfVisits = visitors?.visits ?? null;
-  const cfPreviousVisits = visitors?.previousVisits ?? null;
-  const localeEsPct = mapUsage ? pctOf(mapUsage.headline.localeSwitchedToEs, cfVisits) : null;
-  const previousLocaleEsPct = mapUsage ? pctOf(mapUsage.headline.previousLocaleSwitchedToEs, cfPreviousVisits) : null;
-
-  // granted/denied only fire for a request that started undecided
-  // (useGeolocation.ts's `wasUndecided` guard), while timeout/unavailable
-  // fire on every failed request (#738) — there is no distinct "never asked"
-  // event, so it's inferred here as the gap between "near me" taps and all
-  // four outcomes PostHog did see.
-  const neverAskedLocation = mapUsage
-    ? Math.max(
-        mapUsage.headline.nearMeTaps -
-          mapUsage.location.granted -
-          mapUsage.location.denied -
-          mapUsage.location.timeout -
-          mapUsage.location.unavailable,
-        0,
-      )
-    : 0;
 
   const navCounts: AdminNavCounts = {
     submissions: submissionsTotal,
@@ -323,13 +295,9 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     <div className="min-h-screen bg-[var(--color-bone-50)]">
       <AdminNav email={identity.email} active="dashboard" counts={navCounts} showActivity={identity.isOwner === true} />
       <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
-        {publishBotStatus && (
-          <PublishBotStatusBanner
-            prNumber={publishBotStatus.number}
-            prUrl={publishBotStatus.htmlUrl}
-            state={publishBotStatus.state}
-          />
-        )}
+        <Suspense fallback={null}>
+          <PublishBotStatus />
+        </Suspense>
         {isStaging ? (
           // Same copy as /admin/places' own staging banner (#673 pt.6) —
           // one consistent message wherever an admin might expect a Publish
@@ -351,181 +319,20 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <DashboardNeedsStrip cards={needsCards} />
         </section>
 
-        <section aria-labelledby="visitors-heading" className={cardClass}>
-          <h3 id="visitors-heading" className={sectionTitleClass}>
-            Visitors
-          </h3>
-          {visitors ? (
-            <div className="mt-3 flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <KpiCard label="Visitors" displayValue={formatInt(visitors.visits)} value={visitors.visits} previousValue={visitors.previousVisits} approximate />
-                <KpiCard label="Page views" displayValue={formatInt(visitors.pageviews)} value={visitors.pageviews} previousValue={visitors.previousPageviews} approximate />
-                <KpiCard
-                  label="On a phone"
-                  displayValue={visitors.phoneSharePct === null ? "No data" : `${visitors.phoneSharePct}%`}
-                  value={visitors.phoneSharePct ?? 0}
-                  approximate
-                />
-                <KpiCard
-                  label="Phone page load"
-                  displayValue={visitors.phoneLcpMs === null ? "No data" : `${(visitors.phoneLcpMs / 1000).toFixed(1)}s`}
-                  value={visitors.phoneLcpMs ?? 0}
-                  approximate
-                />
-              </div>
-              {visitors.phoneLcpMs !== null && (
-                <p className="text-xs text-[var(--color-ink-500)]">
-                  Google calls anything under {(LCP_GOOD_MS / 1000).toFixed(1)}s &ldquo;good&rdquo;, and{" "}
-                  {visitors.phoneLcpMs <= LCP_GOOD_MS ? "we’re in that range." : "we’re slower than that right now."}
-                </p>
-              )}
-              <div>
-                <h4 className={groupTitleClass}>Visitors per day</h4>
-                <DailyBars points={visitors.dailyVisitors.map((d) => ({ date: d.date, value: d.visits }))} emptyMessage="No visitor data yet for this period." />
-              </div>
-              <div>
-                <h4 className={`${groupTitleClass} mb-1`}>How people found the site</h4>
-                <BarList
-                  items={visitors.referrers.map((r) => ({ label: r.label, value: r.visits, displayValue: pluralize(r.visits, "visit") }))}
-                  emptyMessage="No referrer data yet for this period."
-                />
-              </div>
-            </div>
-          ) : (
-            <p className="mt-2 text-sm text-[var(--color-ink-500)]">Visitor numbers are unavailable right now.</p>
-          )}
-        </section>
-
-        <section aria-labelledby="map-usage-heading" className={cardClass}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 id="map-usage-heading" className={sectionTitleClass}>
-              What people do on the map
-            </h3>
-            {mapUsage && posthogProjectId && (
-              <a
-                href={`https://us.posthog.com/project/${posthogProjectId}`}
-                target="_blank"
-                rel="noreferrer"
-                className={`${tapLinkClass} text-xs`}
-              >
-                Open in PostHog →
-              </a>
-            )}
-          </div>
-          {mapUsage ? (
-            <div className="mt-3 flex flex-col gap-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <KpiCard label="Near me taps" displayValue={formatInt(mapUsage.headline.nearMeTaps)} value={mapUsage.headline.nearMeTaps} previousValue={mapUsage.headline.previousNearMeTaps} />
-                <KpiCard label="Searches" displayValue={formatInt(mapUsage.headline.searches)} value={mapUsage.headline.searches} previousValue={mapUsage.headline.previousSearches} />
-                <KpiCard label="Place cards opened" displayValue={formatInt(mapUsage.headline.cardsOpened)} value={mapUsage.headline.cardsOpened} previousValue={mapUsage.headline.previousCardsOpened} />
-                <KpiCard
-                  label="Switched to Spanish"
-                  displayValue={cfVisits === null ? `${formatInt(mapUsage.headline.localeSwitchedToEs)} ${mapUsage.headline.localeSwitchedToEs === 1 ? "switch" : "switches"}` : formatPct(localeEsPct)}
-                  value={cfVisits === null ? mapUsage.headline.localeSwitchedToEs : (localeEsPct ?? 0)}
-                  previousValue={cfVisits === null ? mapUsage.headline.previousLocaleSwitchedToEs : (previousLocaleEsPct ?? undefined)}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <h4 className={`${groupTitleClass} mb-1`}>Most opened places</h4>
-                  <BarList
-                    items={placeUsage.slice(0, 6).map((p) => ({
-                      label: p.name ?? "Removed place",
-                      value: p.count,
-                      displayValue: pluralize(p.count, "open"),
-                      href: p.href ?? undefined,
-                    }))}
-                    emptyMessage="No place cards opened yet this period."
-                  />
-                </div>
-                <div>
-                  <h4 className={`${groupTitleClass} mb-1`}>Top searches</h4>
-                  <BarList
-                    items={mapUsage.topSearches.map((s) => ({
-                      label: s.term,
-                      value: s.count,
-                      displayValue: s.zeroResults ? `${formatInt(s.count)} · 0 results` : formatInt(s.count),
-                    }))}
-                    emptyMessage="Not enough repeated searches yet to say."
-                  />
-                  <p className="mt-1 text-xs text-[var(--color-ink-500)]">
-                    Terms searched 3+ times only. A &ldquo;0 results&rdquo; tag means every one of those searches found nothing, a hint the map may be missing that place.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <h4 className={`${groupTitleClass} mb-1`}>After opening a card, people…</h4>
-                  <BarList
-                    items={[
-                      { label: "Directions (walk)", value: mapUsage.cardActions.directionsWalk, displayValue: formatPct(pctOf(mapUsage.cardActions.directionsWalk, mapUsage.headline.cardsOpened)) },
-                      { label: "Directions (bus)", value: mapUsage.cardActions.directionsBus, displayValue: formatPct(pctOf(mapUsage.cardActions.directionsBus, mapUsage.headline.cardsOpened)) },
-                      { label: "Directions (drive)", value: mapUsage.cardActions.directionsDrive, displayValue: formatPct(pctOf(mapUsage.cardActions.directionsDrive, mapUsage.headline.cardsOpened)) },
-                      { label: "Call", value: mapUsage.cardActions.call, displayValue: formatPct(pctOf(mapUsage.cardActions.call, mapUsage.headline.cardsOpened)) },
-                      { label: "Website", value: mapUsage.cardActions.website, displayValue: formatPct(pctOf(mapUsage.cardActions.website, mapUsage.headline.cardsOpened)) },
-                      { label: "Save", value: mapUsage.cardActions.save, displayValue: formatPct(pctOf(mapUsage.cardActions.save, mapUsage.headline.cardsOpened)) },
-                      { label: "Share", value: mapUsage.cardActions.share, displayValue: formatPct(pctOf(mapUsage.cardActions.share, mapUsage.headline.cardsOpened)) },
-                      { label: "Report", value: mapUsage.cardActions.report, displayValue: formatPct(pctOf(mapUsage.cardActions.report, mapUsage.headline.cardsOpened)) },
-                    ]}
-                    emptyMessage="No card actions yet this period."
-                  />
-                  <p className="mt-1 text-xs text-[var(--color-ink-500)]">Share of cards opened this period.</p>
-                  {/* #919: taps on a place's own page, as plain counts: that page isn't a card, so a share of cards opened would mislead. */}
-                  <h4 className={`${groupTitleClass} mb-1 mt-4`}>On a place&rsquo;s own page, people…</h4>
-                  <BarList
-                    items={[
-                      { label: "Directions", value: mapUsage.cardActions.venuePageDirections, displayValue: formatInt(mapUsage.cardActions.venuePageDirections) },
-                      { label: "Call", value: mapUsage.cardActions.venuePageCall, displayValue: formatInt(mapUsage.cardActions.venuePageCall) },
-                    ]}
-                    emptyMessage="No taps on place pages yet this period."
-                  />
-                </div>
-                <div>
-                  <h4 className={`${groupTitleClass} mb-1`}>Filters people use</h4>
-                  <BarList
-                    items={mapUsage.filters.map((f) => ({
-                      label: filterLabel(f.filter),
-                      value: f.count,
-                      displayValue: cfVisits === null ? pluralize(f.count, "toggle") : formatPct(pctOf(f.count, cfVisits)),
-                    }))}
-                    emptyMessage="No filters toggled on yet this period."
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <h4 className={`${groupTitleClass} mb-1`}>Location shared?</h4>
-                  <BarList
-                    items={[
-                      { label: "Granted", value: mapUsage.location.granted, displayValue: formatInt(mapUsage.location.granted) },
-                      { label: "Said no", value: mapUsage.location.denied, displayValue: formatInt(mapUsage.location.denied) },
-                      { label: "Timed out, no location found", value: mapUsage.location.timeout, displayValue: formatInt(mapUsage.location.timeout) },
-                      { label: "Phone couldn’t find its location", value: mapUsage.location.unavailable, displayValue: formatInt(mapUsage.location.unavailable) },
-                      { label: "Never asked", value: neverAskedLocation, displayValue: formatInt(neverAskedLocation) },
-                    ]}
-                    emptyMessage="No location prompts yet this period."
-                  />
-                </div>
-                <div>
-                  <h4 className={`${groupTitleClass} mb-1`}>Came from a flyer or link tag</h4>
-                  <BarList
-                    items={mapUsage.utmSources.map((u) => ({
-                      label: u.campaign ? `${u.source} · ${u.campaign}` : u.source,
-                      value: u.sessions,
-                      displayValue: pluralize(u.sessions, "session"),
-                    }))}
-                    emptyMessage="No tagged flyer or link visits yet this period."
-                  />
-                </div>
-              </div>
-            </div>
-          ) : (
-            <p className="mt-2 text-sm text-[var(--color-ink-500)]">Usage numbers are unavailable right now.</p>
-          )}
-        </section>
+        {fromSnapshot ? (
+          <DashboardAnalyticsSections
+            visitors={snapshot.visitors?.data ?? null}
+            mapUsage={snapshot.mapUsage?.data ?? null}
+            visitorsUpdatedAt={updatedAt(snapshot.visitors)}
+            mapUsageUpdatedAt={updatedAt(snapshot.mapUsage)}
+            venues={venues}
+            posthogProjectId={env.POSTHOG_PROJECT_ID}
+          />
+        ) : (
+          <Suspense fallback={<DashboardAnalyticsSkeleton />}>
+            <LiveDashboardAnalytics db={db} env={env} period={period} now={now} venues={venues} />
+          </Suspense>
+        )}
 
         <section aria-labelledby="boxes-heading" className={cardClass}>
           <h3 id="boxes-heading" className={sectionTitleClass}>

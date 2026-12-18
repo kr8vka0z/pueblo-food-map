@@ -16,8 +16,8 @@ vi.mock("@/lib/cloudflareContext", () => ({
   getCloudflareContext: async () => ({ env: { CF_ANALYTICS_ACCOUNT_ID: "acct" } }),
 }));
 
-import { loadVisitorsAnalytics, _clearVisitorsAnalyticsCacheForTests } from "@/lib/cfAnalytics";
-import { loadMapUsageAnalytics, _clearMapUsageAnalyticsCacheForTests } from "@/lib/posthogQuery";
+import { loadVisitorsAnalytics } from "@/lib/cfAnalytics";
+import { loadMapUsageAnalytics } from "@/lib/posthogQuery";
 import { ANALYTICS_DEADLINE_MS, createFetchLimiter } from "@/lib/analyticsFetch";
 
 const CF_BODY = { data: { viewer: { accounts: [{ rumPageloadEventsAdaptiveGroups: [], rumWebVitalsEventsAdaptiveGroups: [] }] } } };
@@ -30,8 +30,6 @@ describe("incident-2026-10-19-dashboard-analytics-timeouts: Dashboard analytics 
     vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-    _clearVisitorsAnalyticsCacheForTests();
-    _clearMapUsageAnalyticsCacheForTests();
   });
 
   test("both loaders keep <= 5 fetches in flight, retry a single PostHog 5xx, and keep every Cloudflare range <= 93 days (90d)", async () => {

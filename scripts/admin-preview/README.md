@@ -63,8 +63,9 @@ Logs and the made-up data stay in `.wrangler/admin-preview/` (gitignored) until 
 - **Emails are not sent.** No email key exists here, so alert and sign-up emails fail quietly.
 - **Passkeys don't work.** They are tied to the real site addresses.
 - **Map tiles may be blank.** The map key only works on the real site addresses.
-- **Visitor and map-usage numbers** say "unavailable right now". No analytics keys exist here, and the proxy
-  answers the page's analytics calls itself so nothing reaches the real analytics.
+- **Visitor and map-usage numbers** are made up, for the 30-day view only, from a stored copy the seed writes at
+  start. The 7- and 90-day views, and all views a day after the start, say "unavailable right now". No analytics
+  keys exist here, and the proxy answers the page's analytics calls itself so nothing reaches the real analytics.
 - **"Suggest Spanish"** on the event form doesn't work: it would call Cloudflare's AI service, so the proxy
   refuses it.
 - **Signing out** signs out only your browser. Everyone shares one made-up session.

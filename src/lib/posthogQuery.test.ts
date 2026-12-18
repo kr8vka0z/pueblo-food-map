@@ -19,7 +19,6 @@ import {
   buildLocationPermission,
   buildUtmSources,
   loadMapUsageAnalytics,
-  _clearMapUsageAnalyticsCacheForTests,
 } from "@/lib/posthogQuery";
 import { EVENTS } from "@/lib/analytics";
 
@@ -150,7 +149,6 @@ describe("loadMapUsageAnalytics — failure fallback", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    _clearMapUsageAnalyticsCacheForTests();
     if (originalToken === undefined) delete process.env.POSTHOG_PERSONAL_API_KEY;
     else process.env.POSTHOG_PERSONAL_API_KEY = originalToken;
   });
@@ -189,7 +187,7 @@ describe("loadMapUsageAnalytics — failure fallback", () => {
     expect(result).toBeNull();
   });
 
-  test("success -> shapes every block from the fetch responses, caches per period", async () => {
+  test("success -> shapes every block from the fetch responses", async () => {
     process.env.POSTHOG_PERSONAL_API_KEY = "test-key";
     const mockFetch = vi.fn(async () => new Response(JSON.stringify({ results: [] }), { status: 200 }));
     vi.stubGlobal("fetch", mockFetch);
@@ -210,9 +208,5 @@ describe("loadMapUsageAnalytics — failure fallback", () => {
     expect(result?.topPlaces).toEqual([]);
     // 8 queries: headline, locale-es, top places, top searches, card actions, filters, location, utm.
     expect(mockFetch).toHaveBeenCalledTimes(8);
-
-    mockFetch.mockClear();
-    await loadMapUsageAnalytics("7d", "630731", "https://us.posthog.com");
-    expect(mockFetch).not.toHaveBeenCalled(); // served from the 1h cache
   });
 });

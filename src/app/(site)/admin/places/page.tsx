@@ -94,6 +94,13 @@ import { isProductionWorker } from "@/lib/publishVenues";
 import { loadAdminNavCounts } from "@/lib/adminNavCounts";
 import { parseProposalRow, type ChangeProposalRow } from "@/lib/adminProposals";
 import { parseSubmissionRow, type PublicSubmissionRow, type ReviewItem } from "@/lib/publicSubmissions";
+import {
+  computeSwitchStates,
+  SWITCH_HISTORY_SQL,
+  SWITCH_RESETS_SQL,
+  type SwitchHistoryRow,
+  type SwitchResetRow,
+} from "@/lib/sourceSwitch";
 import VenueListView from "@/components/VenueListView";
 import ToReviewSummaryBox from "@/components/ToReviewSummaryBox";
 import SourceSwitchPanel from "@/components/SourceSwitchPanel";
@@ -147,8 +154,10 @@ export default async function PlacesPage({
   // round trip to the primary (WNAM), so awaiting them in turn made this
   // page cost the SUM of five round trips instead of the slowest one. The
   // session check above still runs first and alone. loadAdminNavCounts never
-  // rejects; a failed read surfaces as the page's own error (500).
-  const [venuesResult, proposalsResult, submissionsResult, navCounts] = await Promise.all([
+  // rejects; a failed read surfaces as the page's own error (500), except
+  // the two source-switch reads: that panel is optional, so either failing
+  // (a database without migration 0023) only leaves the panel out.
+  const [venuesResult, proposalsResult, submissionsResult, navCounts, switchHistory, switchResets] = await Promise.all([
     db.prepare("SELECT * FROM venues ORDER BY name COLLATE NOCASE ASC").all<AdminVenueRow>(),
     // Same query /admin/flags/page.tsx used to run before #674 folded that
     // queue into this page.
@@ -161,7 +170,11 @@ export default async function PlacesPage({
       .prepare("SELECT * FROM public_submissions WHERE status = 'pending' ORDER BY created_at DESC")
       .all<PublicSubmissionRow>(),
     loadAdminNavCounts(db),
+    db.prepare(SWITCH_HISTORY_SQL).all<SwitchHistoryRow>().catch(() => null),
+    db.prepare(SWITCH_RESETS_SQL).all<SwitchResetRow>().catch(() => null),
   ]);
+  const switchStates =
+    switchHistory && switchResets ? computeSwitchStates(switchHistory.results, switchResets.results) : null;
   const venues = venuesResult.results;
   const proposals = proposalsResult.results.map(parseProposalRow);
   const submissions = submissionsResult.results.map(parseSubmissionRow);
@@ -197,7 +210,7 @@ export default async function PlacesPage({
           submissionCount={submissions.length}
           secondaryAction={hasPendingPublish}
         />
-        <SourceSwitchPanel />
+        <SourceSwitchPanel states={switchStates} />
         {isStaging ? (
           // #673 pt.6: staging can never Publish (isProductionWorker() is
           // false there) — a Publish panel that always no-ops, next to

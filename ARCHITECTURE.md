@@ -459,9 +459,9 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
   switchable (`SWITCH_SOURCES`), except `website`'s `url` (a site the reader
   found is always a person's call); Plentiful/OSM are narrowed in step 5.
   Hand-loaded `website` rows (0022's fixes, 0025's seed) are not counted.
-  The review queue shows each pair's count via
-  `SourceSwitchPanel` (`GET /api/admin/source-switch`, a separate fetch so
-  the Places page's own reads stay one parallel batch).
+  The Places page shows each pair's count via
+  `SourceSwitchPanel`, read in the page's one parallel batch of reads; a
+  failed switch read leaves the panel out instead of failing the page.
 - **`linkHealth.ts`** checks each stored `url` (HEAD, falling back to GET)
   and proposes clearing it only on 404/410 — never on 403 (often a bot-block
   of the checker), 429, 5xx or timeout, which are logged only.

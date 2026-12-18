@@ -2,15 +2,16 @@
 
 /**
  * SourceSwitchPanel — one line per switchable (source, field) pair on the
- * Places tab's review queue: how many unedited approvals in a row it has,
- * and whether it now updates on its own (src/lib/sourceSwitch.ts; Venue
- * Data Rebuild plan, "Decided: sources switch themselves on"), so Kyle sees
- * what is running by itself without reading a log. Fetched from
- * GET /api/admin/source-switch after the page loads (see that route's
- * header for why); any failure just leaves the panel out.
+ * Places page: how many unedited approvals in a row it has, and whether it
+ * now updates on its own (src/lib/sourceSwitch.ts; Venue Data Rebuild plan,
+ * "Decided: sources switch themselves on"), so Kyle sees what is running by
+ * itself without reading a log. The Places page reads the state with its
+ * other reads and passes it in (#992: a fetch after paint popped the panel
+ * in and pushed the list down); null when either read failed, which leaves
+ * the panel out. A client component only because SOURCE_BADGE comes from
+ * one (ProposalCard.tsx): a server import of it would be a client reference.
  */
 
-import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { SOURCE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
@@ -73,19 +74,4 @@ export function SourceSwitchList({ states }: { states: SwitchState[] | null }) {
   );
 }
 
-export default function SourceSwitchPanel() {
-  const [states, setStates] = useState<SwitchState[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    fetch("/api/admin/source-switch")
-      .then((res) => (res.ok ? (res.json() as Promise<{ states?: SwitchState[] }>) : null))
-      .then((body) => {
-        if (live && Array.isArray(body?.states)) setStates(body.states);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  return <SourceSwitchList states={states} />;
-}
+export default SourceSwitchList;

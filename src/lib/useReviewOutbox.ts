@@ -42,6 +42,8 @@ export const QUIET_MS = 4000;
 export const MAX_WAIT_MS = 10000;
 /** The batch route refuses more than 100 actions in one request. */
 export const CHUNK_SIZE = 100;
+/** The browser's cap on a keepalive request body. */
+const KEEPALIVE_MAX_BYTES = 64 * 1024;
 export const NETWORK_FAILURE = "Not saved. Check your connection and try again.";
 export const GENERIC_FAILURE = "This change was not saved. Try again.";
 
@@ -94,19 +96,20 @@ type BatchResult = { kind: string; id: number; ok: boolean; message?: string; ha
 
 async function sendChunk(
   chunk: { key: string; action: BatchAction }[],
-  keepalive: boolean,
 ): Promise<{ sent: boolean; results: { key: string; ok: boolean; message?: string }[] }> {
   const failAll = (message: string) => ({ sent: false, results: chunk.map((c) => ({ key: c.key, ok: false, message })) });
+  const body = JSON.stringify({ actions: chunk.map((c) => c.action) });
   let res: Response;
   try {
-    // ponytail: a keepalive body over 64 KB is refused by the browser, which
-    // lands here as a network failure. 100 actions only pass that with long
-    // reject reasons on every one; upgrade path: smaller chunks when keepalive.
+    // WHY keepalive on every send, timed ones too: a timed send can still be
+    // in flight when the tab closes or reloads, and a plain fetch is aborted
+    // then while its items are already marked sending. The browser refuses a
+    // keepalive body over 64 KB, so only such a body goes as a plain fetch.
     res = await fetch(BATCH_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ actions: chunk.map((c) => c.action) }),
-      keepalive,
+      body,
+      keepalive: new TextEncoder().encode(body).length <= KEEPALIVE_MAX_BYTES,
     });
   } catch {
     return failAll(NETWORK_FAILURE);
@@ -149,7 +152,7 @@ export function useReviewOutbox(onSent: () => void) {
   }, []);
 
   const flush = useCallback(
-    async (keepalive = false) => {
+    async (leaving = false) => {
       clearTimer();
       const queued = queuedActions(stateRef.current);
       if (queued.length === 0) return;
@@ -157,12 +160,23 @@ export function useReviewOutbox(onSent: () => void) {
       // during a timed send) never posts the same decision twice.
       apply({ type: "sending", keys: queued.map((q) => q.key) });
       let anySent = false;
-      // One chunk after another, never in parallel: the server applies them in order.
-      for (let i = 0; i < queued.length; i += CHUNK_SIZE) {
-        const { sent, results } = await sendChunk(queued.slice(i, i + CHUNK_SIZE), keepalive);
+      const send = async (chunk: { key: string; action: BatchAction }[]) => {
+        const { sent, results } = await sendChunk(chunk);
         anySent ||= sent;
         apply({ type: "results", results });
-      }
+      };
+      const chunks: (typeof queued)[] = [];
+      for (let i = 0; i < queued.length; i += CHUNK_SIZE) chunks.push(queued.slice(i, i + CHUNK_SIZE));
+      // WHY two ways: when the page is going away every chunk must be started
+      // in this tick, or the ones waiting for an answer are never posted. The
+      // items are independent, so their order across chunks does not matter
+      // then; timed sends still go one after another to keep the order made.
+      // ponytail: browsers cap all keepalive bodies in flight together at
+      // 64 KB, so at page hide only the first ~64 KB of chunks get out (about
+      // a thousand decisions without reasons); upgrade path: a sendBeacon or a
+      // server-side queue if one visit ever decides that many.
+      if (leaving) await Promise.all(chunks.map(send));
+      else for (const chunk of chunks) await send(chunk);
       if (anySent) onSentRef.current();
     },
     [apply, clearTimer],

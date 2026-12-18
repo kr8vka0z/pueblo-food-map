@@ -535,7 +535,10 @@ export default function VenueListView({
                 (sourceFilter === "all" || itemSourceFilterValue(item) === sourceFilter) &&
                 (laneFilter === "all" || itemLane(item) === laneFilter),
             ),
-          })),
+          }))
+            // A place can pass the row filters through two different items
+            // while no single item passes both; it then has nothing to show.
+            .filter((g) => g.items.length > 0),
     [quickFilter, sorted, sourceFilter, laneFilter],
   );
 

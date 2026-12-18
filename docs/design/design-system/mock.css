@@ -616,7 +616,7 @@ textarea.pa-in{resize:vertical}
 .pa-segf legend:not([class]){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .pa-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:4px;border-radius:9999px;background:var(--color-bone-200);min-width:0}
 @container pa (min-width:640px){.pa-seg{display:inline-grid}}
-.pa-seg label{position:relative;display:flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:9999px;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600;color:var(--color-ink-700);cursor:pointer;transition:background-color .25s cubic-bezier(.32,.72,0,1),color .25s cubic-bezier(.32,.72,0,1)}
+.pa-seg label{position:relative;display:flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:9999px;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600;color:var(--color-ink-700);cursor:pointer;transition:background-color .4s cubic-bezier(.4,0,.2,1),color .4s cubic-bezier(.4,0,.2,1)}
 .pa-seg label::before{content:"";position:absolute;inset:-4px 0}
 .pa-seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
 .pa-seg label:has(input:checked){background:var(--color-sage-600);color:var(--color-bone-50);box-shadow:0 2px 6px rgba(26,24,23,.25)}

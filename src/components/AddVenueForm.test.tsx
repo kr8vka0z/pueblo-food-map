@@ -433,9 +433,15 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
 });
 
 describe("AddVenueForm — geocode (Find location from address)", () => {
-  test("the button is disabled while the address field is blank", () => {
+  // #992 D2-19: the button stays pressable; with no address it looks nothing up and says what to type.
+  test("pressed with a blank address, it sends nothing and says to type the address first", async () => {
+    const user = userEvent.setup();
     render(<AddVenueForm />);
-    expect(screen.getByRole("button", { name: /Find location from address/i })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /Find location from address/i }));
+
+    expect(await screen.findByText(/Type the address above first/i)).toBeDefined();
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   test("a single match calls /api/admin/geocode, fills lat/lng, and shows a confirmation", async () => {
@@ -556,5 +562,74 @@ describe("AddVenueForm — unsaved changes", () => {
     expect(mockPush).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Leave" }));
     expect(mockPush).toHaveBeenCalledWith("/admin/places");
+  });
+});
+
+// #992 D2-10/D2-11: the form was regrouped into sections and the hours got a
+// copy shortcut; neither may change what a save sends.
+describe("AddVenueForm — the saved body after the regrouping", () => {
+  const MON = "9:00 AM - 12:00 PM, 1:00 PM - 5:00 PM";
+  const OTHER_DAYS = ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+  async function fillEverything(user: ReturnType<typeof userEvent.setup>) {
+    await fillRequiredFields(user);
+    await user.type(screen.getByLabelText(/^Phone/i), "719-555-0100");
+    await user.type(screen.getByLabelText(/^Email/i), "info@example.com");
+    await user.type(screen.getByLabelText(/^Website/i), "https://example.com");
+    await user.type(screen.getByLabelText(/^Operator/i), "Eastside Church");
+    await user.type(screen.getByLabelText(/^Notes/i), "Bring ID.");
+    await user.click(screen.getByLabelText(/Outside Pueblo County/i));
+    fireEvent.change(screen.getByLabelText("Monday"), { target: { value: MON } });
+  }
+
+  async function savedBody(user: ReturnType<typeof userEvent.setup>) {
+    mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    return JSON.parse((mockFetch.mock.calls[0] as [string, RequestInit])[1].body as string);
+  }
+
+  test("every field typed by hand sends the same body as before", async () => {
+    const user = userEvent.setup();
+    render(<AddVenueForm todayYmd="2026-12-18" />);
+    await fillEverything(user);
+    for (const day of OTHER_DAYS) fireEvent.change(screen.getByLabelText(day), { target: { value: MON } });
+
+    const slots = ["9:00 AM - 12:00 PM", "1:00 PM - 5:00 PM"];
+    expect(await savedBody(user)).toEqual({
+      name: "Eastside Pantry",
+      category: "pantry",
+      lat: 38.25,
+      lng: -104.6,
+      address: "123 Test St, Pueblo, CO",
+      source: "Manual entry",
+      last_verified: "2026-12-18",
+      hours_weekly: { mon: slots, tue: slots, wed: slots, thu: slots, fri: slots, sat: slots, sun: slots },
+      accepts_snap: null,
+      accepts_wic: null,
+      phone: "719-555-0100",
+      email: "info@example.com",
+      url: "https://example.com",
+      operator: "Eastside Church",
+      notes: "Bring ID.",
+      outside_county: 1,
+    });
+  });
+
+  test("Copy Monday to every day fills the other six boxes and saves what typing them would", async () => {
+    const user = userEvent.setup();
+    const typed = render(<AddVenueForm todayYmd="2026-12-18" />);
+    await fillEverything(user);
+    for (const day of OTHER_DAYS) fireEvent.change(screen.getByLabelText(day), { target: { value: MON } });
+    const byHand = await savedBody(user);
+    typed.unmount();
+    mockFetch.mockReset();
+
+    render(<AddVenueForm todayYmd="2026-12-18" />);
+    await fillEverything(user);
+    await user.click(screen.getByRole("button", { name: "Copy Monday to every day" }));
+    for (const day of OTHER_DAYS) expect(screen.getByLabelText(day)).toHaveValue(MON);
+
+    expect(await savedBody(user)).toEqual(byHand);
   });
 });

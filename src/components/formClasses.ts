@@ -9,8 +9,9 @@
  *   inputBorder(hasError)    its edge and focus colour: ink 400 at rest (5.9:1 on white, clears the 3:1 floor) with a sage focus;
  *                            on error red at rest AND in focus. Always pair it with inputBase.
  *   inputClass               inputBase + inputBorder(false), for a box that is never marked wrong
- *   labelClass, errorClass   the label above a field and the red line under it
+ *   labelClass, errorClass   the label above a field and the red line under it (a row: alert icon, then words)
  *   hintClass                the "(optional)" hint inside a label, ink 400 (DESIGN.md Forms)
+ *   hintLineClass            a 12 px ink 400 guidance line under a field or a heading
  *   requiredMarkClass        the red star after a required field's label (aria-hidden; the field says aria-required)
  *   fieldGroupClass          the hairline box around a <fieldset> of related fields
  *   checkboxRowClass         a 48 tall <label> row around a tick box and its words, sage 100 under the pointer
@@ -51,9 +52,12 @@ export const inputBorder = (hasError: boolean) =>
     : "border-[var(--color-ink-400)] focus-visible:border-[var(--color-sage-500)] focus-visible:ring-[var(--color-sage-500)]";
 /** A box that is never marked wrong (a filter, a reason box): inputBase with the resting edge. */
 export const inputClass = `${inputBase} ${inputBorder(false)}`;
-export const errorClass = "mt-1 text-xs text-[var(--color-danger)]";
+// A row, so the alert icon the public forms use can sit before the words
+// (#992; text alone lays out the same). text-pretty: no lone "90." on a line.
+export const errorClass = "mt-1 flex items-start gap-1.5 text-pretty text-xs text-[var(--color-danger)]";
 export const labelClass = "block text-sm font-medium text-[var(--color-ink-700)] mb-1";
 export const hintClass = "font-normal text-[var(--color-ink-400)]";
+export const hintLineClass = "text-xs text-[var(--color-ink-400)]";
 export const requiredMarkClass = "text-[var(--color-danger)]";
 
 export const fieldGroupClass = "rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] p-4";

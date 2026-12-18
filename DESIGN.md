@@ -1422,7 +1422,7 @@ These are live but not drawn on the design-system pages. They follow the foundat
 - **The guided tour:** `src/components/GuidedTour.tsx`, `src/lib/guidedTour.ts` (dims to 55%).
 - **Box alert pages:** `src/components/AlertsConfirmContent.tsx`, `src/components/AlertsStopContent.tsx`.
 - **The map loading block and stand-ins:** `src/components/MapLoadingFallback.tsx`, `src/components/MapScreenStandIn.tsx`, `src/components/MapErrorBoundary.tsx`, `src/components/StaticLocationMap.tsx`.
-- **Admin extras:** not drawn on the design pages, but on the shared admin parts since #926 (cards, fields, buttons, tags, the empty box, the slider and the on-page confirm): the owner's activity log (`src/components/ActivityLog.tsx`, `/admin/activity`), `src/components/SourceSwitchPanel.tsx`, `src/components/HostAlertsAdminPanel.tsx`, `src/components/BoxCheckinsAdminPanel.tsx`, `src/components/EventFlyerField.tsx`.
+- **Admin extras:** not drawn on the design pages, but on the shared admin parts since #926 (cards, fields, buttons, tags, the empty box, the slider and the on-page confirm): the owner's activity log (`src/components/ActivityLog.tsx`, `/admin/activity`: its filters sit in one row of controls at their own widths from 1024, dates 160, the name box taking the rest and the buttons last, wrapping only where the row runs out; From and To side by side on a phone; a changed date reads "Jul 18, 2026", not as stored; an action after midnight under the previous day's sign-in shows its own date; event names link to their edit page; the masked IP's tap area is 48 tall; the dot between the device, the place and the IP ends a line, never starts one; #992), `src/components/SourceSwitchPanel.tsx`, `src/components/HostAlertsAdminPanel.tsx`, `src/components/BoxCheckinsAdminPanel.tsx`, `src/components/EventFlyerField.tsx`.
 - **The boxes that need love** list on the public Blessing box activity page: `src/components/BoxNeedLoveList.tsx` (public, not admin).
 
 ## Known drift
@@ -1468,7 +1468,7 @@ Where the live code differs from the rules above. Fix an item when you're in its
 **Other:**
 
 - The event page draws its own copy of the flyer (`src/components/EventPage.tsx:124-145`) instead of `src/components/EventFlyer.tsx`.
-- The admin's list filters are not in the address: the Blessing Boxes status chips, Sponsor slider and search, and the Places chips once pressed, are lost on a refresh and can't be shared (only the Dashboard period and the Activity filters are kept). Left out of #926 on purpose; the same open question as the public view (Search and filter).
+- The admin's list filters are not in the address: the Blessing Boxes status chips, Sponsor slider and search, and the Places chips once pressed, are lost on a refresh and can't be shared (only the Dashboard period, the Activity filters and the Events chips are kept). Left out of #926 on purpose; the same open question as the public view (Search and filter).
 - Admin words that don't yet say what to do: "Visitor numbers are unavailable right now." and "Usage numbers are unavailable right now." on the Dashboard have no Try again.
 - Admin pages take their own tab titles ("Events · PFM Admin", "Edit <name> · PFM Admin") through `adminPageMetadata` (`src/lib/site.ts`, #992), which drops `buildPageMetadata`'s canonical link but keeps its share tags (the root layout's were already inherited); sign-in keeps the public title.
 - Events has status chips but no search box yet: Places' and Blessing Boxes' searches are written inline in their lists, with no shared helper to reuse (#992).

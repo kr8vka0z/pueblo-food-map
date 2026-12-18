@@ -95,6 +95,7 @@ import DashboardAnalyticsSections, {
   DashboardAnalyticsSkeleton,
   LiveDashboardAnalytics,
   formatInt,
+  updatedLabel,
 } from "@/components/DashboardAnalyticsSections";
 import KpiCard from "@/components/KpiCard";
 import BarList from "@/components/BarList";
@@ -103,7 +104,6 @@ import {
   cardClass,
   clayNoticeClass,
   groupTitleClass,
-  linkClass,
   pageBodyClass,
   pageTitleClass,
   sectionTitleClass,
@@ -157,17 +157,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     loadNetworkStatsData(db).catch(() => ({ boxes: [], checkins: [], photos: [], approvedSponsorCount: 0 })),
     loadNetworkNeedRows(db, cutoffIso),
     loadProblemReports(db),
-    // The suggested-count is a subquery, not a second read after this
-    // burst: a dependent query would cost one more D1 round trip.
-    db
-      .prepare(
-        // Derived table: pick the newest row first, then count once. A
-        // correlated subquery on the outer rows would run the COUNT per row
-        // before the ORDER BY (no index on created_at) and slow as the table grows.
-        "SELECT l.run_id, l.created_at, (SELECT COUNT(*) FROM change_proposals WHERE run_id = l.run_id) AS n " +
-          "FROM (SELECT run_id, created_at FROM change_proposals ORDER BY created_at DESC LIMIT 1) l",
-      )
-      .first<{ run_id: string; created_at: string; n: number }>(),
+    db.prepare("SELECT run_id, created_at FROM change_proposals ORDER BY created_at DESC LIMIT 1").first<{ run_id: string; created_at: string }>(),
     readDashboardSnapshot(db, period),
   ]));
   const [
@@ -197,6 +187,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const ageMs = (s: { fetchedAt: string } | null) => (s ? now.getTime() - Date.parse(s.fetchedAt) : 0);
   const snapshotAgeMs = fromSnapshot ? Math.max(ageMs(snapshot.visitors), ageMs(snapshot.mapUsage)) : null;
   const updatedAt = (s: { fetchedAt: string } | null) => (ageMs(s) > UPDATED_LINE_AFTER_MS ? (s?.fetchedAt ?? null) : null);
+  // One "Updated" line for both sections: the older of the two (ISO strings sort by time).
+  const analyticsUpdatedAt = [updatedAt(snapshot.visitors), updatedAt(snapshot.mapUsage)].filter((at) => at !== null).sort()[0];
   // One PII-free line per render (no email, IP or ids), same JSON-line style as src/lib/logger.ts.
   console.log(
     JSON.stringify({
@@ -213,14 +205,15 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   // test fake or a D1 shape mismatch could hand back a truthy row with no
   // real column data, which must read as "no refresh yet," never as an
   // Invalid Date.
-  const latestRefresh = latestRefreshRow?.run_id
-    ? { runId: latestRefreshRow.run_id, createdAt: latestRefreshRow.created_at, suggestedCount: latestRefreshRow.n ?? 0 }
-    : null;
+  const latestRefresh = latestRefreshRow?.run_id ? { createdAt: latestRefreshRow.created_at } : null;
 
   // Same "staging can never Publish" gate /admin/places uses (#673 pt.6) —
   // a live "waiting to publish" bar on staging would show test-only D1 data
   // that can never actually be cleared by a Publish click there.
   const isStaging = !isProductionWorker(env);
+
+  const emailName = identity.email.split("@")[0];
+  const greetingName = emailName.charAt(0).toUpperCase() + emailName.slice(1);
 
   const navCounts: AdminNavCounts = {
     submissions: submissionsTotal,
@@ -237,7 +230,11 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
 
   // ─── "Needs you" strip (#680 Layout item 2) ────────────────────────────
   // Cards 1 and 3 each combine two counts and link to their tab's own
-  // "To review" filter.
+  // "To review" filter; each card links to the filtered view it counts where
+  // the list has one (AllBoxesTable's ?status=needs-help). Waiting to
+  // publish keeps the plain Places link: no one Places filter covers new,
+  // edited and removed together. It is hidden while the Publish bar shows
+  // the same count and link (#992 slice C).
   const needsCards: NeedsCardData[] = [
     {
       key: "review",
@@ -246,12 +243,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       href: "/admin/places?show=review",
       detail: `${submissionsTotal} from the public, ${proposalsTotal} from data refresh`,
     },
-    {
-      key: "publish",
-      label: "Waiting to publish",
-      count: waitingToPublishCount,
-      href: "/admin/places",
-    },
+    ...(showPublishBar ? [] : [{ key: "publish", label: "Waiting to publish", count: waitingToPublishCount, href: "/admin/places" }]),
     {
       key: "box-content",
       label: "Box photos & sponsor requests",
@@ -263,7 +255,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       key: "box-help",
       label: "Boxes empty or low",
       count: needsHelpBoxes.length,
-      href: "/admin/boxes",
+      href: "/admin/boxes?status=needs-help",
     },
   ];
 
@@ -312,10 +304,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           showPublishBar && <PublishPanel summary={publishSummary} reviewHref="/admin/places" />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* The page's title is an h2: AdminNav's "Pueblo Food Map Admin" is the one h1 (#926 decision 5). */}
-          <h2 className={pageTitleClass}>Hi {identity.email.split("@")[0]}</h2>
-          <DashboardPeriodPicker period={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: PERIOD_LABELS[p] }))} />
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* The page's title is an h2: AdminNav's "Pueblo Food Map Admin" is the one h1 (#926 decision 5). */}
+            <h2 className={pageTitleClass}>Hi {greetingName}</h2>
+            <DashboardPeriodPicker period={period} options={DASHBOARD_PERIODS.map((p) => ({ value: p, label: PERIOD_LABELS[p] }))} />
+          </div>
+          {/* Says once what every +/- change on the page compares with. */}
+          <p className="text-xs text-[var(--color-ink-500)] sm:text-right">Changes are against the {PERIOD_LABELS[period]} before.</p>
         </div>
 
         <section aria-label="Needs you">
@@ -326,8 +322,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <DashboardAnalyticsSections
             visitors={snapshot.visitors?.data ?? null}
             mapUsage={snapshot.mapUsage?.data ?? null}
-            visitorsUpdatedAt={updatedAt(snapshot.visitors)}
-            mapUsageUpdatedAt={updatedAt(snapshot.mapUsage)}
+            updatedLine={analyticsUpdatedAt ? updatedLabel(analyticsUpdatedAt, now.getTime()) : null}
             venues={venues}
             posthogProjectId={env.POSTHOG_PROJECT_ID}
           />
@@ -357,7 +352,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <KpiCard label="Boxes in service" displayValue={formatInt(networkOverview.boxCount)} value={networkOverview.boxCount} />
-            <KpiCard label="With a sponsor" displayValue={`${networkOverview.avgSponsorsPerBox} avg`} value={networkStats.approvedSponsorCount ?? 0} />
+            <KpiCard label="Sponsors per box" displayValue={networkOverview.avgSponsorsPerBox} value={networkStats.approvedSponsorCount ?? 0} />
             <KpiCard label="Photos shared" displayValue={formatInt(periodPhotos.length)} value={periodPhotos.length} />
             <KpiCard label="Getting empty-box emails" displayValue={formatInt(adopters.length)} value={adopters.length} />
           </div>
@@ -399,17 +394,10 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <KpiCard label="Problem reports (open / fixed)" displayValue={`${formatInt(problemCounts.open)} / ${formatInt(problemCounts.fixed)}`} value={problemCounts.open} />
           </div>
           <p className="mt-3 text-sm text-[var(--color-ink-500)]">
-            {latestRefresh ? (
-              <>
-                Last data refresh {REFRESH_DATE_FORMAT.format(new Date(latestRefresh.createdAt))}:{" "}
-                {pluralize(latestRefresh.suggestedCount, "suggested change")}.{" "}
-                <Link href="/admin/places?show=review" className={linkClass}>
-                  Review →
-                </Link>
-              </>
-            ) : (
-              "No automated data refresh has run yet."
-            )}
+            {/* No count or link here: the Places to review card above holds both (#992 slice C). */}
+            {latestRefresh
+              ? `Last data refresh ${REFRESH_DATE_FORMAT.format(new Date(latestRefresh.createdAt))}.`
+              : "No automated data refresh has run yet."}
           </p>
           {staleThreeMonths > 0 && (
             <Link href="/admin/places" className={`${tapLinkClass} text-sm`}>

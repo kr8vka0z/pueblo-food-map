@@ -403,8 +403,9 @@ export async function loadMapUsageAnalytics(
   apiHost: string | undefined,
   now: Date = new Date(),
   limit: FetchLimiter = createFetchLimiter(),
+  // scheduled() passes its env binding's secret (AGENTS.md "Runtime reads").
+  token: string | undefined = process.env.POSTHOG_PERSONAL_API_KEY,
 ): Promise<MapUsageAnalytics | null> {
-  const token = process.env.POSTHOG_PERSONAL_API_KEY;
   if (!token || !projectId) return null;
 
   const host = apiHost || DEFAULT_API_HOST;

@@ -33,8 +33,10 @@
  * (src/lib/dashboardSnapshot.ts), read in the same Promise.all as the other
  * D1 reads: a snapshot under 1 hour old is used as is, 1 to 24 hours old is
  * shown and refreshed in the background (waitUntil), and anything older or
- * missing streams in live inside Suspense. The GitHub publish-bot status
- * streams in the same way.
+ * missing streams in live inside Suspense. In production an hourly warm job
+ * (src/lib/scheduledTasks.ts) keeps the default 30d snapshot under an hour
+ * old; staging has no cron and relies on the 1 to 24 hour band. The GitHub
+ * publish-bot status streams in the same way.
  *
  * BoxHealthEntry is read here ONLY for its `health` status (rankNeedsHelp's
  * count) — this page never renders a sponsor name itself, so it never

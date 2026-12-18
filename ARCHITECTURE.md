@@ -524,6 +524,10 @@ driven by one prod-only 5-minute cron. All the branching lives in
   the UNIQUE-constraint and resubscribe risks).
 - **Refresh alerts (09:30 UTC daily)** — see above; a separate slot so the
   two daily jobs never collide.
+- **Dashboard snapshot warm (#992, hourly at minute 0)** —
+  `refreshDashboardSnapshot` (`src/lib/dashboardSnapshot.ts`) for the
+  default `30d` period, with the analytics tokens read from the env binding;
+  see "Analytics snapshot" under the admin Dashboard.
 
 Each daily job checks its own time gate on every tick and runs once a day,
 so D1 isn't queried 288 times a day. Each job has its own `ctx.waitUntil`,
@@ -2002,8 +2006,11 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   key `visitors:v1:30d` / `mapUsage:v1:30d`; the `v1` is bumped when a
   payload type changes shape), read by `src/lib/dashboardSnapshot.ts`.
   Under 1 hour old: used as is. 1 to 24 hours: shown with a quiet "Updated
-  <time>" and refreshed after the response (`ctx.waitUntil`). Older or
-  missing: both sections stream in live inside Suspense behind a skeleton,
+  <time>" and refreshed after the response (`ctx.waitUntil`). In production
+  an hourly warm job (`src/lib/scheduledTasks.ts`, the cron's minute-0 tick)
+  refreshes the default `30d` period, so it is always under an hour old; the
+  cron is production only, so staging relies on the 1 to 24 hour band and
+  its "Updated" line. Older or missing: both sections stream in live inside Suspense behind a skeleton,
   together, because the map section's shares divide by Cloudflare's visitor
   count. A refresh stores only the sections that came back, so an outage
   never overwrites a good row. A missing table reads as no snapshot and the

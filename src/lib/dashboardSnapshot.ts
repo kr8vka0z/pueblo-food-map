@@ -8,17 +8,30 @@
  * visits. The page reads this table in its D1 burst instead and only calls
  * the APIs in the background (stale) or in a streamed section (missing).
  *
+ * Freshness bands: under 1 hour, used as is; 1 to 24 hours, shown with an
+ * "Updated" line and refreshed in the background; older, loaded live. In
+ * production the hourly warm job (scheduledTasks.ts, shouldWarmDashboardSnapshot)
+ * refreshes the default 30d period, so it is always under an hour old there.
+ * The cron is production only, so staging relies on the 1 to 24 hour band.
+ *
  * Everything here fails soft: production gets 0029 by hand at release time,
  * so a missing table must read as "no snapshot" and a write must be dropped.
  * A snapshot is a cache, not admin data, so its write carries no audit_log row.
  */
 
-import { ANALYTICS_CACHE_TTL_MS, createFetchLimiter } from "@/lib/analyticsFetch";
+import { createFetchLimiter } from "@/lib/analyticsFetch";
 import { loadVisitorsAnalytics, type DashboardPeriod, type VisitorsAnalytics } from "@/lib/cfAnalytics";
 import { loadMapUsageAnalytics, type MapUsageAnalytics } from "@/lib/posthogQuery";
 
+/** Under this, a section is used as is; older ones are refreshed in the background. */
+const SNAPSHOT_FRESH_MS = 60 * 60 * 1000;
 /** Older than this, a section is not shown at all and loads live instead. */
 export const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** The hourly warm job's slot: the minute-0 tick of the 5-minute cron. */
+export function shouldWarmDashboardSnapshot(scheduledTimeMs: number): boolean {
+  return new Date(scheduledTimeMs).getUTCMinutes() === 0;
+}
 
 export type SnapshotSection<T> = { data: T; fetchedAt: string } | null;
 export interface DashboardSnapshot {
@@ -61,25 +74,28 @@ export async function readDashboardSnapshot(db: D1Database, period: DashboardPer
 export function snapshotFreshness(section: SnapshotSection<unknown>, now: Date): SnapshotFreshness {
   const age = section ? now.getTime() - Date.parse(section.fetchedAt) : NaN;
   if (!(age <= SNAPSHOT_MAX_AGE_MS)) return "missing"; // NaN (no row, bad date) lands here too
-  return age < ANALYTICS_CACHE_TTL_MS ? "fresh" : "stale";
+  return age < SNAPSHOT_FRESH_MS ? "fresh" : "stale";
 }
 
 /**
  * Runs both loaders once (one shared limiter: analyticsFetch.ts) and stores
  * only the sections that came back, so a Cloudflare outage never overwrites a
- * good visitors row with null. Returns both results. Never throws.
+ * good visitors row with null. Returns both results. Never throws. `tokens`
+ * is for scheduled(), which reads secrets from its env binding; left out,
+ * each loader reads process.env.
  */
 export async function refreshDashboardSnapshot(
   db: D1Database,
   env: Pick<CloudflareEnv, "POSTHOG_PROJECT_ID" | "POSTHOG_API_HOST">,
   period: DashboardPeriod,
   now: Date,
+  tokens?: { cfAnalytics?: string; posthog?: string },
 ): Promise<{ visitors: VisitorsAnalytics | null; mapUsage: MapUsageAnalytics | null }> {
   const limit = createFetchLimiter();
   const started = Date.now();
   const [visitors, mapUsage] = await Promise.all([
-    loadVisitorsAnalytics(period, now, limit),
-    loadMapUsageAnalytics(period, env.POSTHOG_PROJECT_ID, env.POSTHOG_API_HOST, now, limit),
+    loadVisitorsAnalytics(period, now, limit, tokens?.cfAnalytics),
+    loadMapUsageAnalytics(period, env.POSTHOG_PROJECT_ID, env.POSTHOG_API_HOST, now, limit, tokens?.posthog),
   ]);
   // How long the outside calls took: what every Dashboard render waited on
   // before #992, logged beside admin_dashboard_timing so the two can be compared.

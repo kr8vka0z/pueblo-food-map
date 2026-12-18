@@ -241,8 +241,9 @@ export async function loadVisitorsAnalytics(
   period: DashboardPeriod,
   now: Date = new Date(),
   limit: FetchLimiter = createFetchLimiter(),
+  // scheduled() passes its env binding's secret (AGENTS.md "Runtime reads").
+  token: string | undefined = process.env.CF_ANALYTICS_API_TOKEN,
 ): Promise<VisitorsAnalytics | null> {
-  const token = process.env.CF_ANALYTICS_API_TOKEN;
   if (!token) return null;
 
   let accountTag: string | undefined;

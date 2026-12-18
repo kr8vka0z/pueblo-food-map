@@ -19,6 +19,14 @@ import { runScheduledTasks } from "@/lib/scheduledTasks";
 import { shouldRunEmailRetention } from "@/lib/emailRetention";
 import { shouldRunRefreshAlertsCheck } from "@/lib/refreshAlerts";
 
+// The warm's own SQL and loaders are proven in dashboardSnapshot.sql.test.ts;
+// here only its gate and independence matter, so the refresh is a spy.
+const mockRefresh = vi.fn(async (..._args: unknown[]) => ({ visitors: null, mapUsage: null }));
+vi.mock("@/lib/dashboardSnapshot", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/dashboardSnapshot")>()),
+  refreshDashboardSnapshot: (...args: unknown[]) => mockRefresh(...args),
+}));
+
 function fakeCtx() {
   const pending: Promise<unknown>[] = [];
   const ctx = {
@@ -78,11 +86,55 @@ function fakeDb(opts: { throwOnPrepare?: boolean } = {}) {
 const RETENTION_SLOT = Date.UTC(2026, 8, 24, 9, 0);
 const ALERTS_SLOT = Date.UTC(2026, 8, 24, 9, 30);
 const NO_SLOT = Date.UTC(2026, 8, 24, 10, 0);
+const OFF_HOUR = Date.UTC(2026, 8, 24, 10, 5);
 
 const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
   vi.restoreAllMocks();
+  mockRefresh.mockClear();
+});
+
+describe("runScheduledTasks: hourly Dashboard snapshot warm (#992)", () => {
+  test("runs only on the minute-0 tick, 30d with the binding's tokens, without HC_PING_URL or another job's slot", async () => {
+    const { ctx, settle } = fakeCtx();
+    const { db } = fakeDb();
+    const env = {
+      ADMIN_DB: db,
+      CF_ANALYTICS_API_TOKEN: "cf_test",
+      POSTHOG_PERSONAL_API_KEY: "ph_test",
+    } as unknown as CloudflareEnv; // no HC_PING_URL, like staging
+
+    runScheduledTasks(fakeEvent(OFF_HOUR), env, ctx);
+    expect(mockRefresh).not.toHaveBeenCalled();
+
+    // 10:00 is neither daily job's slot, so nothing else gates the warm.
+    runScheduledTasks(fakeEvent(NO_SLOT), env, ctx);
+    await settle();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(mockRefresh).toHaveBeenCalledWith(db, env, "30d", new Date(NO_SLOT), {
+      cfAnalytics: "cf_test",
+      posthog: "ph_test",
+    });
+  });
+
+  test("a rejected warm is swallowed and logged, and never blocks the ping or retention", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(undefined);
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mockRefresh.mockRejectedValueOnce(new Error("posthog down"));
+    const { ctx, settle } = fakeCtx();
+    const { db, calls } = fakeDb();
+    const env = { HC_PING_URL: "https://hc.example/ping", ADMIN_DB: db } as unknown as CloudflareEnv;
+
+    runScheduledTasks(fakeEvent(RETENTION_SLOT), env, ctx);
+    const results = await settle();
+
+    expect(results.every((r) => r.status === "fulfilled")).toBe(true);
+    expect(errorSpy).toHaveBeenCalledWith(JSON.stringify({ event: "dashboard_warm_failure", message: "posthog down" }));
+    expect(fetchMock).toHaveBeenCalledWith("https://hc.example/ping");
+    expect(calls()).toBeGreaterThan(0);
+  });
 });
 
 describe("runScheduledTasks", () => {

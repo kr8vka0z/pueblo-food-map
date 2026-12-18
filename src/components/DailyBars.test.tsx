@@ -44,3 +44,15 @@ describe("DailyBars", () => {
     expect(container.querySelectorAll("rect")).toHaveLength(90);
   });
 });
+
+// A <title> with several children is left out of React's server HTML, so the
+// client's copy no longer matches it: a hydration error on every Dashboard
+// load that has visitor numbers. The server markup must carry each bar's title.
+test("the server HTML carries each bar's title, so hydration matches", async () => {
+  const { renderToString } = await import("react-dom/server");
+  const html = renderToString(
+    <DailyBars points={[{ date: "2026-12-12", value: 11 }, { date: "2026-12-13", value: 16 }]} emptyMessage="none" />,
+  );
+  expect(html).toContain("<title>2026-12-12: 11</title>");
+  expect(html).toContain("<title>2026-12-13: 16</title>");
+});

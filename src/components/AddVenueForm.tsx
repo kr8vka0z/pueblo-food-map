@@ -242,6 +242,8 @@ export interface AddVenueFormProps {
   defaultReturnHref?: string;
   /** Server-supplied Pueblo calendar day ("YYYY-MM-DD") for new venues so SSR and browser never disagree near midnight. */
   todayYmd?: string;
+  /** A removed place (#992): every field disabled and no save row. */
+  readOnly?: boolean;
 }
 
 type FieldErrorKey =
@@ -422,6 +424,7 @@ export default function AddVenueForm({
   expectedUpdatedAt,
   defaultReturnHref = "/admin/places",
   todayYmd,
+  readOnly = false,
 }: AddVenueFormProps) {
   const router = useRouter();
   const isEditMode = venueId !== undefined;
@@ -747,14 +750,21 @@ export default function AddVenueForm({
         const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
         setErrorMessage(data?.message ?? "This place can’t be edited right now.");
         setErrorCode(data?.error ?? null);
-        setStatus("error");
+        failSave();
         return;
       }
 
-      setStatus("error");
+      failSave();
     } catch {
-      setStatus("error");
+      failSave();
     }
+  }
+
+  // The red box is at the top of the form, often screens above the save bar
+  // that was pressed: focus and scroll go to it, or the press looks like nothing.
+  function failSave() {
+    setStatus("error");
+    setErrorFocusTick((n) => n + 1);
   }
 
   // Informational-emphasis tones per DESIGN.md's Do's/Don'ts: sage for a calm
@@ -765,8 +775,9 @@ export default function AddVenueForm({
   // A lookup that found nothing is a problem with the address, so it reads
   // like the field errors around it (errorClass); the rest is a quiet note.
   const geocodeToneClass: Record<GeocodeStatus, string> = {
-    idle: "",
-    loading: "mt-2 text-sm text-[var(--color-ink-500)]",
+    // idle and loading match errorClass's mt-1, so pressing Find location moves nothing.
+    idle: "mt-1",
+    loading: "mt-1",
     found: "mt-2 text-sm text-[var(--color-sage-600)]",
     "no-match": errorClass,
     multiple: "mt-2 text-sm text-[var(--color-ink-500)]",
@@ -791,10 +802,15 @@ export default function AddVenueForm({
           Type each day&rsquo;s hours, like &ldquo;9:00 AM - 5:00 PM&rdquo;. Two opening times in one day: put a comma
           between them. Leave a day empty if it&rsquo;s closed or you don&rsquo;t know.
         </p>
-        {/* One column at every width (#992): two columns read Mon | Tue, Wed | Thu. */}
+        {/* One day per row at every width (#992): two columns read Mon | Tue, Wed | Thu.
+            Under 30rem the name sits above its box: beside it, the box was too
+            narrow for two opening times and cut the second one off. */}
         <div className="space-y-4">
           {DISPLAY_DAY_KEYS.map((day) => (
-            <div key={day} className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-3">
+            <div
+              key={day}
+              className="grid grid-cols-1 gap-1 min-[30rem]:grid-cols-[6.5rem_minmax(0,1fr)] min-[30rem]:items-center min-[30rem]:gap-3"
+            >
               <label htmlFor={`venue-hours-${day}`} className={labelClass.replace(" mb-1", "")}>
                 {DAY_LABELS[day]}
               </label>
@@ -814,7 +830,8 @@ export default function AddVenueForm({
           <button type="button" onClick={copyMondayToEveryDay} className={secondaryButtonClass}>
             Copy Monday to every day
           </button>
-          <p aria-live="polite" className={`mt-1 ${hintLineClass}`}>
+          {/* min-h-4: the line's room is kept while empty, so the fields below don't jump. */}
+          <p aria-live="polite" className={`mt-1 min-h-4 ${hintLineClass}`}>
             {copyNeedsMonday ? "Type Monday’s hours first, then copy them." : ""}
           </p>
         </div>
@@ -863,9 +880,9 @@ export default function AddVenueForm({
                 className={inputClass}
               >
                 <option value="">Select a kind…</option>
-                <option value="monthly_ordinal">A specific weekday each month (e.g. 4th Tuesday)</option>
-                <option value="monthly_date">A fixed day of the month (e.g. the 15th)</option>
-                <option value="other">Other (describe in the note)</option>
+                <option value="monthly_ordinal">Weekday each month</option>
+                <option value="monthly_date">Day of the month</option>
+                <option value="other">Other</option>
               </select>
 
               {row.recurrence === "monthly_ordinal" && (
@@ -914,30 +931,51 @@ export default function AddVenueForm({
                 />
               )}
 
+              {/* Visible labels, named with the schedule's own label too
+                  ("Schedule 1 Times"), so two schedules' boxes can be told apart. */}
               {(row.recurrence === "monthly_ordinal" || row.recurrence === "monthly_date") && (
-                <input
-                  type="text"
-                  aria-label={`Schedule ${i + 1} time ranges`}
-                  value={row.slots}
-                  onChange={(e) => setIrregularField(i, "slots", e.target.value)}
-                  placeholder="11:00 AM - 12:00 PM"
-                  className={inputClass}
-                />
+                <div>
+                  <label id={`irregular-slots-label-${i}`} htmlFor={`irregular-slots-${i}`} className={labelClass}>
+                    Times
+                  </label>
+                  <input
+                    type="text"
+                    id={`irregular-slots-${i}`}
+                    aria-labelledby={`irregular-label-${i} irregular-slots-label-${i}`}
+                    aria-describedby={`irregular-slots-hint-${i}`}
+                    value={row.slots}
+                    onChange={(e) => setIrregularField(i, "slots", e.target.value)}
+                    className={inputClass}
+                  />
+                  <p id={`irregular-slots-hint-${i}`} className={`mt-1 ${hintLineClass}`}>
+                    Like &ldquo;11:00 AM - 12:00 PM&rdquo;.
+                  </p>
+                </div>
               )}
 
-              <textarea
-                aria-label={`Schedule ${i + 1} note`}
-                rows={2}
-                value={row.note}
-                onChange={(e) => setIrregularField(i, "note", e.target.value)}
-                maxLength={FIELD_LIMITS.IRREGULAR_SCHEDULE_NOTE}
-                placeholder={
-                  row.recurrence === "other"
-                    ? "Describe the schedule, e.g. “3rd weekend, call ahead”"
-                    : "Note (optional)"
-                }
-                className={`${inputClass} resize-y min-h-[56px]`}
-              />
+              {/* WHY not "(optional)" on Other: there the note is the schedule,
+                  and a row without one is not saved (buildHoursIrregular). */}
+              <div>
+                <label id={`irregular-note-label-${i}`} htmlFor={`irregular-note-${i}`} className={labelClass}>
+                  Note
+                  {row.recurrence !== "other" && <span className={hintClass}> (optional)</span>}
+                </label>
+                <textarea
+                  id={`irregular-note-${i}`}
+                  aria-labelledby={`irregular-label-${i} irregular-note-label-${i}`}
+                  aria-describedby={row.recurrence === "other" ? `irregular-note-hint-${i}` : undefined}
+                  rows={2}
+                  value={row.note}
+                  onChange={(e) => setIrregularField(i, "note", e.target.value)}
+                  maxLength={FIELD_LIMITS.IRREGULAR_SCHEDULE_NOTE}
+                  className={`${inputClass} resize-y min-h-[56px]`}
+                />
+                {row.recurrence === "other" && (
+                  <p id={`irregular-note-hint-${i}`} className={`mt-1 ${hintLineClass}`}>
+                    Describe the schedule, like &ldquo;3rd weekend, call ahead&rdquo;.
+                  </p>
+                )}
+              </div>
             </div>
           ))}
           <button ref={addScheduleRef} type="button" onClick={addIrregularRow} className={secondaryButtonClass}>
@@ -973,8 +1011,10 @@ export default function AddVenueForm({
   return (
     // #992 D2-10: six plain sections with one-word headings, 32 apart (space-y-6), no boxes.
     <form ref={formRef} onSubmit={handleSubmit} onFocus={isDirty ? revealAboveSaveBar : undefined} noValidate className={`space-y-6 ${formUnderSaveBarClass}`}>
+      <ReadOnlyFields readOnly={readOnly}>
       {status === "error" && (
-        <div role="alert" className={failureBoxClass}>
+        // tabIndex -1: focusFirstProblem focuses it after a refused save.
+        <div role="alert" tabIndex={-1} className={`${failureBoxClass} focus:outline-none`}>
           <p className={`${failureLineClass} font-medium`}>{errorMessage || "The place was not saved. Try again."}</p>
           {/* #265: a real reload, not router.refresh() — the admin needs the
               CURRENT venue row + a fresh expectedUpdatedAt from the server
@@ -1073,10 +1113,13 @@ export default function AddVenueForm({
                 name="host_name"
                 value={values.hostName}
                 onChange={(e) => setField("hostName", e.target.value)}
-                placeholder="e.g. First Baptist Church"
+                aria-describedby="box-host-name-hint"
                 maxLength={FIELD_LIMITS.SUGGEST_VENUE_NAME}
                 className={inputClass}
               />
+              <p id="box-host-name-hint" className={`mt-1 ${hintLineClass}`}>
+                Like &ldquo;First Baptist Church&rdquo;.
+              </p>
             </div>
 
             <div>
@@ -1089,16 +1132,18 @@ export default function AddVenueForm({
                 rows={2}
                 value={values.hostNote}
                 onChange={(e) => setField("hostNote", e.target.value)}
-                placeholder="Shown on the box’s public page"
+                aria-describedby="box-host-note-hint"
                 maxLength={FIELD_LIMITS.BOX_ADOPTER_NOTE}
                 className={`${inputClass} resize-y min-h-[56px]`}
               />
+              <p id="box-host-note-hint" className={`mt-1 ${hintLineClass}`}>
+                Shown on the box&rsquo;s public page.
+              </p>
             </div>
 
             <div>
               <label htmlFor="box-host-contact" className={labelClass}>
-                Host contact{" "}
-                <span className={hintClass}>(optional, private, never shown publicly)</span>
+                Host contact <span className={hintClass}>(optional)</span>
               </label>
               <input
                 type="text"
@@ -1106,10 +1151,13 @@ export default function AddVenueForm({
                 name="host_contact"
                 value={values.hostContact}
                 onChange={(e) => setField("hostContact", e.target.value)}
-                placeholder="Phone or email, for admin use only"
+                aria-describedby="box-host-contact-hint"
                 maxLength={FIELD_LIMITS.SUGGEST_CONTACT}
                 className={inputClass}
               />
+              <p id="box-host-contact-hint" className={`mt-1 ${hintLineClass}`}>
+                Phone or email. Private, never shown publicly.
+              </p>
             </div>
 
             <div>
@@ -1122,10 +1170,13 @@ export default function AddVenueForm({
                 name="most_needed"
                 value={values.mostNeeded}
                 onChange={(e) => setField("mostNeeded", e.target.value)}
-                placeholder="e.g. canned protein, diapers, no glass"
+                aria-describedby="box-most-needed-hint"
                 maxLength={FIELD_LIMITS.BOX_CHECKIN_NOTE}
                 className={inputClass}
               />
+              <p id="box-most-needed-hint" className={`mt-1 ${hintLineClass}`}>
+                Like &ldquo;canned protein, diapers, no glass&rdquo;.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -1231,21 +1282,18 @@ export default function AddVenueForm({
           </button>
           {/* "Looking up…" shows once, in the button; this line carries the
               result. It stays mounted while empty so the live region
-              still announces the result when it lands. */}
-          {geocodeMessage && (
-            <p aria-live="polite" className={geocodeToneClass[geocodeStatus]}>
-              {geocodeStatus !== "loading" && GEOCODE_PROBLEMS.has(geocodeStatus) && (
-                <AlertCircle size={14} aria-hidden className="mt-0.5 shrink-0" />
-              )}
-              <span>{geocodeStatus === "loading" ? "" : geocodeMessage}</span>
-            </p>
-          )}
+              still announces the result when it lands, and min-h-4 keeps
+              its room so the fields below don't jump when a line appears. */}
+          <p id="geocode-message" aria-live="polite" className={`min-h-4 ${geocodeToneClass[geocodeStatus]}`}>
+            {geocodeStatus !== "loading" && GEOCODE_PROBLEMS.has(geocodeStatus) && (
+              <AlertCircle size={14} aria-hidden className="mt-0.5 shrink-0" />
+            )}
+            <span>{geocodeStatus === "loading" ? "" : geocodeMessage}</span>
+          </p>
           {geocodeCandidates.length > 0 && (
-            <div className="mt-2 space-y-1.5">
-              <p id="geocode-candidates-label" className="text-xs font-medium text-[var(--color-ink-500)]">
-                Choose the correct address:
-              </p>
-              <ul aria-labelledby="geocode-candidates-label" className="space-y-1.5">
+            <div className="mt-2">
+              {/* Named by the line above ("Found 2 possible matches. Choose one below.") */}
+              <ul aria-labelledby="geocode-message" className="space-y-1.5">
                 {geocodeCandidates.map((match, i) => (
                   <li key={`${match.lat}-${match.lng}-${i}`}>
                     <button
@@ -1531,10 +1579,12 @@ export default function AddVenueForm({
           </div>
         )}
       </FormSection>
+      </ReadOnlyFields>
 
       {/* Cancel, then submit (#926 decision 6). Cancel is a link, so the
           submit stays the form's first submit button and Enter still saves.
           It goes where a save would land, and is off while a save runs. */}
+      {!readOnly && (
       <div className={saveBarClass(isDirty)}>
         {/* Asked here because, while the form has changes, this bar is on screen wherever the link was. */}
         {/* While it asks, the row's Cancel (itself a way to leave) is hidden so Keep editing is the one
@@ -1562,7 +1612,23 @@ export default function AddVenueForm({
           </button>
         </div>
       </div>
+      )}
     </form>
+  );
+}
+
+/**
+ * A removed place's form: one disabled fieldset turns off every box, select
+ * and button inside it at once. Otherwise the sections stay the form's own
+ * children, so its spacing and landmarks are unchanged.
+ */
+function ReadOnlyFields({ readOnly, children }: { readOnly: boolean; children: ReactNode }) {
+  return readOnly ? (
+    <fieldset disabled className="min-w-0 space-y-6">
+      {children}
+    </fieldset>
+  ) : (
+    <>{children}</>
   );
 }
 

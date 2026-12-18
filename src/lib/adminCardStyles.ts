@@ -84,8 +84,12 @@ export const formPageBodyClass = "flex flex-col gap-5 px-4 py-6 sm:px-6 box-cont
 // WHY auto_1fr rows: the second column spans both rows, and with two auto rows
 // a long check-in list would split its extra height over both, opening a gap
 // between the form and the Danger zone. A 1fr second row takes it all.
+// WHY the save-bar rule: the stuck save bar's white runs to the window edges
+// (saveBarClass); from 1024 it would paint over the side column (Add host,
+// check-in rows), so here it stops at the bar's own box, the form's column.
 export const formWithSidePanelBodyClass =
-  "grid grid-cols-1 gap-x-6 gap-y-5 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,672px)_minmax(20rem,1fr)] lg:grid-rows-[auto_1fr]";
+  "grid grid-cols-1 gap-x-6 gap-y-5 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,672px)_minmax(20rem,1fr)] lg:grid-rows-[auto_1fr] " +
+  "lg:[&_.save-bar]:[border-image-outset:0]";
 
 // A section set off by a hairline above it, on a form page (Check-ins,
 // Host alert emails, Danger zone). Its h3 sits 12 above what follows (mb-3).
@@ -201,8 +205,9 @@ export const dangerButtonClass = buttonClass("danger");
 
 // Full width and left-aligned on purpose: secondaryButtonClass centres its
 // words, and appending text-left to it would fight it in stylesheet order.
+// Its edge is the admin outline button's ink 400 (bone 300 was 1.5:1, #992).
 export const pickerOptionClass =
-  "block w-full min-h-12 touch-manipulation rounded-[var(--radius-md)] border border-[var(--color-bone-300)] bg-white px-4 py-2 text-left text-sm " +
+  "block w-full min-h-12 touch-manipulation rounded-[var(--radius-md)] border border-[var(--color-ink-400)] bg-white px-4 py-2 text-left text-sm " +
   "text-[var(--color-ink-700)] transition-colors duration-150 hover:bg-[var(--color-sage-100)] " +
   PRESS_FEEDBACK +
   " " +

@@ -29,7 +29,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import AdminSegmented from "@/components/AdminSegmented";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
-import { busyButtonProps, errorClass, inputBase, inputBorder, labelClass } from "@/components/formClasses";
+import { busyButtonProps, errorClass, hintLineClass, inputBase, inputBorder, labelClass } from "@/components/formClasses";
 import { emptyStateClass, failureLineClass, primaryButtonClass, secondaryButtonClass } from "@/lib/adminCardStyles";
 import { EMAIL_RE } from "@/lib/email";
 
@@ -201,11 +201,13 @@ export default function HostAlertsAdminPanel({ venueId, initialHosts }: HostAler
               onBlur={() => {
                 if (email.trim()) setEmailError(validateEmail(email));
               }}
-              placeholder="host@example.com"
               aria-invalid={emailError ? "true" : undefined}
-              aria-describedby={emailError ? "host-alert-email-error" : undefined}
+              aria-describedby={emailError ? "host-alert-email-hint host-alert-email-error" : "host-alert-email-hint"}
               className={`${inputBase} ${inputBorder(!!emailError)}`}
             />
+            <p id="host-alert-email-hint" className={`mt-1 ${hintLineClass}`}>
+              Like &ldquo;host@example.com&rdquo;.
+            </p>
             {emailError && (
               <p id="host-alert-email-error" role="alert" className={errorClass}>
                 {emailError}

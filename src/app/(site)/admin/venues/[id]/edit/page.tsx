@@ -410,9 +410,10 @@ export default async function EditVenuePage({
 
   // #992 D2-13: the title row says what state the place is in. A box is
   // always live to displayStatusOf (no Publish), so a removed box is read here.
-  const tagStatus: AdminDisplayStatus = venue.status === "archived" ? "removed" : status;
+  const isRemoved = venue.status === "archived";
+  const tagStatus: AdminDisplayStatus = isRemoved ? "removed" : status;
   // Only a place the public map really serves: a box (live with no Publish) or one in the published snapshot.
-  const onMap = venue.status !== "archived" && (isBox || published !== undefined);
+  const onMap = !isRemoved && (isBox || published !== undefined);
 
   return (
     <div className="min-h-screen bg-[var(--color-bone-50)]">
@@ -429,6 +430,11 @@ export default async function EditVenuePage({
                 </Link>
               )}
             </div>
+            {isRemoved && (
+              <p className="-mt-3 text-sm text-[var(--color-ink-700)]">
+                This place is removed from the map, so it can&rsquo;t be changed.
+              </p>
+            )}
             {/* Under 1024 the box's check-ins and host emails come after the
                 whole form, so two links jump there (#992 D2-8). */}
             {isBox && (
@@ -471,13 +477,16 @@ export default async function EditVenuePage({
               proposalId={linkHealthContext?.proposalId}
               expectedUpdatedAt={venue.updated_at}
               defaultReturnHref={isBox ? "/admin/boxes" : "/admin/places"}
+              // The server refuses every save of a removed place (409), so nothing is editable.
+              readOnly={isRemoved}
             />
           </div>
 
           {/* From 1024 the second column, beside the form and the Danger zone below it. */}
           {isBox && (
             <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-              <section id="check-ins" className={`scroll-mt-4 ${sectionDividerClass}`}>
+              {/* In the side column nothing is above it to divide from, so no hairline (it lines up with the title). */}
+              <section id="check-ins" className={`scroll-mt-4 ${sectionDividerClass} lg:border-t-0 lg:pt-0`}>
                 <h3 className={`mb-3 ${sectionTitleClass}`}>Check-ins</h3>
                 <BoxCheckinsAdminPanel checkins={boxCheckins} />
               </section>

@@ -108,7 +108,7 @@ describe("AddVenueForm — monthly schedule fieldset", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: /^Schedule 1$/i }), "monthly_ordinal");
     await user.selectOptions(screen.getByLabelText(/Schedule 1 ordinal/i), "4");
     await user.selectOptions(screen.getByLabelText(/Schedule 1 weekday/i), "tue");
-    fireEvent.change(screen.getByLabelText(/Schedule 1 time ranges/i), { target: { value: "11:00 AM - 12:00 PM" } });
+    fireEvent.change(screen.getByLabelText(/Schedule 1 Times/i), { target: { value: "11:00 AM - 12:00 PM" } });
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 

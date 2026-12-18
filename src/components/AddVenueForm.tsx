@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * AddVenueForm — client component for the admin "Add a venue" / "Edit a
- * venue" form (#254 create; edit mode added #255).
+ * AddVenueForm — client component for the admin "Add a place" / "Edit a
+ * place" form (#254 create; edit mode added #255).
  *
  * Presentational + self-contained: owns all field state, client-side
  * validation, and the fetch call to the venues API. No auth/D1 in scope
@@ -194,7 +194,7 @@ export interface AddVenueFormProps {
   initialValues?: Partial<AddVenueFormValues>;
   /**
    * The mode switch (#255): omitted -> create mode (POST /api/admin/venues,
-   * "Add venue" button). Present -> edit mode (PATCH
+   * "Add place" button). Present -> edit mode (PATCH
    * /api/admin/venues/<venueId>, "Save changes" button). The edit page
    * always passes both this AND `initialValues` (the existing row); this
    * component does not fetch the row itself.
@@ -718,7 +718,7 @@ export default function AddVenueForm({
 
       if (res.status === 409) {
         const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
-        setErrorMessage(data?.message ?? "This venue can’t be edited right now.");
+        setErrorMessage(data?.message ?? "This place can’t be edited right now.");
         setErrorCode(data?.error ?? null);
         setStatus("error");
         return;
@@ -1512,10 +1512,10 @@ export default function AddVenueForm({
                 aria-describedby="venue-told-us-help"
                 className={checkboxClass}
               />
-              The venue told us
+              The place told us
             </label>
             <p id="venue-told-us-help" className="text-xs text-[var(--color-ink-400)]">
-              Tick this when the venue itself gave you these details (feedback form, email, in person). The hours and
+              Tick this when the place itself gave you these details (feedback form, email, in person). The hours and
               contact details you change here are then locked: automatic data checks will only suggest changes to them,
               never make them. If you changed none, everything filled in is locked.
             </p>
@@ -1565,7 +1565,7 @@ export default function AddVenueForm({
             Cancel
           </Link>
           <button type="submit" {...busyButtonProps(status === "submitting")} className={ADMIN_PRIMARY_BUTTON}>
-            {status === "submitting" ? "Saving…" : isEditMode ? "Save changes" : "Add venue"}
+            {status === "submitting" ? "Saving…" : isEditMode ? "Save changes" : "Add place"}
           </button>
         </div>
       </div>

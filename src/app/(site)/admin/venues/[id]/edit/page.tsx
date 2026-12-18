@@ -398,7 +398,7 @@ export default async function EditVenuePage({
                   ? `The automated refresh couldn’t reach ${linkHealthContext.deadUrl}${
                       linkHealthContext.httpStatus ? ` (HTTP ${linkHealthContext.httpStatus})` : ""
                     }.`
-                  : "The automated refresh flagged this venue’s link as unreachable."}{" "}
+                  : "The automated refresh flagged this place’s link as unreachable."}{" "}
                 Update or remove the URL below, then save.
               </p>
               <Link href="/admin/places?show=review" className={`mt-1 ${tapLinkClass}`}>

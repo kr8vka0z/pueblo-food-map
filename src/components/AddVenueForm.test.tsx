@@ -73,7 +73,7 @@ describe("AddVenueForm — rendering", () => {
     expect(screen.getByLabelText(/^Notes/i)).toBeDefined();
     expect(screen.getByLabelText(/^Source/i)).toBeDefined();
     expect(screen.getByLabelText(/Outside Pueblo County/i)).toBeDefined();
-    expect(screen.getByRole("button", { name: /Add venue/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /Add place/i })).toBeDefined();
   });
 
   test("Source defaults to 'Manual entry'", () => {
@@ -93,7 +93,7 @@ describe("AddVenueForm — client-side validation", () => {
     const user = userEvent.setup();
     render(<AddVenueForm />);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     expect(await screen.findByText(/Name is required/i)).toBeDefined();
     expect(mockFetch).not.toHaveBeenCalled();
@@ -105,7 +105,7 @@ describe("AddVenueForm — client-side validation", () => {
     render(<AddVenueForm />);
     await user.type(screen.getByLabelText(/^Name/i), "Eastside Pantry");
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(screen.getByLabelText(/^Category/i)).toHaveFocus());
   });
@@ -118,7 +118,7 @@ describe("AddVenueForm — submit", () => {
     render(<AddVenueForm />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
@@ -149,7 +149,7 @@ describe("AddVenueForm — submit", () => {
       await user.click(within(screen.getByRole("group", { name: group })).getByRole("radio", { name: label }));
     }
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const body = JSON.parse((mockFetch.mock.calls[0] as [string, RequestInit])[1].body as string);
@@ -197,7 +197,7 @@ describe("AddVenueForm — submit", () => {
     render(<AddVenueForm />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     expect(await screen.findByText("That name is already in use.")).toBeDefined();
     expect(mockPush).not.toHaveBeenCalled();
@@ -209,7 +209,7 @@ describe("AddVenueForm — submit", () => {
     render(<AddVenueForm />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/admin/places"));
     expect(mockRefresh).toHaveBeenCalledTimes(1);
@@ -221,7 +221,7 @@ describe("AddVenueForm — submit", () => {
     render(<AddVenueForm />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     expect(await screen.findByRole("alert")).toBeDefined();
     expect(mockPush).not.toHaveBeenCalled();
@@ -229,10 +229,10 @@ describe("AddVenueForm — submit", () => {
 });
 
 describe("AddVenueForm — edit mode (#255)", () => {
-  test("venueId present -> submit button reads 'Save changes', not 'Add venue'", () => {
+  test("venueId present -> submit button reads 'Save changes', not 'Add place'", () => {
     render(<AddVenueForm venueId="manual-abc" initialValues={{ name: "Eastside Pantry" }} />);
     expect(screen.getByRole("button", { name: /Save changes/i })).toBeDefined();
-    expect(screen.queryByRole("button", { name: /^Add venue$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add place$/i })).toBeNull();
   });
 
   test("a valid submit PATCHes /api/admin/venues/<id> (not POST /api/admin/venues)", async () => {
@@ -296,7 +296,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     render(<AddVenueForm submissionId={42} />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
@@ -310,7 +310,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     render(<AddVenueForm />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
@@ -324,7 +324,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     render(<AddVenueForm submissionId={42} />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/admin/places?show=review&from=public"));
     expect(mockRefresh).toHaveBeenCalledTimes(1);
@@ -336,7 +336,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     render(<AddVenueForm />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/admin/places"));
   });
@@ -398,7 +398,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     render(<AddVenueForm proposalId={748} />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];
@@ -426,7 +426,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     render(<AddVenueForm proposalId={748} />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/admin/places?show=review"));
   });

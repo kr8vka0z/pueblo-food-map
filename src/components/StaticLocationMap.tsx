@@ -86,7 +86,7 @@ export default function StaticLocationMap({ lat, lng, category, name, address }:
   }
 
   const src = buildStaticMapUrl(coords.lat, coords.lng, category, mapboxToken);
-  const alt = name && address ? `Map of ${name} at ${address}` : "Map of the venue's location";
+  const alt = name && address ? `Map of ${name} at ${address}` : "Map of the place’s location";
 
   return (
     // WHY capped at 420, not stretched to the form: the image is drawn at

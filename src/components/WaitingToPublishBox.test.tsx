@@ -25,7 +25,7 @@ describe("WaitingToPublishBox", () => {
       />,
     );
 
-    expect(screen.getByText("Waiting to publish")).toBeDefined();
+    expect(screen.getByText("2 changes waiting to publish")).toBeDefined();
     expect(screen.getByText("Eastside Pantry")).toBeDefined();
     expect(screen.getByText("Eastside Food Pantry")).toBeDefined();
     expect(screen.getByText("Changed by You")).toBeDefined();

@@ -83,7 +83,7 @@ vi.mock("@/components/BoxCheckinsAdminPanel", () => ({
   ),
 }));
 
-import EditVenuePage from "@/app/(site)/admin/venues/[id]/edit/page";
+import EditVenuePage, { generateMetadata } from "@/app/(site)/admin/venues/[id]/edit/page";
 import { forbidden, notFound } from "next/navigation";
 import { logAdminAuthFailure } from "@/lib/logger";
 
@@ -258,7 +258,8 @@ describe("EditVenuePage — blessing box check-ins panel (slice 2)", () => {
       }),
     );
 
-    expect(screen.getByText("Check-ins")).toBeDefined();
+    // A heading, not plain text: the #992 jump link under the title also says Check-ins.
+    expect(screen.getByRole("heading", { level: 3, name: "Check-ins" })).toBeDefined();
     expect(screen.getByTestId("box-checkins-panel-stub").getAttribute("data-count")).toBe("3");
   });
 
@@ -318,5 +319,19 @@ describe("EditVenuePage — blessing box check-ins panel (slice 2)", () => {
     );
 
     expect(screen.getByTestId("box-checkins-panel-stub").getAttribute("data-count")).toBe("0");
+  });
+});
+
+// #992 D2-13: the tab names the place, but only for a signed-in admin; a
+// refused session (or a missing row) gets the plain title, never the name.
+describe("EditVenuePage — tab title", () => {
+  test.each([
+    ["a signed-in admin", () => mockDbReturning(makeRow()), "Edit Eastside Pantry · PFM Admin"],
+    ["a refused session", () => mockGetAdminDb.mockRejectedValue(new AccessDeniedError("no_session")), "Edit place · PFM Admin"],
+    ["an unknown id", () => mockDbReturning(null), "Edit place · PFM Admin"],
+  ])("%s", async (_label, arrange, title) => {
+    arrange();
+    const meta = await generateMetadata({ params: Promise.resolve({ id: "manual-abc" }) });
+    expect(meta.title).toEqual({ absolute: title });
   });
 });

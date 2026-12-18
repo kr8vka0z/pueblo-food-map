@@ -99,8 +99,15 @@ export async function POST(req: NextRequest): Promise<Response> {
   for (const a of actions) {
     try {
       // The HTTP status belongs to the single routes; a batch item reports ok/error only.
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { status: _status, ...result } = await APPLY[a.kind][a.action](db, a, identity);
+      const { status, ...result } = await APPLY[a.kind][a.action](db, a, identity);
+      // The submission functions' 404 covers both "already reviewed" and
+      // "missing id / done on a non-closure"; only the first is done for the
+      // queue (a resent batch or a second tab), so one status read tells them
+      // apart. Batch only: the single routes' bodies stay as they were.
+      if (a.kind === "submission" && !result.ok && status === 404) {
+        const row = await db.prepare("SELECT status FROM public_submissions WHERE id = ?").bind(a.id).first<{ status: string }>();
+        if (row && row.status !== "pending") result.handled = true;
+      }
       results.push({ kind: a.kind, id: a.id, ...result });
     } catch {
       results.push({ kind: a.kind, id: a.id, ok: false, error: "internal_error" });

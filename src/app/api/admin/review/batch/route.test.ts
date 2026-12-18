@@ -140,6 +140,26 @@ describe("POST /api/admin/review/batch", () => {
     expect(statuses().submissions[0]).toEqual({ id: 10, status: "approved" });
   });
 
+  it("a resent submission already reviewed is handled; a missing id or a still-pending non-closure is a plain failure", async () => {
+    db.prepare(`INSERT INTO public_submissions (id, kind, payload) VALUES (12, 'new_venue', '{}')`).run();
+    const first = [
+      { kind: "submission", id: 10, action: "done" },
+      { kind: "submission", id: 11, action: "reject" },
+    ];
+    await post({ actions: first });
+
+    const res = await post({
+      actions: [...first, { kind: "submission", id: 99, action: "reject" }, { kind: "submission", id: 12, action: "done" }],
+    });
+    expect((await res.json()).results.map((r: { ok: boolean; handled?: boolean }) => [r.ok, r.handled])).toEqual([
+      [false, true],
+      [false, true],
+      [false, undefined],
+      [false, undefined],
+    ]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_log").get()).toEqual({ n: 1 });
+  });
+
   const valid = { kind: "submission", id: 10, action: "done" };
   it.each([
     ["not JSON", "{nope"],

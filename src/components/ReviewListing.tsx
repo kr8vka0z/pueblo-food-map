@@ -216,8 +216,9 @@ function valueClass(field: string): string {
 /** A line of the listing: label beside the value, or label above old and new when the item changes it. */
 function Line({ label, field, children, marked }: { label: string; field: string; children: ReactNode; marked: boolean }) {
   if (marked) {
+    // data-mark="checked": the deck never scrolls to a check-only date (ReviewQueue's arrival jump).
     return (
-      <div data-mark className={`mt-2 ${MARK}`}>
+      <div data-mark={field === "last_verified" ? "checked" : ""} className={`mt-2 ${MARK}`}>
         <span className={`${fieldLabelClass} block`}>{label}</span>
         <div className={valueClass(field)}>{children}</div>
       </div>
@@ -323,7 +324,7 @@ export default function ReviewListing({ item, group, summary, linkedListing }: R
       {r.words !== undefined && (
         <>
           <p className={`${fieldLabelClass} mb-1`}>A visitor wrote</p>
-          <blockquote className="mb-3 whitespace-pre-line rounded-[var(--radius-sm)] bg-[var(--color-bone-50)] px-3 py-2 text-[var(--color-ink-900)]">
+          <blockquote className="mb-3 whitespace-pre-line text-pretty rounded-[var(--radius-sm)] bg-[var(--color-bone-50)] px-3 py-2 text-[var(--color-ink-900)]">
             “{r.words}”
           </blockquote>
         </>

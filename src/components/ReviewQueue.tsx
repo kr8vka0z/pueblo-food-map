@@ -45,6 +45,7 @@ import { renameMetaOf, reviewableDiffFields, reviewLaneOf, type ProposalSourceVa
 import { toVenueLookup } from "@/lib/adminVenueLookup";
 import { useOverlayRegistration, useScrollLock } from "@/lib/overlayRegistry";
 import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import { useReviewOutbox, type BatchAction, type OutboxState } from "@/lib/useReviewOutbox";
 import { useSwipeCard } from "@/lib/useSwipeCard";
 import type { AdminVenueRow } from "@/types/venue";
@@ -309,7 +310,6 @@ interface DeckCardProps {
 
 function DeckCard({ card, pos, leave, failure, detailsOpen, onToggleDetails, leaveTo, cardRef, swipe }: DeckCardProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const shown = useRef(false);
   const [cue, setCue] = useState<"" | "More below" | "More above" | "More above and below">("");
   const top = pos === 0;
   const { model, group } = card;
@@ -325,12 +325,16 @@ function DeckCard({ card, pos, leave, failure, detailsOpen, onToggleDetails, lea
   // The marked line is what the card is for: when a tall card arrives, bring
   // it into view (instantly), but never past the start of the listing, so
   // the words saying what the item is (a check-only card's note, the place's
-  // name) stay on screen; only the tags may scroll away.
+  // name) stay on screen; only the tags may scroll away. Runs every time the
+  // card becomes the top card (after a Skip or an Undo too). Two cards never
+  // jump: a failed send's (its red line is at the top and is the point), and
+  // a check-only card's (its note already says the date is all that changes;
+  // a jump would cost the tags and still cut the date line on a phone).
   useLayoutEffect(() => {
     const sc = scrollRef.current;
-    if (!top || !sc || shown.current) return;
-    shown.current = true;
-    const mark = sc.querySelector<HTMLElement>("[data-mark]");
+    if (!top || !sc) return;
+    sc.scrollTop = 0;
+    const mark = failure ? null : sc.querySelector<HTMLElement>('[data-mark]:not([data-mark="checked"])');
     const listing = sc.querySelector<HTMLElement>("[data-listing]");
     if (mark) {
       const at = offsetIn(mark, sc);
@@ -339,6 +343,7 @@ function DeckCard({ card, pos, leave, failure, detailsOpen, onToggleDetails, lea
       if (need > 0) sc.scrollTop = Math.min(need, Math.max(0, at - 8), stop);
     }
     updateCue();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on arrival: a failure line never appears on a card already on top
   }, [top]);
 
   // Opening the details brings their first lines into view, with the same limit.
@@ -514,6 +519,10 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   const [refusal, setRefusal] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // Failed decisions whose card is gone (the server dropped the item, e.g. superseded) already said on the status line.
+  const [acked, setAcked] = useState<string[]>([]);
+  // The new top card's yes archives or leaves the page and is still inside its landing wait: it shows faded.
+  const [guarded, setGuarded] = useState<string | null>(null);
   // A mouse user is told about the keys, not about swiping (set after mount: the server cannot know).
   const [finePointer, setFinePointer] = useState(false);
 
@@ -528,6 +537,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   const reasonRef = useRef(reasonFor);
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const refusalTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastFocus = useRef<Element | null>(null);
 
   const { open: stepOpen, openStep, closeStep, triggerRef, fieldRef } = useAdminStep({ busy: false, onCancel: cancelReason });
 
@@ -541,9 +551,20 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   }, [cards, entries, skipped, front, reasonFor]);
   const top = deck[0] ?? null;
 
+  // The latest decision that failed for an item the refresh has since
+  // dropped (the server marked it superseded): its card never comes back, so
+  // the status line is the one place left to say it was not done.
+  const lostAll = useMemo(() => {
+    const live = new Set(cards.map((c) => c.key));
+    return log.filter((d) => d.kind !== "skip" && entries[d.key]?.status === "failed" && !live.has(d.key) && !acked.includes(d.key));
+  }, [cards, log, entries, acked]);
+  const lost = lostAll[lostAll.length - 1] ?? null;
+  const lostText = lost ? `Not ${lost.done.toLowerCase()}: ${entries[lost.key]?.message ?? ""}` : "";
+
   useEffect(() => {
     reasonRef.current = reasonFor;
   });
+
 
   function later(fn: () => void, ms: number) {
     const t = setTimeout(() => {
@@ -600,6 +621,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     wantFocus.current = !!el?.contains(document.activeElement) || deck.length === 1;
     const l: Leaving = { card, kind, dy, off: window.innerWidth / 2 + (el?.offsetWidth ?? 0), reduced: reducedMotion() };
     setLog((d) => [...d, { key: card.key, kind, done, summary: card.model.summary, what }]);
+    if (lostAll.length > 0) setAcked((a) => [...a, ...lostAll.map((d) => d.key)]);
     setFront((f) => f.filter((k) => k !== card.key));
     setSkipped((s) => [...s.filter((k) => k !== card.key), ...(kind === "skip" ? [card.key] : [])]);
     setLeaving((ls) => [...ls.filter((x) => x.card.key !== card.key), l]);
@@ -717,7 +739,10 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
       if (dialog.open) dialog.close();
       for (const t of pending) clearTimeout(t);
       if (refusalTimer.current) clearTimeout(refusalTimer.current);
-      if (before?.isConnected) before.focus({ preventScroll: true });
+      // Opened straight from an address (a reload, the Dashboard link) there
+      // is no opener: focus goes to "Review N places", the deck's way back in.
+      const back = before?.isConnected && before !== document.body ? before : document.querySelector<HTMLElement>(`a[href="${PLACES_REVIEW_HREF}"]`);
+      back?.focus({ preventScroll: true });
     };
   }, []);
 
@@ -745,7 +770,33 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
         el.animate?.([{ transform: from }, { transform: "none" }], { duration: 250, easing: EASE_OUT_CIRC });
       }
     }
+    // A press on an Archive or link yes inside its landing wait does nothing
+    // (act); fading it for that wait says so instead of looking dead.
+    const p = top?.model.primary;
+    const wait = LAND_GUARDED_MS - (Date.now() - changedAt.current);
+    const guard = !!p && (p.type === "link" || !!p.danger) && wait > 0;
+    const key = top?.key ?? null;
+    setGuarded(guard ? key : null);
+    if (guard) later(() => setGuarded((g) => (g === key ? null : g)), wait);
   }, [top?.key]);
+
+  // The yes control is a button or a link by card, so a new card can replace
+  // the element that had focus, dropping it to the page body. Put it back on
+  // the new yes (or the top card, or the done box) in the same render. A
+  // failed send coming back, or the refresh dropping it again, does the same
+  // to a focused card.
+  useLayoutEffect(() => {
+    const was = lastFocus.current;
+    const dialog = dialogRef.current;
+    // Inert too: a card pushed back to second place (a failed send coming in
+    // front of it) keeps its element, and Chrome then drops its focus.
+    if (!was || (was.isConnected && !was.closest("[inert]")) || !dialog?.open) return;
+    lastFocus.current = null;
+    const a = document.activeElement;
+    if (a && a !== document.body && a !== was) return;
+    const yes = top && !reasonFor && was.hasAttribute("data-yes") ? dialog.querySelector<HTMLElement>("[data-yes]") : null;
+    (yes ?? topRef.current ?? doneRef.current)?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     if (!wantFocus.current) return;
@@ -788,15 +839,32 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   let status: ReactNode = null;
   if (refusal) {
     status = <span className="min-w-0 flex-1 text-pretty text-[var(--color-ink-500)]">{refusal}</span>;
+  } else if (lost) {
+    status = <span className={`min-w-0 flex-1 text-pretty ${failureLineClass}`}>{lostText}</span>;
   } else if (!last) {
     if (top) {
       status = (
         <span className="min-w-0 flex-1 text-pretty text-[var(--color-ink-500)]">
-          {finePointer ? "Drag, or press → to approve and ← to reject" : "Swipe right to approve, left to reject"}
+          {finePointer
+            ? "Drag, or press → to approve and ← to reject"
+            : refusalText
+              ? "Swipe left to reject, or use the buttons"
+              : "Swipe right to approve, left to reject"}
         </span>
       );
     }
-  } else if (lastEntry?.status !== "failed") {
+  } else if (lastEntry?.status === "failed") {
+    // The card is back on top with the server's words in red; this line names what was not done.
+    status = (
+      <>
+        <span aria-hidden="true" className={`min-w-0 truncate ${failureLineClass}`}>
+          Not {last.done.toLowerCase()}
+          <span className="text-[var(--color-ink-500)]"> · {last.summary}</span>
+        </span>
+        <span className="sr-only">{`Not ${last.done.toLowerCase()}: ${last.what}`}</span>
+      </>
+    );
+  } else {
     const addReason = canUndo && last.kind === "reject" && !last.reason;
     status = (
       <>
@@ -824,6 +892,9 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
         else close();
       }}
       onKeyDown={onKeyDown}
+      onFocus={(e) => {
+        lastFocus.current = e.target;
+      }}
       className={
         "fixed inset-0 m-0 h-auto max-h-none w-auto max-w-none overflow-hidden overscroll-contain border-0 bg-[var(--color-bone-50)] p-0 text-sm text-[var(--color-ink-700)] " +
         "backdrop:bg-transparent open:flex open:flex-col [@media(max-height:480px)]:overflow-y-auto"
@@ -893,7 +964,8 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
         </div>
       </div>
 
-      <footer className="elevation-2 relative z-[5] flex-none border-t border-[var(--color-bone-200)] bg-white px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+      {/* No card and nothing to say (no match, nothing to review): no bar, not an empty white band. */}
+      <footer hidden={!top && !status && !stepOpen} className="elevation-2 relative z-[5] flex-none border-t border-[var(--color-bone-200)] bg-white px-4 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
         <div className="relative mx-auto max-w-[480px]">
           {/* Always 48 tall, so nothing jumps when it fills. */}
           <div data-status hidden={stepOpen} className="flex min-h-12 items-center gap-2">
@@ -909,7 +981,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
               </button>
             )}
           </div>
-          <div hidden={stepOpen} className={`${BUTTON_ROW} ${top ? "" : "invisible"}`}>
+          <div hidden={stepOpen || !top} className={BUTTON_ROW}>
             <button
               ref={triggerRef}
               type="button"
@@ -936,6 +1008,8 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
                   e.preventDefault();
                   act("yes", "press");
                 }}
+                data-yes
+                aria-disabled={guarded === top?.key || undefined}
                 className={primaryButtonClass}
               >
                 <Named shown={primary.label} full={`${primary.label}: ${what}`} />
@@ -943,7 +1017,8 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
             ) : (
               <button
                 type="button"
-                aria-disabled={!primary || undefined}
+                data-yes
+                aria-disabled={!primary || guarded === top?.key || undefined}
                 onClick={() => act("yes", "press")}
                 className={primary?.type === "decide" && primary.danger ? dangerButtonClass : primaryButtonClass}
               >
@@ -966,7 +1041,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
               />
             </div>
           )}
-          <details className="group mt-1 hidden text-[var(--color-ink-500)] sm:block">
+          <details hidden={!top} className="group mt-1 hidden text-[var(--color-ink-500)] sm:block">
             <summary
               className={`-mx-2 inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-sm)] px-2 transition-colors duration-150 hover:bg-[var(--color-sage-100)] [&::-webkit-details-marker]:hidden ${focusRingClass}`}
             >
@@ -991,7 +1066,8 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
         </div>
       </footer>
       <p aria-live="polite" className="sr-only">
-        {said}
+        {/* A lost decision is read out until the next decision acknowledges it. */}
+        {lostText || said}
       </p>
     </dialog>
   );

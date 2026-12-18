@@ -763,7 +763,7 @@ const deck = (o: DeckOpt) => `<div class="pa-deck">
   <div class="dk-bar">${o.reason
     ? `<div class="dk-rs"><label class="pa-clab">Reason <span style="font-weight:400;text-transform:none;letter-spacing:normal">(optional, for your own notes)</span></label><textarea class="pa-in" rows="2">Wrong place</textarea><div class="pa-btns" style="margin-top:8px"><button type="button" class="pa-bs">Cancel</button><button type="button" class="pa-bd">Save</button></div></div>`
     : `<div class="dk-st">${o.status ?? '<span class="dk-h">Swipe right to approve, left to reject</span>'}</div>
-    <div class="dk-bt"${o.done ? ' style="visibility:hidden"' : ""}><button type="button" class="pa-bs">Reject</button><button type="button" class="pa-tl">Skip</button><button type="button" class="${o.danger ? "pa-bd" : "pa-bp"}">${o.yes ?? "Approve"}</button></div>`}</div>
+    ${o.done ? "" : `<div class="dk-bt"><button type="button" class="pa-bs">Reject</button><button type="button" class="pa-tl">Skip</button><button type="button" class="${o.danger ? "pa-bd" : "pa-bp"}">${o.yes ?? "Approve"}</button></div>`}`}</div>
 </div>`;
 const decided = (done: string, what: string, reason = false) =>
   `<span class="dk-tk">${ITICK}</span><span class="dk-dn">${done}<span class="dk-q${reason ? " dk-nar" : ""}"> · ${what}</span></span><button type="button" class="pa-tl dk-u">Undo</button>${reason ? '<button type="button" class="pa-tl">Add a reason</button>' : ""}`;

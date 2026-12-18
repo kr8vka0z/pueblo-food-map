@@ -291,6 +291,44 @@ describe("ReviewQueue deck", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("a failure for an item the refresh drops (superseded) is said on the status line and left out of the tally", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, results: [{ kind: "proposal", id: 1, ok: false, error: "stale", message: "This change was already out of date." }] }),
+    });
+    const { rerenderWith } = renderQueue({ v1: [PHONE] }, []);
+    press("Approve: New phone number for Eastside Pantry");
+    await wait(4000);
+    expect(statusLine()).toContain("Not approved");
+    rerenderWith({});
+    expect(statusLine()).toContain("Not approved: This change was already out of date.");
+    expect(within(deck()).getByText("Nothing to review.")).toBeDefined();
+  });
+
+  it("a focused card pushed back by a failed send hands focus to the card in front, and back when the refresh drops it", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, results: [{ kind: "proposal", id: 1, ok: false, error: "stale", message: "Out of date." }] }),
+    });
+    const { rerenderWith } = renderQueue({ v1: [PHONE], v2: [REPORT] }, []);
+    (deck().querySelector('[data-pos="0"]') as HTMLElement).focus();
+    fireEvent.keyDown(document.activeElement!, { key: "a" });
+    await wait(4000);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Eastside Pantry: New phone number");
+    rerenderWith({ v2: [REPORT] });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Westside Grocery: Public report “Hours are wrong or out of date”");
+  });
+
+  it("focus on the yes button follows to the next card's yes when it is a link", async () => {
+    renderQueue();
+    const yes = within(deck()).getByRole("button", { name: "Approve: New phone number for Eastside Pantry" });
+    yes.focus();
+    fireEvent.click(yes);
+    expect(document.activeElement).toBe(within(deck()).getByRole("link", { name: "Fix link: Website link broken for Eastside Pantry" }));
+  });
+
   it("a refresh that drops a decided item changes nothing on screen", async () => {
     const { rerenderWith } = renderQueue();
     press("Approve: New phone number for Eastside Pantry");

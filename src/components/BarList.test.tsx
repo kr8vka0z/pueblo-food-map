@@ -29,6 +29,29 @@ describe("BarList", () => {
     expect(screen.getByText("3 asks")).toBeDefined();
   });
 
+  // #992 slice C: a share list passes max 100 so a bar fills to its real
+  // share; the shared value column and the max change neither the order nor
+  // the values shown.
+  test.each([
+    { max: undefined, widths: ["100%", "50%", "0%"] },
+    { max: 100, widths: ["40%", "20%", "0%"] },
+  ])("max=$max: rows keep their order and values; bars scale to $widths", ({ max, widths }) => {
+    const { container } = render(
+      <BarList
+        items={[
+          { label: "Directions (drive)", value: 40, displayValue: "40%" },
+          { label: "Call", value: 20, displayValue: "20%" },
+          { label: "Share", value: 0, displayValue: "0%" },
+        ]}
+        max={max}
+        emptyMessage="none"
+      />,
+    );
+    const rows = [...container.querySelectorAll("li")];
+    expect(rows.map((li) => li.textContent)).toEqual(["Directions (drive)40%", "Call20%", "Share0%"]);
+    expect(rows.map((li) => (li.querySelector("span > span") as HTMLElement).style.width)).toEqual(widths);
+  });
+
   // #681's "most opened places" links each row to its edit page.
   test("an item with href renders its label as a link; one without stays plain text", () => {
     render(

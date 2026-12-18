@@ -33,7 +33,7 @@ export interface KpiDelta {
   /** null when there's nothing meaningful to compare (previousValue undefined, or both 0). */
   pct: number | null;
   direction: "up" | "down" | "flat";
-  /** true when previous was 0 and current is > 0 — "new" reads better than a meaningless "+Infinity%" or "+100%". */
+  /** true when previous was 0 and current is > 0 — "No earlier data" reads better than a meaningless "+Infinity%" or "+100%". */
   isNew: boolean;
 }
 
@@ -58,12 +58,13 @@ export function computeKpiDelta(value: number, previousValue: number | undefined
 
 function DeltaBadge({ delta }: { delta: KpiDelta }) {
   if (delta.isNew) {
-    return <span className="text-xs font-medium text-[var(--color-sage-700)]">new</span>;
+    return <span className="text-xs font-medium text-[var(--color-sage-700)]">No earlier data</span>;
   }
-  if (delta.pct === null) {
+  // A 0% change reads as words: a grey "0%" with no sign looked like a value (#992 slice C).
+  if (delta.pct === null || delta.pct === 0) {
     return <span className="text-xs text-[var(--color-ink-500)]">No change</span>;
   }
-  const color = delta.direction === "up" ? "text-[var(--color-sage-700)]" : delta.direction === "down" ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]";
+  const color = delta.direction === "up" ? "text-[var(--color-sage-700)]" : "text-[var(--color-danger)]";
   const sign = delta.pct > 0 ? "+" : "";
   return (
     <span className={`text-xs font-medium tabular-nums ${color}`}>
@@ -99,21 +100,15 @@ export default function KpiCard({ label, displayValue, value, previousValue, spa
     <div className={`${kpiTileClass} flex flex-col`}>
       <p className={tileLabelClass}>{label}</p>
       <div className="mt-auto pt-1">
-        {/* WHY flex-wrap and a real space after "about": two cards across a
-            360 px phone leave about 110 px, so the change drops under the
-            number and "about" may sit on its own line, instead of running past
-            the card's edge. */}
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <p className="text-2xl font-semibold tabular-nums text-[var(--color-ink-900)]">
-            {approximate && (
-              <>
-                <span className="text-sm font-normal text-[var(--color-ink-500)]">about</span>{" "}
-              </>
-            )}
-            {displayValue}
-          </p>
-          {previousValue !== undefined && <DeltaBadge delta={delta} />}
-        </div>
+        {/* WHY "about" and the change each on their own line: two cards across
+            a 360 px phone leave about 110 px, so "about 1,180 +14.3%" wrapped
+            differently in each card and the numbers in one row sat at
+            different heights (#992 slice C). Fixed lines keep every number in
+            a row on one line, and a card with no comparison keeps an empty
+            line so its number lines up with a neighbour that has one. */}
+        {approximate && <p className="text-sm text-[var(--color-ink-500)]">about</p>}
+        <p className="text-2xl font-semibold tabular-nums text-[var(--color-ink-900)]">{displayValue}</p>
+        <p className="min-h-4 text-xs leading-4">{previousValue !== undefined && <DeltaBadge delta={delta} />}</p>
         {sparkline && <Sparkline points={sparkline} />}
       </div>
     </div>

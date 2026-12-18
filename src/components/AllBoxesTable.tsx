@@ -36,9 +36,11 @@ import {
   tableLinkRowClass,
   tableWrapClass,
   tagClass,
+  tapLinkClass,
   type TagTone,
 } from "@/lib/adminCardStyles";
-import { inputClass } from "@/components/formClasses";
+import { inputClass, searchClearButtonClass, searchInputClass } from "@/components/formClasses";
+import { X } from "lucide-react";
 import AdminSegmented from "@/components/AdminSegmented";
 import { openRowLink } from "@/lib/rowLinkClick";
 
@@ -336,6 +338,14 @@ export default function AllBoxesTable({
     setSearch(next);
   }
 
+  // The clear x empties the box and leaves the cursor in it, ready to type.
+  function clearSearch() {
+    handleSearch("");
+    searchRef.current?.focus();
+  }
+
+  const hasFilters = statusFilter !== "all" || sponsorFilter !== "any" || search.trim() !== "";
+
   const statusCounts = useMemo(() => {
     const counts = new Map<StatusFilter, number>();
     for (const filter of STATUS_FILTERS) {
@@ -394,16 +404,23 @@ export default function AllBoxesTable({
           <label htmlFor="boxes-search" className={controlLabelClass}>
             Search boxes
           </label>
-          <input
-            ref={searchRef}
-            type="search"
-            id="boxes-search"
-            name="q"
-            value={search}
-            onChange={(e) => handleSearch(e.target.value)}
-            placeholder="Search by name, address or sponsor"
-            className={inputClass}
-          />
+          <div className="relative">
+            <input
+              ref={searchRef}
+              type="search"
+              id="boxes-search"
+              name="q"
+              value={search}
+              onChange={(e) => handleSearch(e.target.value)}
+              placeholder="Search by name, address or sponsor"
+              className={searchInputClass}
+            />
+            {search && (
+              <button type="button" aria-label="Clear search" onClick={clearSearch} className={searchClearButtonClass}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         <div>
           <AdminSegmented
@@ -435,9 +452,19 @@ export default function AllBoxesTable({
         </div>
       </div>
 
-      <p aria-live="polite" className="mb-2 text-sm tabular-nums text-[var(--color-ink-500)]">
-        Showing {filtered.length} of {entries.length} {entries.length === 1 ? "box" : "boxes"}
-      </p>
+      {/* The same count line and Reset as Places (#992): Reset puts the
+          search and every filter back, not the sort. -my-3 keeps its 48 tap
+          area from making the line taller when it appears. */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4">
+        <p aria-live="polite" className="text-sm tabular-nums text-[var(--color-ink-500)]">
+          Showing {filtered.length} of {entries.length} {entries.length === 1 ? "box" : "boxes"}
+        </p>
+        {hasFilters && (
+          <button type="button" onClick={clearFilters} className={`${tapLinkClass} -my-3 text-sm`}>
+            Reset
+          </button>
+        )}
+      </div>
 
       {/* Nothing matches: its own box, not a cell of the 720-wide table, so
           the message and Clear filters are never cut off on a phone. */}

@@ -68,6 +68,25 @@ describe("AllBoxesTable — empty states", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText("Search boxes"));
   });
+
+  // #992 D2-18: Reset beside the count whenever a filter or the search is on.
+  test("Reset beside the count clears the status, sponsor and search, keeping the sort", async () => {
+    const user = userEvent.setup();
+    render(<AllBoxesTable entries={[entryWithStatus("a", "ok", 1), entryWithStatus("b", "empty", 1)]} initialSort="name" />);
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "OK (1)" }));
+    await user.click(screen.getByRole("radio", { name: "Needs one" }));
+    await user.type(screen.getByLabelText("Search boxes"), "Box");
+    expect(screen.getByText("Showing 1 of 2 boxes")).toBeDefined();
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(screen.getByText("Showing 2 of 2 boxes")).toBeDefined();
+    expect(screen.getByLabelText("Search boxes")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "All (2)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "Any" })).toBeChecked();
+    expect(screen.getByLabelText(/^Sort$/)).toHaveValue("name");
+  });
 });
 
 describe("AllBoxesTable — row content", () => {

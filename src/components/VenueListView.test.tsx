@@ -11,7 +11,7 @@
  */
 
 import { describe, test, expect, vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VenueListView from "@/components/VenueListView";
 import type { AdminVenueRow } from "@/types/venue";
@@ -521,6 +521,7 @@ describe("VenueListView — an archived venue's name stays a link when it has a 
   });
 });
 
+// #992 D2-5: Source and Needs are labelled selects now, not chip rows.
 describe("VenueListView — source/lane filters (moved from /admin/flags)", () => {
   test("not shown when only one source/lane is present", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
@@ -531,7 +532,7 @@ describe("VenueListView — source/lane filters (moved from /admin/flags)", () =
         itemsByVenueId={{ "manual-abc": [makeUpdateProposal()].map(wrapProposal) }}
       />,
     );
-    expect(screen.queryByRole("button", { name: "All sources" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
   });
 
   test("filters rows by proposal source when To review is active and more than one source is present", async () => {
@@ -551,11 +552,11 @@ describe("VenueListView — source/lane filters (moved from /admin/flags)", () =
       />,
     );
 
-    // Source chips stay hidden on the default All places view to reduce clutter.
-    expect(screen.queryByRole("button", { name: "OpenStreetMap" })).toBeNull();
+    // The Source select stays hidden on the default All places view to reduce clutter.
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /To review/ }));
-    await user.click(screen.getByRole("button", { name: "OpenStreetMap" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "OpenStreetMap");
 
     expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
@@ -681,7 +682,7 @@ describe("VenueListView — source filter gains 'The public' (#675)", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /To review/ }));
-    await user.click(screen.getByRole("button", { name: "The public" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "The public");
 
     expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
@@ -706,5 +707,88 @@ describe("VenueListView — source filter gains 'The public' (#675)", () => {
 
     expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
+  });
+});
+
+// ─── #992: filters as selects, kept in the address, and one Reset ──────────
+
+describe("VenueListView — Source and Needs selects, and Reset (#992)", () => {
+  const venues = [
+    makeVenue({ id: "manual-abc", name: "Eastside Pantry", category: "pantry" }),
+    makeVenue({ id: "manual-xyz", name: "Westside Grocery", category: "grocery" }),
+  ];
+  const itemsByVenueId = {
+    // No triage lane: needs a human.
+    "manual-abc": [wrapProposal(makeUpdateProposal({ row: { ...makeUpdateProposal().row, source: "osm" } }))],
+    "manual-xyz": [
+      wrapProposal(
+        makeUpdateProposal({
+          row: { ...makeUpdateProposal().row, id: 2, source: "plentiful", target_venue_id: "manual-xyz", triage_lane: "likely_noise" },
+        } as Partial<ParsedProposal>),
+      ),
+    ],
+  };
+
+  test("an old chip link (?from=&lane=) selects the same filters, and a change goes back into the address", async () => {
+    window.history.replaceState(null, "", "/admin/places?show=review&from=osm&lane=needs_human");
+    const user = userEvent.setup();
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={itemsByVenueId}
+        initialShowReview
+        initialSourceFilter="osm"
+        initialLaneFilter="needs_human"
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Source" })).toHaveValue("osm");
+    expect(screen.getByRole("combobox", { name: "Needs" })).toHaveValue("needs_human");
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "Plentiful");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Needs" }), "Likely noise");
+
+    await waitFor(() => expect(window.location.search).toBe("?show=review&from=plentiful&lane=likely_noise"));
+    expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
+  });
+
+  test("Reset clears the search and every filter, in the list and the address", async () => {
+    window.history.replaceState(null, "", "/admin/places?show=review&from=osm&lane=needs_human&category=pantry&q=East");
+    const user = userEvent.setup();
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={itemsByVenueId}
+        initialShowReview
+        initialSourceFilter="osm"
+        initialLaneFilter="needs_human"
+        initialCategoryFilter="pantry"
+        initialQuery="East"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(screen.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("all");
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
+    expect(screen.getByText("Showing 2 of 2 places")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  test("the clear x empties the search box and keeps the cursor in it", async () => {
+    const user = userEvent.setup();
+    render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} initialQuery="East" />);
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(screen.getByLabelText("Search")).toHaveFocus();
+    expect(screen.getByText("Showing 2 of 2 places")).toBeDefined();
   });
 });

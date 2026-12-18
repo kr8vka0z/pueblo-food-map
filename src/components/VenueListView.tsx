@@ -70,10 +70,10 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
-import { inputClass } from "@/components/formClasses";
+import { inputClass, searchClearButtonClass, searchInputClass } from "@/components/formClasses";
 import {
   cardSlimClass,
   chipClass,
@@ -89,6 +89,7 @@ import {
   tableRowClass,
   tableWrapClass,
   tagClass,
+  tapLinkClass,
   type TagTone,
 } from "@/lib/adminCardStyles";
 import {
@@ -327,6 +328,11 @@ const VALID_CATEGORIES = new Set<string>(ALL_CATEGORIES);
 const VALID_LANES = new Set<string>(Object.keys(LANE_BADGE));
 const VALID_SOURCES = new Set<string>(["all", "public", ...Object.keys(SOURCE_BADGE)]);
 
+/** A filter select's options: the values present, plus the current one when an old link names one that is not (so the select still shows what is filtering). */
+function withCurrent<T extends string>(present: T[], current: T | "all"): T[] {
+  return current === "all" || present.includes(current as T) ? present : [...present, current as T];
+}
+
 function parseQuickFilter(initialShowReview: boolean, rawStatus?: string): QuickFilter {
   if (initialShowReview) return "to_review";
   if (rawStatus && VALID_QUICK_FILTERS.has(rawStatus)) return rawStatus as QuickFilter;
@@ -470,6 +476,12 @@ export default function VenueListView({
     setQuery(value);
   }
 
+  // The clear x empties the box and leaves the cursor in it, ready to type.
+  function clearSearch() {
+    handleQueryChange("");
+    searchRef.current?.focus();
+  }
+
   const rows: Row[] = useMemo(() => {
     const venueRows: Row[] = venues.map((venue) => ({
       kind: "venue",
@@ -575,13 +587,6 @@ export default function VenueListView({
     [quickFilter, sorted, sourceFilter, laneFilter],
   );
 
-  // Above the review queue, so its fixed bulk bar can never cover it.
-  const countLine = (margin: string) => (
-    <p className={`${margin} text-xs tabular-nums text-[var(--color-ink-400)]`}>
-      {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
-    </p>
-  );
-
   return (
     <div>
       {/* The Publish bar describes the table, so it hides with it (#992). */}
@@ -609,72 +614,31 @@ export default function VenueListView({
         })}
       </div>
 
-      {/* Source/AI-lane filters — shown only while reviewing (To review active,
-          or a source/lane filter already picked) so the default Places view
-          stays scannable on phones without 13 extra chips above row 1. */}
-      {showReviewSubfilters && presentSources.length > 1 && (
-        <div role="group" aria-label="Filter by source" className="mb-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleSourceFilter("all")}
-            aria-pressed={sourceFilter === "all"}
-            className={chipClass(sourceFilter === "all")}
-          >
-            All sources
-          </button>
-          {presentSources.map((source) => (
-            <button
-              key={source}
-              type="button"
-              onClick={() => handleSourceFilter(source)}
-              aria-pressed={sourceFilter === source}
-              className={chipClass(sourceFilter === source)}
-            >
-              {source === "public" ? "The public" : (SOURCE_BADGE[source as ProposalSourceValue]?.label ?? source)}
-            </button>
-          ))}
-        </div>
-      )}
-      {showReviewSubfilters && presentLanes.length > 1 && (
-        <div role="group" aria-label="Filter by lane" className="mb-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleLaneFilter("all")}
-            aria-pressed={laneFilter === "all"}
-            className={chipClass(laneFilter === "all")}
-          >
-            All lanes
-          </button>
-          {presentLanes.map((lane) => (
-            <button
-              key={lane}
-              type="button"
-              onClick={() => handleLaneFilter(lane)}
-              aria-pressed={laneFilter === lane}
-              className={chipClass(laneFilter === lane)}
-            >
-              {LANE_BADGE[lane].label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Search + category filter */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex-1">
+      {/* Search, Category and, while reviewing, Source and Needs: labelled
+          selects, not two more rows of unlabelled chips (#992). A select is
+          also shown whenever its filter is on, so no filter is ever hidden. */}
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="min-w-0 flex-1">
           <label htmlFor="venue-search" className={controlLabelClass}>
             Search
           </label>
-          <input
-            ref={searchRef}
-            id="venue-search"
-            name="q"
-            type="search"
-            value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
-            placeholder="Search by name or address"
-            className={inputClass}
-          />
+          <div className="relative">
+            <input
+              ref={searchRef}
+              id="venue-search"
+              name="q"
+              type="search"
+              value={query}
+              onChange={(e) => handleQueryChange(e.target.value)}
+              placeholder="Search by name or address"
+              className={searchInputClass}
+            />
+            {query && (
+              <button type="button" aria-label="Clear search" onClick={clearSearch} className={searchClearButtonClass}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         <div>
           <label htmlFor="venue-category-filter" className={controlLabelClass}>
@@ -695,9 +659,64 @@ export default function VenueListView({
             ))}
           </select>
         </div>
+        {showReviewSubfilters && (presentSources.length > 1 || sourceFilter !== "all") && (
+          <div>
+            <label htmlFor="venue-source-filter" className={controlLabelClass}>
+              Source
+            </label>
+            <select
+              id="venue-source-filter"
+              name="from"
+              value={sourceFilter}
+              onChange={(e) => handleSourceFilter(e.target.value as SourceFilter)}
+              className={inputClass}
+            >
+              <option value="all">All</option>
+              {withCurrent(presentSources, sourceFilter).map((source) => (
+                <option key={source} value={source}>
+                  {source === "public" ? "The public" : (SOURCE_BADGE[source as ProposalSourceValue]?.label ?? source)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {showReviewSubfilters && (presentLanes.length > 1 || laneFilter !== "all") && (
+          <div>
+            <label htmlFor="venue-lane-filter" className={controlLabelClass}>
+              Needs
+            </label>
+            <select
+              id="venue-lane-filter"
+              name="lane"
+              value={laneFilter}
+              onChange={(e) => handleLaneFilter(e.target.value as LaneFilterValue)}
+              className={inputClass}
+            >
+              <option value="all">All</option>
+              {withCurrent(presentLanes, laneFilter).map((lane) => (
+                <option key={lane} value={lane}>
+                  {LANE_BADGE[lane].label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {quickFilter === "to_review" && countLine("mb-3")}
+      {/* One count above the list in both modes, and one Reset that puts the
+          search and every filter back (#992). -my-3 keeps Reset's 48 tap
+          area from making the line taller when it appears. */}
+      <div className="mb-3 flex flex-wrap items-center gap-x-4">
+        <p aria-live="polite" className="text-sm tabular-nums text-[var(--color-ink-500)]">
+          Showing {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
+        </p>
+        {hasFilters && (
+          <button type="button" onClick={clearFilters} className={`${tapLinkClass} -my-3 text-sm`}>
+            Reset
+          </button>
+        )}
+      </div>
+
       {quickFilter === "to_review" ? (
         <div ref={queueRef}>
           <ReviewQueue
@@ -761,7 +780,6 @@ export default function VenueListView({
         </div>
       )}
 
-      {quickFilter !== "to_review" && countLine("mt-3")}
 
       {/* Below the list, folded (#992): used less than daily. It describes
           the table's Status column, so it hides with the table. */}

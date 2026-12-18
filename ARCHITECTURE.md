@@ -2134,17 +2134,24 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
 - **Refresh proposals (#390) — folded into the Places tab by #674.**
   `/admin/flags` now just redirects to `/admin/places?show=review`. See
   "Automated venue-refresh pipeline" above.
-- **Review queue on Places (#992).** Under `?show=review` the table gives
-  way to `ReviewQueue` (`src/components/ReviewQueue.tsx`): one group per
-  place, one row per pending item with its decision buttons. Approve,
-  Reject, Archive, Restore, Add as draft and Done never navigate: the row
-  turns into a stub with Undo, and `useReviewOutbox`
-  (`src/lib/useReviewOutbox.ts`) sends the decisions as one
-  `POST /api/admin/review/batch` (4 s after the last, at most 10 s after the
-  oldest, at once on pagehide, hidden tab or unmount with `keepalive`; 100
-  per request), then calls `router.refresh()` once. Decided rows are kept
-  in client state so they stay as stubs after the refresh. Fix link and a
-  public new-place suggestion still open their form pages.
+- **Review deck on Places (#992, #1004).** Under `?show=review`
+  `ReviewQueue` (`src/components/ReviewQueue.tsx`) opens a full-screen
+  `<dialog>` (`showModal()`) over the page: one card per pending item, in
+  the filtered groups' order, drawn by `ReviewListing.tsx` as the place's
+  listing with the change marked. The drag is `src/lib/useSwipeCard.ts`
+  (pure `releaseOutcome` / `releaseSpeed`, unit-tested). Approve, Reject,
+  Archive, Restore, Add as draft and Done never navigate: the card leaves,
+  and `useReviewOutbox` (`src/lib/useReviewOutbox.ts`) sends the decisions
+  as one `POST /api/admin/review/batch` (4 s after the last, at most 10 s
+  after the oldest, at once on pagehide, hidden tab or unmount with
+  `keepalive`; 100 per request), then calls `router.refresh()` once. The
+  deck is the items minus what the outbox holds (`deckOrder`), so the
+  refresh dropping a decided item changes nothing on screen; a failed item
+  comes back first with its message. Skip and its Undo are client state.
+  Add a reason takes a queued reject back out (`undo`) and decides it again
+  with the reason. Fix link, a public new-place suggestion, and the Edit
+  links in Details still open their pages, after `settle()`; X, Escape and
+  the back gesture also wait for `settle()`, then leave review mode.
 - **`/admin/boxes` — Blessing Boxes tab.** `AdminBoxesMap` (a small
   dedicated `react-map-gl` component, not the public `Map.tsx`) with pins
   colored by status, "Needs help now" / "Gone quiet" lists, an 8-week

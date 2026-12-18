@@ -91,7 +91,13 @@ import {
   type TagTone,
 } from "@/lib/adminCardStyles";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
-import { DISPLAY_STATUS_KEY, DISPLAY_STATUS_LABELS, formatLastVerified, type AdminDisplayStatus } from "@/lib/adminVenues";
+import {
+  DISPLAY_STATUS_KEY,
+  DISPLAY_STATUS_LABELS,
+  formatLastVerified,
+  type AdminDisplayStatus,
+  type VenueListRow,
+} from "@/lib/adminVenues";
 import { SOURCE_BADGE, LANE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
 import { openRowLink } from "@/lib/rowLinkClick";
@@ -103,7 +109,8 @@ import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
 import type { AdminVenueRow, VenueCategory } from "@/types/venue";
 
 interface VenueListViewProps {
-  venues: AdminVenueRow[];
+  /** The list's columns per place (toVenueListRows, adminVenues.ts); a place with pending items arrives as its full row. */
+  venues: VenueListRow[];
   /** displayStatusOf() per venue id (adminVenues.ts) — computed server-side; see this file's own header for why. */
   statusByVenueId: Record<string, AdminDisplayStatus>;
   /** Pending review items (proposals + public submissions) grouped by their target venue's id (includes restores and reports against a removed venue) — computed server-side, see this file's own header. */
@@ -177,7 +184,7 @@ function itemLane(item: ReviewItem): ReviewLane | null {
 // ─── Row model: a real venue, or a synthetic "Suggested new place" row ─────
 
 type Row =
-  | { kind: "venue"; venue: AdminVenueRow; items: ReviewItem[] }
+  | { kind: "venue"; venue: VenueListRow; items: ReviewItem[] }
   | { kind: "new"; item: ReviewItem };
 
 function newItemName(item: ReviewItem): string {
@@ -539,7 +546,9 @@ export default function VenueListView({
             name: rowName(row),
             address: rowAddress(row),
             href: row.kind === "venue" ? `/admin/venues/${row.venue.id}/edit` : newItemHref(row.item),
-            venue: row.kind === "venue" ? row.venue : undefined,
+            // Only places with pending items reach the queue, and the page
+            // sends those as full rows (toVenueListRows).
+            venue: row.kind === "venue" ? (row.venue as AdminVenueRow) : undefined,
             items: rowItems(row).filter(
               (item) =>
                 (sourceFilter === "all" || itemSourceFilterValue(item) === sourceFilter) &&

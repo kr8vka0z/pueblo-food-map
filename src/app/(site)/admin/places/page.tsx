@@ -89,7 +89,13 @@ import { headers } from "next/headers";
 import { getCloudflareContext } from "@/lib/cloudflareContext";
 import { getAdminDb } from "@/lib/adminDb";
 import { handlePageAuthError } from "@/lib/adminAuthErrors";
-import { summarizePublishChanges, displayStatusOf, buildPublishedVenueById, type AdminDisplayStatus } from "@/lib/adminVenues";
+import {
+  summarizePublishChanges,
+  displayStatusOf,
+  buildPublishedVenueById,
+  toVenueListRows,
+  type AdminDisplayStatus,
+} from "@/lib/adminVenues";
 import { isProductionWorker } from "@/lib/publishVenues";
 import { loadAdminNavCounts } from "@/lib/adminNavCounts";
 import { parseProposalRow, type ChangeProposalRow } from "@/lib/adminProposals";
@@ -223,7 +229,7 @@ export default async function PlacesPage({
           <PublishPanel summary={publishSummary} />
         )}
         <VenueListView
-          venues={venues}
+          venues={toVenueListRows(venues, itemsByVenueId)}
           statusByVenueId={statusByVenueId}
           itemsByVenueId={itemsByVenueId}
           addItems={addItems}

@@ -318,3 +318,38 @@ export function formatLastVerified(iso: string): string {
     timeZone: "UTC",
   }).format(date);
 }
+
+// ─── #992 P5: what the Places list is sent ──────────────────────────────────
+
+/** The columns the Places list renders (VenueListView); the rest stay on the server. */
+export type VenueListRow = Pick<
+  AdminVenueRow,
+  "id" | "name" | "category" | "address" | "status" | "accepts_snap" | "accepts_wic" | "last_verified"
+>;
+
+/**
+ * The venues prop for VenueListView: the list's columns for most places,
+ * but the FULL row for a place with pending review items, because the
+ * review queue's detail and public-card preview read every field. WHY: the
+ * page used to send all 26 columns of every row (hours JSON, notes...) into
+ * the browser payload for a list that shows eight.
+ */
+export function toVenueListRows(
+  venues: AdminVenueRow[],
+  itemsByVenueId: Record<string, readonly unknown[]>,
+): (VenueListRow | AdminVenueRow)[] {
+  return venues.map((v) =>
+    itemsByVenueId[v.id]?.length
+      ? v
+      : {
+          id: v.id,
+          name: v.name,
+          category: v.category,
+          address: v.address,
+          status: v.status,
+          accepts_snap: v.accepts_snap,
+          accepts_wic: v.accepts_wic,
+          last_verified: v.last_verified,
+        },
+  );
+}

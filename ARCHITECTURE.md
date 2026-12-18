@@ -473,7 +473,10 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
 - **Review:** the Places tab (`src/app/(site)/admin/places/page.tsx`,
   `VenueListView.tsx`'s "To review" column, `ProposalCard.tsx`,
   `api/admin/proposals/[id]/{approve,reject}`, #390, plus bulk
-  `approve-date-only`) — originally a standalone `/admin/flags` queue
+  `approve-date-only`, and `api/admin/review/batch`, #992, which runs up to
+  100 proposal and submission decisions in order through the same
+  `src/lib/adminReviewActions.ts` functions the single routes use, one
+  item's failure never stopping the rest) — originally a standalone `/admin/flags` queue
   (`ProposalsReviewView.tsx`), folded into Places by #674, which now
   redirects there — is the only HUMAN-facing code path that turns a
   real-change proposal into a `venues` mutation — the ingestion job's own

@@ -43,6 +43,8 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import DashboardPage from "@/app/(site)/admin/page";
+// #992: the status streams in inside Suspense (jsdom stays on the fallback), so the token tests await the async component itself.
+import { PublishBotStatus } from "@/components/PublishBotStatusBanner";
 
 function makeFakeDb() {
   const stmt = {
@@ -100,7 +102,7 @@ describe("DashboardPage (/admin) — publish-bot PR status banner (#598)", () =>
     });
     vi.stubGlobal("fetch", mockFetch);
 
-    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+    render(await PublishBotStatus());
 
     expect(await screen.findByText(/publish is stuck/i)).toBeDefined();
     expect(screen.getByText(/merge conflict/i)).toBeDefined();
@@ -114,6 +116,7 @@ describe("DashboardPage (/admin) — publish-bot PR status banner (#598)", () =>
     const mockFetch = vi.fn(async () => jsonResponse({ message: "rate limited" }, 500));
     vi.stubGlobal("fetch", mockFetch);
 
+    expect(await PublishBotStatus()).toBeNull();
     render(await DashboardPage({ searchParams: Promise.resolve({}) }));
 
     // #680: the page's own header greeting is now "Hi <name>" (issue #680's

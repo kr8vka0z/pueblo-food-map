@@ -1923,8 +1923,10 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   session read (`getAdminDb()`), then its D1 reads. Each D1 call is a round
   trip to the WNAM primary, so a page's reads run in one `Promise.all`, never
   one `await` after another (the venue edit page's only real dependencies are
-  the venue row and the suggestion lookup). The Dashboard's Cloudflare and
-  PostHog calls start in that same `Promise.all`. `admin/loading.tsx` shows the
+  the venue row and the suggestion lookup). The Dashboard awaits no outside
+  call before first paint (#992): its analytics come from a D1 snapshot read
+  in that same `Promise.all`, and the GitHub publish-bot status streams in
+  (see the Dashboard below). `admin/loading.tsx` shows the
   header (`AdminNavSkeleton`) plus bone-tinted shimmer skeleton blocks (with an
   `sr-only` "Loading…" status region) during client navigation (it also wraps
   `/admin/login`).
@@ -1994,6 +1996,20 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   SVG/CSS — no chart library. A Cloudflare API failure or missing token
   degrades ONLY the Visitors section to "unavailable right now"; every
   other section renders from D1 regardless.
+  **Analytics snapshot (#992).** The Visitors and map-usage sections
+  (`src/components/DashboardAnalyticsSections.tsx`) render from
+  `dashboard_snapshots` (migration `0029`, one row per section and period,
+  key `visitors:v1:30d` / `mapUsage:v1:30d`; the `v1` is bumped when a
+  payload type changes shape), read by `src/lib/dashboardSnapshot.ts`.
+  Under 1 hour old: used as is. 1 to 24 hours: shown with a quiet "Updated
+  <time>" and refreshed after the response (`ctx.waitUntil`). Older or
+  missing: both sections stream in live inside Suspense behind a skeleton,
+  together, because the map section's shares divide by Cloudflare's visitor
+  count. A refresh stores only the sections that came back, so an outage
+  never overwrites a good row. A missing table reads as no snapshot and the
+  write is dropped. The GitHub publish-bot banner also streams in (Suspense,
+  fallback nothing). Each render logs one `admin_dashboard_timing` line
+  (period, auth and D1 ms, fresh/stale/live, snapshot age; nothing personal).
 - **`/admin/places` — venue list** (`VenueListView`). All `venues` rows —
   draft, published, archived — filtered and searched entirely client-side
   (low hundreds of rows). Each row shows ONE status (#673, replacing an old

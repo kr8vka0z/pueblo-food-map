@@ -15,11 +15,8 @@
  * zero rows, every `.first()` to `{n: 0}`) rather than routing by exact SQL
  * text, same convention this file has always used — with zero rows
  * everywhere, every section lands on its own already-tested empty state.
- * CF_ANALYTICS_API_TOKEN is unset in the test environment, so
- * loadVisitorsAnalytics() returns null without ever calling fetch — the
- * Visitors section's own "unavailable" branch is what renders here (its
- * populated branch is covered by cfAnalytics.test.ts + KpiCard/BarList/
- * DailyBars' own render tests).
+ * The analytics sections' snapshot and live paths are covered by
+ * page.snapshot.test.tsx.
  */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -88,16 +85,9 @@ describe("DashboardPage (/admin) — auth guard", () => {
     render(await DashboardPage(noSearchParams()));
 
     expect(screen.getByText("Hi admin")).toBeDefined();
-    expect(screen.getByText("Visitors")).toBeDefined();
-    expect(screen.getByText("Visitor numbers are unavailable right now.")).toBeDefined();
-    // #681's own "Done when": "If PostHog is unreachable or the key is
-    // missing, only this section shows 'Usage numbers are unavailable right
-    // now'" — POSTHOG_PERSONAL_API_KEY is unset in the test environment
-    // (same convention as CF_ANALYTICS_API_TOKEN above), so this is the
-    // section's own "unavailable" branch; its populated branch is covered
-    // by posthogQuery.test.ts + KpiCard/BarList's own render tests.
-    expect(screen.getByText("What people do on the map")).toBeDefined();
-    expect(screen.getByText("Usage numbers are unavailable right now.")).toBeDefined();
+    // #992: with no snapshot the Visitors and map-usage sections stream in
+    // live inside Suspense, which jsdom leaves on its fallback. Their
+    // "unavailable" branches are covered by page.snapshot.test.tsx.
     expect(screen.getByText("Blessing boxes")).toBeDefined();
     expect(screen.getByText("Map data health")).toBeDefined();
     expect(screen.getByText("No automated data refresh has run yet.")).toBeDefined();

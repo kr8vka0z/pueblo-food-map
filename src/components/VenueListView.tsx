@@ -54,6 +54,10 @@
  * would ship its entire contents to the browser for no reason; the page
  * only ever hands this component the small per-id status strings it needs.
  *
+ * #992: while To review is on, the table gives way to ReviewQueue.tsx, a
+ * list with each item's decision buttons on it (one group per place, built
+ * from the same filtered, sorted rows), so approving never leaves this page.
+ *
  * The name links to /admin/venues/[id]/edit (src/app/(site)/admin/venues/[id]/edit/page.tsx),
  * where AddVenueForm and ArchiveVenueButton own the actual mutations. An
  * archived row's name stays plain text UNLESS it has a pending review item
@@ -92,6 +96,7 @@ import { SOURCE_BADGE, LANE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
 import { openRowLink } from "@/lib/rowLinkClick";
 import { summarizeSubmissionForRow } from "@/components/SubmissionCard";
+import ReviewQueue, { type ReviewGroup } from "@/components/ReviewQueue";
 import { renameMetaOf, reviewableDiffFields, reviewLaneOf } from "@/lib/adminProposals";
 import type { ProposalSourceValue, ReviewLane } from "@/lib/adminProposals";
 import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
@@ -513,6 +518,27 @@ export default function VenueListView({
 
   const showReviewSubfilters = quickFilter === "to_review" || sourceFilter !== "all" || laneFilter !== "all";
 
+  // #992: under To review the list is the review queue, one group per place
+  // holding only the items the source and lane filters let through.
+  const reviewGroups = useMemo<ReviewGroup[]>(
+    () =>
+      quickFilter !== "to_review"
+        ? []
+        : sorted.map((row) => ({
+            key: row.kind === "venue" ? row.venue.id : reviewItemKey(row.item),
+            name: rowName(row),
+            address: rowAddress(row),
+            href: row.kind === "venue" ? `/admin/venues/${row.venue.id}/edit` : newItemHref(row.item),
+            venue: row.kind === "venue" ? row.venue : undefined,
+            items: rowItems(row).filter(
+              (item) =>
+                (sourceFilter === "all" || itemSourceFilterValue(item) === sourceFilter) &&
+                (laneFilter === "all" || itemLane(item) === laneFilter),
+            ),
+          })),
+    [quickFilter, sorted, sourceFilter, laneFilter],
+  );
+
   return (
     <div>
       <StatusKey />
@@ -627,7 +653,17 @@ export default function VenueListView({
         </div>
       </div>
 
-      {sorted.length === 0 ? (
+      {quickFilter === "to_review" ? (
+        <ReviewQueue
+          groups={reviewGroups}
+          hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
+          onClearFilters={() => {
+            clearFilters();
+            setQuickFilter("to_review");
+          }}
+          onShowAll={() => handleQuickFilter("all")}
+        />
+      ) : sorted.length === 0 ? (
         <div className={emptyStateClass}>
           <p>{hasFilters ? "No places match your search or filters." : "No places yet."}</p>
           {hasFilters && (

@@ -2106,6 +2106,17 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
 - **Refresh proposals (#390) — folded into the Places tab by #674.**
   `/admin/flags` now just redirects to `/admin/places?show=review`. See
   "Automated venue-refresh pipeline" above.
+- **Review queue on Places (#992).** Under `?show=review` the table gives
+  way to `ReviewQueue` (`src/components/ReviewQueue.tsx`): one group per
+  place, one row per pending item with its decision buttons. Approve,
+  Reject, Archive, Restore, Add as draft and Done never navigate: the row
+  turns into a stub with Undo, and `useReviewOutbox`
+  (`src/lib/useReviewOutbox.ts`) sends the decisions as one
+  `POST /api/admin/review/batch` (4 s after the last, at most 10 s after the
+  oldest, at once on pagehide, hidden tab or unmount with `keepalive`; 100
+  per request), then calls `router.refresh()` once. Decided rows are kept
+  in client state so they stay as stubs after the refresh. Fix link and a
+  public new-place suggestion still open their form pages.
 - **`/admin/boxes` — Blessing Boxes tab.** `AdminBoxesMap` (a small
   dedicated `react-map-gl` component, not the public `Map.tsx`) with pins
   colored by status, "Needs help now" / "Gone quiet" lists, an 8-week

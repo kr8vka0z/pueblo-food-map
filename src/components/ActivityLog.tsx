@@ -164,7 +164,8 @@ function ActionLine({ item, dayYmd }: { item: ActivityItem; dayYmd: string }) {
               // The phone value is kept whole when it fits, but may wrap: it is
               // free text and can hold several numbers (#926).
               // A date reads as one unit ("Jul 18, 2026"), so it never breaks before its year.
-              const keep = (v: string) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? "whitespace-nowrap" : c.field === "phone" ? keepTogetherClass : "");
+              // Same test as showValue: only a value that IS a date, not a note that starts with one.
+              const keep = (v: string) => (/^\d{4}-\d{2}-\d{2}($|T\d{2}:\d{2})/.test(v) ? "whitespace-nowrap" : c.field === "phone" ? keepTogetherClass : "");
               return (
                 <li key={c.field} className="break-words">
                   <span className="font-medium">{fieldLabel(c.field)}</span>:{" "}

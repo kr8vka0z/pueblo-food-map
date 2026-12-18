@@ -90,7 +90,7 @@ export default async function EditEventPage({
           <h2 className={pageTitleClass}>Edit event</h2>
           {event === undefined ? (
             // null list = EventsList's shared "couldn't load / Retry" panel (Retry re-runs this page's read).
-            <EventsList events={null} />
+            <EventsList events={null} now="" />
           ) : event.status === "archived" ? (
             <div className={cardClass}>
               <p className="text-sm text-[var(--color-ink-700)]">

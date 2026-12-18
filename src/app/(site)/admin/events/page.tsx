@@ -31,7 +31,8 @@ import { adminPageMetadata } from "@/lib/site";
 
 export const metadata = adminPageMetadata("Events", "/admin/events");
 
-export default async function AdminEventsPage() {
+export default async function AdminEventsPage({ searchParams }: { searchParams?: Promise<{ show?: string }> } = {}) {
+  const { show } = searchParams ? await searchParams : {};
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
   const [events, navCounts, submissions] = await Promise.all([
     loadEventList(db).catch(() => null), // null = "couldn't load" state, see header
@@ -45,7 +46,9 @@ export default async function AdminEventsPage() {
       <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
         <h2 className={pageTitleClass}>Events</h2>
         <EventSubmissionsList items={submissions} />
-        <EventsList events={events} />
+        {/* key: a navigation that changes the address (the Events tab from
+            ?show=past) remounts the list, so its chips follow the address. */}
+        <EventsList key={show ?? ""} events={events} now={new Date().toISOString()} initialShow={show} />
       </main>
     </div>
   );

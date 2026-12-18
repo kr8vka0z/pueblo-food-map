@@ -65,7 +65,8 @@ describe("/admin/events", () => {
 
   test("lists events with an edit link to each", async () => {
     const d = db(true);
-    addEvent(d, "e1", "Turkey drive");
+    // A draft: the default view is Upcoming plus Drafts (#992), and this fixture's date is in the past.
+    addEvent(d, "e1", "Turkey drive", "draft");
     useDb(d);
     render(await AdminEventsPage());
     expect(screen.getByText("Turkey drive")).toBeInTheDocument();

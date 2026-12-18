@@ -17,6 +17,7 @@ function renderTable() {
   render(
     <EventsList
       events={[{ id: "evt-1", name: "Turkey drive", starts_at: "2026-11-20T17:00:00.000Z", ends_at: "2026-11-20T19:00:00.000Z", status: "published" }]}
+      now="2026-11-01T00:00:00.000Z"
     />,
   );
   const link = screen.getByRole("link", { name: "Turkey drive" });

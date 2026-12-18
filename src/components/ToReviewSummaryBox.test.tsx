@@ -90,7 +90,7 @@ describe("ToReviewSummaryBox — summary line", () => {
 
   test("shows the row count, the raw proposal count, and the raw submission count", () => {
     render(<ToReviewSummaryBox reviewRowCount={2} proposals={[makeUpdateProposal(), makeDateOnlyProposal()]} submissionCount={3} />);
-    expect(screen.getByText("2 to review · 2 from the data refresh, 3 from the public")).toBeDefined();
+    expect(screen.getByText("5 changes at 2 places · 2 from the data refresh, 3 from the public")).toBeDefined();
   });
 });
 

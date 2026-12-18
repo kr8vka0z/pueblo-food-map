@@ -16,15 +16,10 @@
  * else on the new Places tab a bulk action across every pending proposal
  * would make sense. Judgment call, not spec'd.
  *
- * `reviewRowCount` (places with something to review), `proposals.length`
- * (raw pending-proposal count, "from the data refresh"), and
- * `submissionCount` (raw pending-public-submission count, "from the
- * public" — #675) are reported separately rather than collapsed into one
- * number: a place can carry more than one pending item, and the two source
- * counts can legitimately overlap on the SAME row (e.g. a data-refresh
- * update proposal and a public closure report both targeting one venue), so
- * summing them would double-count that row while still under-counting the
- * two sources' own totals.
+ * The line reads "16 changes at 14 places · 11 from the data refresh, 5 from
+ * the public": the total counts items, so it is the sum of its parts (#992
+ * walk: a place total beside item parts read as a wrong sum), and the place
+ * count (`reviewRowCount`) follows it because a place can hold several items.
  *
  * Renders nothing when there's nothing pending — same "hide when empty"
  * convention WaitingToPublishBox already follows on this same page.
@@ -81,6 +76,7 @@ export default function ToReviewSummaryBox({
   const one = dateOnlyIds.length === 1;
   const allOrCount = one ? "1" : dateOnlyIds.length < BULK_APPROVE_MAX_IDS ? `all ${dateOnlyIds.length}` : String(BULK_APPROVE_MAX_IDS);
   const updatesWord = one ? "update" : "updates";
+  const changes = proposals.length + submissionCount;
 
   if (reviewRowCount === 0) return null;
 
@@ -133,7 +129,8 @@ export default function ToReviewSummaryBox({
     <div className={cardSlimClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold tabular-nums text-[var(--color-ink-700)]">
-          {reviewRowCount} to review · {proposals.length} from the data refresh, {submissionCount} from the public
+          {changes} {changes === 1 ? "change" : "changes"} at {reviewRowCount} {reviewRowCount === 1 ? "place" : "places"} ·{" "}
+          {proposals.length} from the data refresh, {submissionCount} from the public
         </p>
         {dateOnlyIds.length > 0 && (
           <button

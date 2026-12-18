@@ -2032,7 +2032,8 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   (a "last checked" bump alone never flags a place), never true for a
   blessing box (boxes are live without publishing) or on staging (which can
   never Publish — `isProductionWorker()`, `publishVenues.ts`). A status key
-  above the table explains all four in plain language. Read-only itself;
+  in a fold below the list explains all five tags (these four and Suggested
+  new place) in plain language. Read-only itself;
   each row's NAME is the link to its edit page (#672) — an archived row's
   name stays plain text (editing an archived venue 409s). A "Live · edits
   waiting" place's edit page shows a "Waiting to publish" box: every

@@ -31,6 +31,7 @@ import { useRouter } from "next/navigation";
 import { BULK_APPROVE_MAX_IDS, isDateOnlyUpdateProposal } from "@/lib/adminProposals";
 import type { ParsedProposal } from "@/lib/adminProposals";
 import { pluralize } from "@/lib/pluralize";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import { cardSlimClass, secondaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
 
@@ -136,7 +137,7 @@ export default function ToReviewSummaryBox({
               turns on To review, scrolls the queue's heading to the top and
               focuses it (VenueListView); scroll={false} so the framework's own
               scroll to the top of the page doesn't undo that. */}
-          <Link href="/admin/places?show=review" scroll={false} className={secondaryButtonClass}>
+          <Link href={PLACES_REVIEW_HREF} scroll={false} className={secondaryButtonClass}>
             Review {pluralize(reviewRowCount, "place")}
           </Link>
           {dateOnlyIds.length > 0 && (

@@ -20,6 +20,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { BOXES_REVIEW_HREF, useReviewLinkJump } from "@/lib/useReviewLinkJump";
 import { NEEDS_HELP_STATUSES, type BoxHealthEntry, type BoxHealthStatus } from "@/lib/boxHealth";
 import type { BoxReviewSummary } from "@/lib/adminBoxes";
 import {
@@ -270,14 +271,14 @@ export default function AllBoxesTable({
   const [search, setSearch] = useState(initialSearch);
   const searchRef = useRef<HTMLInputElement>(null);
   const countRef = useRef<HTMLParagraphElement>(null);
+  // "Review N boxes" (BoxesToReviewBox) brings the count line to the top and focuses it.
+  const noteListAddress = useReviewLinkJump(BOXES_REVIEW_HREF, statusFilter === "review", () => countRef.current);
 
   const searchParams = useSearchParams();
   const searchKey = searchParams ? searchParams.toString() : null;
   const prevSearchKey = useRef(searchKey);
   const pendingWrittenSearch = useRef<string | null>(null);
   const didInteract = useRef(false);
-  const focusList = useRef(false);
-  const [jumpTick, setJumpTick] = useState(0);
 
   // Sync when client-side navigation changes the live URL query (e.g. clicking
   // "Review N boxes" -> /admin/boxes?show=review or the Blessing Boxes nav tab
@@ -294,37 +295,12 @@ export default function AllBoxesTable({
     const nextStatus = parseBoxStatus(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
     // Arriving in To review from the summary box's Review link: the list
     // jumps into view once it shows (the effect below).
-    focusList.current = nextStatus === "review" && (focusList.current || statusFilter !== "review");
+    noteListAddress(nextStatus === "review", statusFilter === "review");
     setStatusFilter(nextStatus);
     setSponsorFilter(parseBoxSponsor(searchParams.get("sponsor") ?? undefined));
     setSort(parseBoxSort(searchParams.get("sort") ?? undefined));
     setSearch(searchParams.get("q") ?? "");
-  }, [searchKey, searchParams, statusFilter]);
-
-  // The Review link lives outside this component, and pressed while To review
-  // is already on it leads to the same address, which changes nothing this
-  // list can see. So a press on it (one the link handles itself, hence
-  // defaultPrevented) asks for the jump directly.
-  useEffect(() => {
-    function onClick(e: MouseEvent) {
-      if (!e.defaultPrevented || !(e.target instanceof Element)) return;
-      if (!e.target.closest('a[href="/admin/boxes?show=review"]')) return;
-      focusList.current = true;
-      setJumpTick((n) => n + 1);
-    }
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, []);
-
-  // On a phone the list starts a screen below the summary box: the count line
-  // goes to the top of the screen and takes focus. Instant, never animated;
-  // the link passes scroll={false} so the framework doesn't undo it.
-  useEffect(() => {
-    if (statusFilter !== "review" || !focusList.current) return;
-    focusList.current = false;
-    countRef.current?.focus({ preventScroll: true });
-    countRef.current?.scrollIntoView?.({ block: "start" });
-  }, [statusFilter, jumpTick]);
+  }, [searchKey, searchParams, statusFilter, noteListAddress]);
 
   useEffect(() => {
     if (!didInteract.current || typeof window === "undefined") return;

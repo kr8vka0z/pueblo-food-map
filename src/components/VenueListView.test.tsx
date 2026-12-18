@@ -14,6 +14,7 @@ import { describe, test, expect, vi } from "vitest";
 import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VenueListView from "@/components/VenueListView";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import type { AdminVenueRow } from "@/types/venue";
 import type { AdminDisplayStatus } from "@/lib/adminVenues";
 import type { ParsedProposal } from "@/lib/adminProposals";
@@ -895,7 +896,7 @@ describe("VenueListView — Needs filter and jumps (#992 walk)", () => {
       render(
         <>
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- stands in for the summary box's Link, which handles its own click */}
-          <a href="/admin/places?show=review" onClick={(e) => e.preventDefault()}>
+          <a href={PLACES_REVIEW_HREF} onClick={(e) => e.preventDefault()}>
             Review 2 places
           </a>
           <VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />

@@ -70,6 +70,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PLACES_REVIEW_HREF, useReviewLinkJump } from "@/lib/useReviewLinkJump";
 import { ChevronDown, X } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
@@ -389,28 +390,16 @@ export default function VenueListView({
   const prevSearchKey = useRef(searchKey);
   const pendingWrittenSearch = useRef<string | null>(null);
   const didInteract = useRef(false);
-  const focusQueue = useRef(false);
-  const [jumpTick, setJumpTick] = useState(0);
   const queueRef = useRef<HTMLDivElement>(null);
   // The ?show=review arrival jump happens once per page load: the queue jumps
   // when it mounts, and a later To review chip press remounts it, so every
   // filter change turns the jump off for good.
   const [arrivalJump, setArrivalJump] = useState(initialShowReview);
 
-  // The summary box's Review link lives outside this component, and pressed
-  // while To review is already on it leads to the same address, which changes
-  // nothing this list can see. So a press on it (one the link handles itself,
-  // hence defaultPrevented) asks for the jump directly.
-  useEffect(() => {
-    function onClick(e: MouseEvent) {
-      if (!e.defaultPrevented || !(e.target instanceof Element)) return;
-      if (!e.target.closest('a[href="/admin/places?show=review"]')) return;
-      focusQueue.current = true;
-      setJumpTick((n) => n + 1);
-    }
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, []);
+  // "Review N places" (ToReviewSummaryBox) brings the queue's heading to the top and focuses it.
+  const noteQueueAddress = useReviewLinkJump(PLACES_REVIEW_HREF, quickFilter === "to_review", () =>
+    queueRef.current?.querySelector<HTMLElement>("h3"),
+  );
 
   useEffect(() => {
     if (!searchParams || searchKey === null || prevSearchKey.current === searchKey) return;
@@ -425,24 +414,13 @@ export default function VenueListView({
     const nextQuick = parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
     // Arriving in To review from a link on this page (the summary box's
     // Review button): focus goes to the queue's heading once it shows.
-    focusQueue.current = nextQuick === "to_review" && (focusQueue.current || quickFilter !== "to_review");
+    noteQueueAddress(nextQuick === "to_review", quickFilter === "to_review");
     setQuickFilter(nextQuick);
     setSourceFilter(parseSourceFilter(searchParams.get("from") ?? undefined));
     setCategoryFilter(parseCategoryFilter(searchParams.get("category") ?? undefined));
     setLaneFilter(parseLaneFilter(searchParams.get("lane") ?? undefined));
     setQuery(searchParams.get("q") ?? "");
-  }, [searchKey, searchParams, quickFilter]);
-
-  useEffect(() => {
-    if (quickFilter !== "to_review" || !focusQueue.current) return;
-    focusQueue.current = false;
-    // Scrolled here, not by the link: on a phone the queue starts a screen
-    // below the box (the links pass scroll={false} so the framework's own
-    // scroll to the top doesn't undo this). Instant, never animated.
-    const heading = queueRef.current?.querySelector<HTMLElement>("h3");
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView?.({ block: "start" });
-  }, [quickFilter, jumpTick]);
+  }, [searchKey, searchParams, quickFilter, noteQueueAddress]);
 
   // Mirror user filter changes into the URL so Back and shared links reproduce
   // the exact view without triggering a server round-trip on every click/keystroke.

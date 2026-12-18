@@ -18,6 +18,7 @@
 
 import Link from "next/link";
 import { pluralize } from "@/lib/pluralize";
+import { BOXES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import { cardSlimClass, secondaryButtonClass } from "@/lib/adminCardStyles";
 
 export interface BoxesToReviewBoxProps {
@@ -50,7 +51,7 @@ export default function BoxesToReviewBox({
         {/* #992: the same first button as the Places summary box, saying what
             it shows. The list scrolls its count line to the top and focuses it
             (AllBoxesTable); scroll={false} so the framework doesn't undo that. */}
-        <Link href="/admin/boxes?show=review" scroll={false} className={secondaryButtonClass}>
+        <Link href={BOXES_REVIEW_HREF} scroll={false} className={secondaryButtonClass}>
           Review {reviewingBoxCount} {reviewingBoxCount === 1 ? "box" : "boxes"}
         </Link>
       </div>

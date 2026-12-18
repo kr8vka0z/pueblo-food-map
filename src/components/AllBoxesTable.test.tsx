@@ -10,6 +10,7 @@ import { describe, expect, test, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AllBoxesTable from "@/components/AllBoxesTable";
+import { BOXES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import type { BoxHealthEntry, BoxHealthStatus } from "@/lib/boxHealth";
 import type { BoxReviewSummary } from "@/lib/adminBoxes";
 
@@ -372,7 +373,7 @@ describe("AllBoxesTable — Review link and Reset focus (#992 walk)", () => {
       render(
         <>
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- stands in for the summary box's Link, which handles its own click */}
-          <a href="/admin/boxes?show=review" onClick={(e) => e.preventDefault()}>
+          <a href={BOXES_REVIEW_HREF} onClick={(e) => e.preventDefault()}>
             Review 1 box
           </a>
           <AllBoxesTable entries={entries} reviewByVenueId={reviewByVenueId} initialShowReview />

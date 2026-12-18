@@ -533,17 +533,23 @@ export async function findHostSubscription(db: D1Database, venueId: string, emai
  * called after findHostSubscription() above has already confirmed no row
  * exists (an admin-vouched host starts ALREADY confirmed, per the task's
  * own spec — no double opt-in the way there is for an adopter/giver).
+ *
+ * Also returns the unsubscribe token it bound, for the welcome email: a
+ * plain INSERT (no ON CONFLICT), so once the batch commits the bound token
+ * IS the stored one, and the route needs no read-back.
  */
 export function insertHostSubscriptionStatement(
   db: D1Database,
   input: { venueId: string; email: string; lang: Locale },
   now: Date = new Date(),
-): ReturnType<D1Database["prepare"]> {
-  return db
+): { statement: ReturnType<D1Database["prepare"]>; unsubscribeToken: string } {
+  const unsubscribeToken = randomHexToken();
+  const statement = db
     .prepare(
       "INSERT INTO alert_subscriptions (role, venue_id, email, confirm_token, unsubscribe_token, confirmed_at, created_at, lang) VALUES ('host', ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(input.venueId, input.email, randomHexToken(), randomHexToken(), now.toISOString(), now.toISOString(), input.lang);
+    .bind(input.venueId, input.email, randomHexToken(), unsubscribeToken, now.toISOString(), now.toISOString(), input.lang);
+  return { statement, unsubscribeToken };
 }
 
 /**

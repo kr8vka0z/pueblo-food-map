@@ -15,7 +15,7 @@
  */
 
 import { loadLatestCheckinPerBox } from "@/lib/blessingBoxes";
-import { loadApprovedAdopterNamesForVenues, type AdminBoxAdopterRow } from "@/lib/boxAdopters";
+import type { AdminBoxAdopterRow } from "@/lib/boxAdopters";
 import type { AdminBoxPhotoRow } from "@/lib/boxPhotos";
 import { computeBoxHealth, type BoxHealthCheckin, type BoxHealthEntry } from "@/lib/boxHealth";
 
@@ -37,6 +37,32 @@ export const SELECT_BOX_VENUES_SQL = `
 `;
 
 /**
+ * Every approved adopter name for the boxes SELECT_BOX_VENUES_SQL returns,
+ * oldest first. Admin-only sibling of boxAdopters.ts's
+ * loadApprovedAdopterNamesForVenues (shared with public routes, left alone):
+ * it picks its boxes with the same filter as a subselect instead of a
+ * venue-id list, so it can run beside the venues read instead of after it.
+ */
+export const SELECT_ALL_APPROVED_ADOPTER_NAMES_SQL = `
+  SELECT venue_id, display_name
+  FROM box_adopters
+  WHERE status = 'approved'
+    AND venue_id IN (SELECT id FROM venues WHERE category = 'blessing_box' AND status != 'archived')
+  ORDER BY created_at ASC
+`;
+
+async function loadAllApprovedAdopterNames(db: D1Database): Promise<Map<string, string[]>> {
+  const result = await db.prepare(SELECT_ALL_APPROVED_ADOPTER_NAMES_SQL).all<{ venue_id: string; display_name: string }>();
+  const byVenue = new Map<string, string[]>();
+  for (const row of result.results ?? []) {
+    const existing = byVenue.get(row.venue_id);
+    if (existing) existing.push(row.display_name);
+    else byVenue.set(row.venue_id, [row.display_name]);
+  }
+  return byVenue;
+}
+
+/**
  * Every in-service box's health entry — cheap at Pueblo's real box count (a
  * handful today; see AGENTS.md's Blessing Boxes section), so no pagination.
  * `venues` is allowed to throw on failure (same convention every other core
@@ -47,21 +73,19 @@ export const SELECT_BOX_VENUES_SQL = `
  * this panel.
  */
 export async function loadBoxHealthEntries(db: D1Database, now: Date = new Date()): Promise<BoxHealthEntry[]> {
-  const venuesResult = await db.prepare(SELECT_BOX_VENUES_SQL).all<BoxVenueRow>();
-  const venues = venuesResult.results ?? [];
-  if (venues.length === 0) return [];
-
-  const venueIds = venues.map((v) => v.id);
-  const [latestByVenue, adopterNamesByVenue] = await Promise.all([
+  // All three reads start together: the two side reads are keyed by venue id
+  // in JS below rather than by an IN list of the venue rows, so neither waits
+  // on the venues read (one D1 round trip instead of two).
+  const [venuesResult, latestByVenue, adopterNamesByVenue] = await Promise.all([
+    db.prepare(SELECT_BOX_VENUES_SQL).all<BoxVenueRow>(),
     loadLatestCheckinPerBox(db),
-    // #568 item 7: loadApprovedAdopterNamesForVenues chunks past D1's
-    // 100-bound-param ceiling itself now (see that function's own header) —
-    // this call site no longer needs to reason about the limit at all.
     // Best-effort (degrades to no sponsor data) rather than throwing,
     // matching the "one missing table must never break this panel" posture
     // above.
-    loadApprovedAdopterNamesForVenues(db, venueIds).catch(() => new Map<string, string[]>()),
+    loadAllApprovedAdopterNames(db).catch(() => new Map<string, string[]>()),
   ]);
+  const venues = venuesResult.results ?? [];
+  if (venues.length === 0) return [];
 
   return venues.map((venue) => {
     const latest = latestByVenue.get(venue.id);

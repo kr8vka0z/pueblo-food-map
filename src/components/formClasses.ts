@@ -11,8 +11,9 @@
  *   inputClass               inputBase + inputBorder(false), for a box that is never marked wrong
  *   searchInputClass         inputClass for a list's search box, without the browser's own clear x
  *   searchClearButtonClass   the 48 by 48 clear x inside that box (ink 500)
- *   labelClass, errorClass   the label above a field and the red line under it
+ *   labelClass, errorClass   the label above a field and the red line under it (a row: alert icon, then words)
  *   hintClass                the "(optional)" hint inside a label, ink 400 (DESIGN.md Forms)
+ *   hintLineClass            a 12 px ink 400 guidance line under a field or a heading
  *   requiredMarkClass        the red star after a required field's label (aria-hidden; the field says aria-required)
  *   fieldGroupClass          the hairline box around a <fieldset> of related fields
  *   checkboxRowClass         a 48 tall <label> row around a tick box and its words, sage 100 under the pointer
@@ -39,7 +40,9 @@ export const inputBase =
   "block w-full min-h-12 rounded-[var(--radius-md)] border px-3 py-2 text-base md:text-sm text-[var(--color-ink-900)] " +
   // #534: --color-ink-300 undefined — DESIGN.md documents ink-400 as the
   // placeholder-text token.
-  "bg-white placeholder:text-[var(--color-ink-400)] " +
+  // A disabled box (a removed place's form) takes the bone 100 fill: bg-white
+  // overrides the browser's own greyed look, so it would read as editable.
+  "bg-white disabled:cursor-not-allowed disabled:bg-[var(--color-bone-100)] placeholder:text-[var(--color-ink-400)] " +
   "focus-visible:outline-none focus-visible:ring-2";
 // WHY ink 400 and not bone 300: a text box's edge is the only thing that
 // shows where to type, so it needs the 3:1 non-text floor (ink 400 is 5.9:1
@@ -65,9 +68,12 @@ export const searchClearButtonClass =
   PRESS_FEEDBACK +
   " " +
   focusRingClass;
-export const errorClass = "mt-1 text-xs text-[var(--color-danger)]";
+// A row, so the alert icon the public forms use can sit before the words
+// (#992; text alone lays out the same). text-pretty: no lone "90." on a line.
+export const errorClass = "mt-1 flex items-start gap-1.5 text-pretty text-xs text-[var(--color-danger)]";
 export const labelClass = "block text-sm font-medium text-[var(--color-ink-700)] mb-1";
 export const hintClass = "font-normal text-[var(--color-ink-400)]";
+export const hintLineClass = "text-xs text-[var(--color-ink-400)]";
 export const requiredMarkClass = "text-[var(--color-danger)]";
 
 export const fieldGroupClass = "rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] p-4";
@@ -110,11 +116,13 @@ export const saveRowClass = "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2"
  * border image (a 1 px bone 200 line over white, `fill`) pushed 100vmax out
  * to each side. WHY a border image: what it draws outside the box is ink
  * overflow, so it never makes the page scroll sideways, and unlike a 100vmax
- * box-shadow it can carry the 1 px line along with the white.
+ * box-shadow it can carry the 1 px line along with the white. `save-bar` is
+ * a hook with no styles of its own: a two-column page (formWithSidePanelBodyClass)
+ * uses it to stop the white at the form's column.
  */
 export function saveBarClass(dirty: boolean): string {
   return (
-    "-mx-4 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 " +
+    "save-bar -mx-4 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 " +
     (dirty
       ? "sticky bottom-0 z-10 border-[var(--color-bone-200)] bg-white [@media(max-height:480px)]:static " +
         "sm:[border-image:linear-gradient(var(--color-bone-200)_1px,white_0)_fill_1/1px_0_0/0_100vmax]"

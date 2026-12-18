@@ -556,12 +556,12 @@ function LinkHealthDetails({ diff }: { diff: ProposedDiff }) {
     <p className="mt-2 text-sm text-[var(--color-ink-700)]">
       {deadUrl ? (
         <>
-          This venue&apos;s website ({renderFieldValue("url", deadUrl)}) returned{" "}
+          This place&rsquo;s website ({renderFieldValue("url", deadUrl)}) returned{" "}
           {httpStatus ?? "an error"} on the last check
           {checkedAt ? `, ${formatSubmittedAt(checkedAt)}` : ""}.
         </>
       ) : (
-        "This venue's website was flagged as unreachable on the last check."
+        "This place’s website was flagged as unreachable on the last check."
       )}
     </p>
   );
@@ -968,7 +968,7 @@ function ProposalPreview({
       )}
       {isRemove && previewVenue && (
         <p className="mt-2 text-sm font-medium text-[var(--color-clay-700)]">
-          This venue will no longer appear on the public map.
+          This place will no longer appear on the public map.
         </p>
       )}
     </div>

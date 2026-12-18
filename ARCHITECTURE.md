@@ -296,7 +296,7 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
   `venue_observations` (migration `0021`) records what a source said about one
   field of one venue and when, apart from the published record: fetch rows
   from the refresh job, and **pins** — source `venue_direct`, written when an
-  admin saves the edit form with "The venue told us" ticked (PATCH
+  admin saves the edit form with "The place told us" ticked (PATCH
   `/api/admin/venues/[id]`, `pinWrites` in `adminVenueEditSql.ts`: the
   hours/contact fields the save changed, or every filled one if none did;
   never for blessing boxes). The newest pin per (venue, field) is live. A

@@ -71,3 +71,35 @@ describe("AddVenueForm — PATCH 409 (archived venue, #568 item 1)", () => {
     expect(await screen.findByText(/can’t be edited right now/i)).toBeDefined();
   });
 });
+
+// #992: the red box sits at the top of the form, often screens above the
+// stuck save bar that was pressed; every refused save must move focus to it.
+describe("AddVenueForm — a refused save moves focus to the red box (#992)", () => {
+  test.each([
+    ["409", () => mockFetch.mockResolvedValueOnce({ status: 409, json: async () => ({ error: "archived", message: "Refused." }) })],
+    ["500", () => mockFetch.mockResolvedValueOnce({ status: 500, json: async () => ({}) })],
+    ["a thrown fetch", () => mockFetch.mockRejectedValueOnce(new Error("offline"))],
+  ])("%s", async (_name, arrange) => {
+    arrange();
+    const user = userEvent.setup();
+    render(<AddVenueForm venueId="manual-abc" />);
+    await fillRequiredFields(user);
+
+    await user.click(screen.getByRole("button", { name: /Save changes/i }));
+
+    const alert = await screen.findByRole("alert");
+    await vi.waitFor(() => expect(document.activeElement).toBe(alert));
+  });
+});
+
+describe("AddVenueForm — a removed place is read-only (#992)", () => {
+  test("every field is off and there is no save control", () => {
+    render(<AddVenueForm venueId="manual-abc" initialValues={{ name: "Old Pantry", category: "pantry" }} readOnly />);
+
+    expect(screen.queryByRole("button", { name: /Save changes/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Cancel/i })).toBeNull();
+    expect(screen.getByLabelText(/^Name/i).matches(":disabled")).toBe(true);
+    expect(screen.getByLabelText(/^Address/i).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: /Find location/i }).matches(":disabled")).toBe(true);
+  });
+});

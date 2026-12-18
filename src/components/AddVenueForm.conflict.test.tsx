@@ -79,7 +79,7 @@ describe("AddVenueForm — expectedUpdatedAt threading (#265)", () => {
     render(<AddVenueForm expectedUpdatedAt="2026-01-01T00:00:00.000Z" />);
     await fillRequiredFields(user);
 
-    await user.click(screen.getByRole("button", { name: /Add venue/i }));
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const [, init] = mockFetch.mock.calls[0] as [string, RequestInit];

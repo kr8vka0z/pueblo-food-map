@@ -61,8 +61,13 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 vi.mock("@/components/AddVenueForm", () => ({
-  default: (props: { venueId?: string; initialValues?: { name?: string } }) => (
-    <div data-testid="add-venue-form-stub" data-venue-id={props.venueId} data-name={props.initialValues?.name} />
+  default: (props: { venueId?: string; initialValues?: { name?: string }; readOnly?: boolean }) => (
+    <div
+      data-testid="add-venue-form-stub"
+      data-venue-id={props.venueId}
+      data-name={props.initialValues?.name}
+      data-read-only={String(props.readOnly === true)}
+    />
   ),
 }));
 
@@ -83,7 +88,7 @@ vi.mock("@/components/BoxCheckinsAdminPanel", () => ({
   ),
 }));
 
-import EditVenuePage from "@/app/(site)/admin/venues/[id]/edit/page";
+import EditVenuePage, { generateMetadata } from "@/app/(site)/admin/venues/[id]/edit/page";
 import { forbidden, notFound } from "next/navigation";
 import { logAdminAuthFailure } from "@/lib/logger";
 
@@ -168,6 +173,34 @@ describe("EditVenuePage — auth guard, not-found, and prop wiring", () => {
     expect(screen.getByTestId("archive-button-stub").getAttribute("data-already-archived")).toBe("true");
     // Nothing dangerous is left on a removed place, so no Danger zone heading over the line.
     expect(screen.queryByRole("heading", { name: "Danger zone" })).toBeNull();
+  });
+
+  // #992: a removed place can't be changed, so its form is read-only and its title says Removed.
+  test("an archived venue gets a read-only form and the Removed tag", async () => {
+    mockDbReturning(makeRow({ status: "archived" }));
+
+    render(
+      await EditVenuePage({
+        params: Promise.resolve({ id: "manual-abc" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(screen.getByTestId("add-venue-form-stub").getAttribute("data-read-only")).toBe("true");
+    expect(screen.getByText("Removed")).toBeDefined();
+  });
+
+  test("a live-path venue's form is editable", async () => {
+    mockDbReturning(makeRow());
+
+    render(
+      await EditVenuePage({
+        params: Promise.resolve({ id: "manual-abc" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(screen.getByTestId("add-venue-form-stub").getAttribute("data-read-only")).toBe("false");
   });
 
   test("no venue with that id -> notFound() fires", async () => {
@@ -258,8 +291,27 @@ describe("EditVenuePage — blessing box check-ins panel (slice 2)", () => {
       }),
     );
 
-    expect(screen.getByText("Check-ins")).toBeDefined();
+    // A heading, not plain text: the #992 jump link under the title also says Check-ins.
+    expect(screen.getByRole("heading", { level: 3, name: "Check-ins" })).toBeDefined();
     expect(screen.getByTestId("box-checkins-panel-stub").getAttribute("data-count")).toBe("3");
+  });
+
+  // #992: the map link only shows for a place the public map really serves. A draft
+  // missing from the published snapshot has no map page; a box is live with no Publish.
+  test.each([
+    ["a draft place not in the published snapshot", makeRow({ id: "manual-not-published" }), false],
+    ["a blessing box", makeRow({ id: "manual-not-published", category: "blessing_box" }), true],
+  ])("See it on the map: %s -> shown %s", async (_name, row, shown) => {
+    mockGetAdminDb.mockResolvedValue({ db: makeBoxCheckinsDb(row, []), identity: { email: "admin@example.com" } });
+
+    render(
+      await EditVenuePage({
+        params: Promise.resolve({ id: row.id }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+
+    expect(screen.queryByRole("link", { name: "See it on the map" }) !== null).toBe(shown);
   });
 
   // #926 heading rule: the page title is the one h2; every section under it is an h3.
@@ -318,5 +370,19 @@ describe("EditVenuePage — blessing box check-ins panel (slice 2)", () => {
     );
 
     expect(screen.getByTestId("box-checkins-panel-stub").getAttribute("data-count")).toBe("0");
+  });
+});
+
+// #992 D2-13: the tab names the place, but only for a signed-in admin; a
+// refused session (or a missing row) gets the plain title, never the name.
+describe("EditVenuePage — tab title", () => {
+  test.each([
+    ["a signed-in admin", () => mockDbReturning(makeRow()), "Edit Eastside Pantry · PFM Admin"],
+    ["a refused session", () => mockGetAdminDb.mockRejectedValue(new AccessDeniedError("no_session")), "Edit place · PFM Admin"],
+    ["an unknown id", () => mockDbReturning(null), "Edit place · PFM Admin"],
+  ])("%s", async (_label, arrange, title) => {
+    arrange();
+    const meta = await generateMetadata({ params: Promise.resolve({ id: "manual-abc" }) });
+    expect(meta.title).toEqual({ absolute: title });
   });
 });

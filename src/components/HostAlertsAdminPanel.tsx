@@ -28,8 +28,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import AdminSegmented from "@/components/AdminSegmented";
-import { busyButtonProps, errorClass, inputBase, inputBorder, labelClass } from "@/components/formClasses";
-import { dangerButtonClass, emptyStateClass, failureLineClass, primaryButtonClass } from "@/lib/adminCardStyles";
+import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
+import { busyButtonProps, errorClass, hintLineClass, inputBase, inputBorder, labelClass } from "@/components/formClasses";
+import { emptyStateClass, failureLineClass, primaryButtonClass, secondaryButtonClass } from "@/lib/adminCardStyles";
 import { EMAIL_RE } from "@/lib/email";
 
 interface HostRow {
@@ -150,47 +151,33 @@ export default function HostAlertsAdminPanel({ venueId, initialHosts }: HostAler
         </div>
       ) : (
         // The same list shape as Check-ins above it (BoxCheckinsAdminPanel):
-        // lines between rows, the button full width under the row on a
-        // phone and at the right from 640.
+        // lines between rows, the address at the left and Remove at the
+        // right end at every width (#992 D2-16).
         <ul className="divide-y divide-[var(--color-bone-200)]">
-          {hosts.map((h, index) => {
-            // The button's name is "Remove <that email>" through
-            // aria-labelledby on the visible address, never an aria-label.
-            const buttonId = `${idPrefix}-${h.id}-remove`;
-            const emailId = `${idPrefix}-${h.id}-email`;
-            const removingThis = state.status === "submitting" && state.removing === h.email;
-            return (
-              <li
-                key={h.id}
-                className="flex flex-col gap-2 py-3 text-sm text-[var(--color-ink-700)] sm:flex-row sm:items-center sm:justify-between"
-              >
-                <span id={emailId} className="min-w-0 break-words">
-                  {h.email}
-                </span>
-                <button
-                  ref={(el) => {
-                    removeRefs.current[index] = el;
-                  }}
-                  id={buttonId}
-                  type="button"
-                  aria-labelledby={`${buttonId} ${emailId}`}
-                  onClick={() => handleRemove(h.email, index)}
-                  {...busyButtonProps(state.status === "submitting")}
-                  className={`${dangerButtonClass} shrink-0`}
-                >
-                  {removingThis ? "Removing…" : "Remove"}
-                </button>
-              </li>
-            );
-          })}
+          {hosts.map((h, index) => (
+            <HostRow
+              key={h.id}
+              id={`${idPrefix}-${h.id}`}
+              email={h.email}
+              busy={state.status === "submitting"}
+              removing={state.status === "submitting" && state.removing === h.email}
+              buttonRef={(el) => {
+                removeRefs.current[index] = el;
+              }}
+              onRemove={() => handleRemove(h.email, index)}
+            />
+          ))}
         </ul>
       )}
 
-      {/* Top-aligned from 640, so a problem line under the email box never
-          lifts the box out of line with the slider; the button drops by one
-          label line (labelClass: 20 line + 4 under = 24) to sit level with both. */}
-      <form onSubmit={handleAdd} noValidate className="mt-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+      {/* Top-aligned once the panel is 512 wide, so a problem line under the
+          email box never lifts the box out of line with the slider; the
+          button drops by one label line (labelClass: 20 line + 4 under = 24)
+          to sit level with both. A container query, not the screen width:
+          from 1024 the panel sits in a column beside the form, 320 wide at
+          its narrowest (#992). */}
+      <form onSubmit={handleAdd} noValidate className="@container mt-3">
+        <div className="flex flex-col gap-3 @lg:flex-row @lg:items-start">
           <div className="min-w-0 flex-1">
             <label htmlFor="host-alert-email" className={labelClass}>
               Add a host email
@@ -214,11 +201,13 @@ export default function HostAlertsAdminPanel({ venueId, initialHosts }: HostAler
               onBlur={() => {
                 if (email.trim()) setEmailError(validateEmail(email));
               }}
-              placeholder="host@example.com"
               aria-invalid={emailError ? "true" : undefined}
-              aria-describedby={emailError ? "host-alert-email-error" : undefined}
+              aria-describedby={emailError ? "host-alert-email-hint host-alert-email-error" : "host-alert-email-hint"}
               className={`${inputBase} ${inputBorder(!!emailError)}`}
             />
+            <p id="host-alert-email-hint" className={`mt-1 ${hintLineClass}`}>
+              Like &ldquo;host@example.com&rdquo;.
+            </p>
             {emailError && (
               <p id="host-alert-email-error" role="alert" className={errorClass}>
                 {emailError}
@@ -239,7 +228,7 @@ export default function HostAlertsAdminPanel({ venueId, initialHosts }: HostAler
           <button
             type="submit"
             {...busyButtonProps(state.status === "submitting")}
-            className={`${primaryButtonClass} sm:mt-[24px]`}
+            className={`${primaryButtonClass} @lg:mt-[24px]`}
           >
             {state.status === "submitting" && state.removing === null ? "Adding…" : "Add host"}
           </button>
@@ -252,5 +241,73 @@ export default function HostAlertsAdminPanel({ venueId, initialHosts }: HostAler
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * One host address with its Remove (#992 D2-16): a plain outline button,
+ * since three red outlines (Remove, Remove, Remove from map) on one phone
+ * screen outweighed the addresses. The red is in its on-page confirm, which
+ * opens under the row; only the confirm's Remove sends the DELETE.
+ * buttonRef also feeds the panel's focus-after-remove list.
+ */
+function HostRow({
+  id,
+  email,
+  busy,
+  removing,
+  buttonRef,
+  onRemove,
+}: {
+  id: string;
+  email: string;
+  busy: boolean;
+  removing: boolean;
+  buttonRef: (el: HTMLButtonElement | null) => void;
+  onRemove: () => void;
+}) {
+  const { asking, ask, cancel, triggerRef } = useAdminConfirm();
+  // The button's name is "Remove <that email>" through aria-labelledby on
+  // the visible address, never an aria-label.
+  const buttonId = `${id}-remove`;
+  const emailId = `${id}-email`;
+  return (
+    <li className="py-3 text-sm text-[var(--color-ink-700)]">
+      <div className="flex items-center justify-between gap-3">
+        <span id={emailId} className="min-w-0 break-words">
+          {email}
+        </span>
+        <button
+          ref={(el) => {
+            triggerRef.current = el;
+            buttonRef(el);
+          }}
+          id={buttonId}
+          type="button"
+          hidden={asking}
+          aria-labelledby={`${buttonId} ${emailId}`}
+          onClick={ask}
+          {...busyButtonProps(busy)}
+          className={`${secondaryButtonClass} shrink-0`}
+        >
+          Remove
+        </button>
+      </div>
+      {asking && (
+        <div className="mt-2">
+          <AdminConfirm
+            title={`Remove ${email}?`}
+            confirmLabel="Remove"
+            busyLabel="Removing…"
+            tone="danger"
+            busy={removing}
+            onConfirm={onRemove}
+            onCancel={cancel}
+          >
+            This address stops getting this box&rsquo;s alerts.
+          </AdminConfirm>
+        </div>
+      )}
+    </li>
   );
 }

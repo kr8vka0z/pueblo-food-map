@@ -10,6 +10,7 @@
  *   focusRingClass                 sage 500 keyboard ring with a white gap
  *   pageBodyClass                  the page body under the menu: 16 px sides on a phone, 32 from 640, 24 between parts
  *   formPageBodyClass              the same on a form page, its content stopping at 672 (max-w-2xl)
+ *   formWithSidePanelBodyClass     a form page with a second column beside the form from 1024 (a box's edit page)
  *   sectionDividerClass            a section with a hairline above it on a form page (24 under the line)
  *   pageTitleClass                 a page's h2 (Fraunces 20); the menu's name is the one h1
  *   sectionTitleClass              a section title, h3 (Fraunces 18)
@@ -77,6 +78,19 @@ export const pageBodyClass = `${adminShellWidthClass} flex flex-col gap-5 px-4 p
 // WHY box-content: the 672 limit is on the content, so the side padding
 // stays the same as on a list page instead of eating into the form.
 export const formPageBodyClass = "flex flex-col gap-5 px-4 py-6 sm:px-6 box-content max-w-2xl";
+// A blessing box's edit page (#992): from 1024 its Check-ins and Host alert
+// emails, the parts looked at most, sit in a second column beside the form
+// instead of under it. The form column keeps the 672 limit; the second
+// column never drops under 320 (at 1024 the form gives way to 608).
+// WHY auto_1fr rows: the second column spans both rows, and with two auto rows
+// a long check-in list would split its extra height over both, opening a gap
+// between the form and the Danger zone. A 1fr second row takes it all.
+// WHY the save-bar rule: the stuck save bar's white runs to the window edges
+// (saveBarClass); from 1024 it would paint over the side column (Add host,
+// check-in rows), so here it stops at the bar's own box, the form's column.
+export const formWithSidePanelBodyClass =
+  "grid grid-cols-1 gap-x-6 gap-y-5 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,672px)_minmax(20rem,1fr)] lg:grid-rows-[auto_1fr] " +
+  "lg:[&_.save-bar]:[border-image-outset:0]";
 
 // A section set off by a hairline above it, on a form page (Check-ins,
 // Host alert emails, Danger zone). Its h3 sits 12 above what follows (mb-3).
@@ -202,8 +216,9 @@ export const dangerButtonClass = buttonClass("danger");
 
 // Full width and left-aligned on purpose: secondaryButtonClass centres its
 // words, and appending text-left to it would fight it in stylesheet order.
+// Its edge is the admin outline button's ink 400 (bone 300 was 1.5:1, #992).
 export const pickerOptionClass =
-  "block w-full min-h-12 touch-manipulation rounded-[var(--radius-md)] border border-[var(--color-bone-300)] bg-white px-4 py-2 text-left text-sm " +
+  "block w-full min-h-12 touch-manipulation rounded-[var(--radius-md)] border border-[var(--color-ink-400)] bg-white px-4 py-2 text-left text-sm " +
   "text-[var(--color-ink-700)] transition-colors duration-150 hover:bg-[var(--color-sage-100)] " +
   PRESS_FEEDBACK +
   " " +

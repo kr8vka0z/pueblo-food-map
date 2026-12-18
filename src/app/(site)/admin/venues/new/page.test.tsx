@@ -110,7 +110,7 @@ describe("NewVenuePage — auth guard", () => {
 
     expect(screen.getByText("admin@example.com")).toBeDefined();
     expect(screen.getByTestId("add-venue-form-stub")).toBeDefined();
-    expect(screen.getByText(/Add a venue/i)).toBeDefined();
+    expect(screen.getByText(/Add a place/i)).toBeDefined();
     expect(forbidden).not.toHaveBeenCalled();
   });
 

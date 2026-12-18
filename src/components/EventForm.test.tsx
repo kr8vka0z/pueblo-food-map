@@ -222,6 +222,21 @@ describe("EventForm edit mode", () => {
     expect(nameInput()).toHaveValue("My unsaved edit");
   });
 
+  // #992: the red box sits screens above the stuck save bar; every refused save moves focus to it.
+  test.each([
+    ["409", () => fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: false, error: "conflict", message: "Refused." }), { status: 409 }))],
+    ["500", () => fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }))],
+    ["a thrown fetch", () => fetchMock.mockRejectedValueOnce(new Error("offline"))],
+  ])("a refused save (%s) moves focus to the red box", async (_name, arrange) => {
+    arrange();
+    render(<EventForm {...props} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+  });
+
   // #926: nobody leaves the page while a save still lands.
   test("while a save runs, Cancel is off and its click is stopped", async () => {
     fetchMock.mockReturnValue(new Promise(() => {})); // the save never answers

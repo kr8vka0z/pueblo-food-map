@@ -1,5 +1,5 @@
 /**
- * /admin/venues/new — Better-Auth-gated "Add a venue" page (#254;
+ * /admin/venues/new — Better-Auth-gated "Add a place" page (#254;
  * `?submission=<id>` review-queue pre-fill added #259; `?proposal=<id>`
  * fold-in added #674).
  *
@@ -142,7 +142,7 @@ async function resolveProposalPrefill(
   return { proposalId, initialValues: mapAddProposalToFormValues(parsed.diff.after), proposal: parsed };
 }
 
-export const metadata = adminPageMetadata("Add a venue", "/admin/venues/new");
+export const metadata = adminPageMetadata("Add a place", "/admin/venues/new");
 
 export default async function NewVenuePage({
   searchParams,
@@ -167,7 +167,7 @@ export default async function NewVenuePage({
       <AdminNav email={identity.email} active="places" counts={navCounts} showActivity={identity.isOwner === true} />
       <main id="admin-main" tabIndex={-1} className={adminShellWidthClass}>
         <div className={formPageBodyClass}>
-          <h2 className={pageTitleClass}>Add a venue</h2>
+          <h2 className={pageTitleClass}>Add a place</h2>
           {proposalPrefill && (
             <section>
               <h3 className={`mb-3 ${sectionTitleClass}`}>Suggested new place</h3>

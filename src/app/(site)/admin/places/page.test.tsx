@@ -187,6 +187,39 @@ describe("PlacesPage — auth guard", () => {
   });
 });
 
+describe("PlacesPage — source-switch state read with the page (#992)", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test("both reads work: the Automatic data updates fold shows", async () => {
+    mockGetAdminDb.mockResolvedValue({ db: makeFakeDb([makeVenueRow()]), identity: { email: "admin@example.com" } });
+    mockGetCloudflareContext.mockResolvedValue({ env: { BETTER_AUTH_RP_ID: undefined } });
+    render(await PlacesPage());
+    expect(screen.getByText(/Automatic data updates/)).toBeDefined();
+  });
+
+  // A database without migration 0023 has no source_switch_resets table.
+  test.each([["source_switch_resets"], ["change_proposals WHERE source IN"]])(
+    "a failed read (%s) leaves the panel out and still renders the list",
+    async (failingSql) => {
+      const db = makeFakeDb([makeVenueRow()]);
+      const realPrepare = db.prepare.bind(db);
+      db.prepare = ((sql: string) =>
+        sql.includes(failingSql)
+          ? { all: async () => Promise.reject(new Error("D1_ERROR: no such table")) }
+          : realPrepare(sql)) as D1Database["prepare"];
+      mockGetAdminDb.mockResolvedValue({ db, identity: { email: "admin@example.com" } });
+      mockGetCloudflareContext.mockResolvedValue({ env: { BETTER_AUTH_RP_ID: undefined } });
+
+      render(await PlacesPage());
+
+      expect(screen.getByText("Eastside Pantry")).toBeDefined();
+      expect(screen.queryByText(/Automatic data updates/)).toBeNull();
+    },
+  );
+});
+
 describe("PlacesPage — pending public submissions (#675)", () => {
   afterEach(() => {
     vi.clearAllMocks();

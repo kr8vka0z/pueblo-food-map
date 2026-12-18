@@ -2,22 +2,22 @@
 
 /**
  * SourceSwitchPanel — one line per switchable (source, field) pair on the
- * Places tab's review queue: how many unedited approvals in a row it has,
- * and whether it now updates on its own (src/lib/sourceSwitch.ts; Venue
- * Data Rebuild plan, "Decided: sources switch themselves on"), so Kyle sees
- * what is running by itself without reading a log. Fetched from
- * GET /api/admin/source-switch after the page loads (see that route's
- * header for why); any failure just leaves the panel out.
+ * Places page: how many unedited approvals in a row it has, and whether it
+ * now updates on its own (src/lib/sourceSwitch.ts; Venue Data Rebuild plan,
+ * "Decided: sources switch themselves on"), so Kyle sees what is running by
+ * itself without reading a log. The Places page reads the state with its
+ * other reads and passes it in (#992: a fetch after paint popped the panel
+ * in and pushed the list down); null when either read failed, which leaves
+ * the panel out. A client component only because SOURCE_BADGE comes from
+ * one (ProposalCard.tsx): a server import of it would be a client reference.
  */
 
-import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { SOURCE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
 import type { ProposalSourceValue } from "@/lib/adminProposals";
 import { SWITCH_THRESHOLD, type SwitchState } from "@/lib/sourceSwitch";
-import { cardSlimClass, focusRingClass, groupTitleClass, tagClass } from "@/lib/adminCardStyles";
-import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { cardSlimClass, foldSummaryClass, groupTitleClass, tagClass } from "@/lib/adminCardStyles";
 
 export function SourceSwitchList({ states }: { states: SwitchState[] | null }) {
   if (!states || states.length === 0) return null;
@@ -30,14 +30,7 @@ export function SourceSwitchList({ states }: { states: SwitchState[] | null }) {
     // Folded by default with a visible chevron (design-system.md: sections used
     // less than daily stay folded) so the Places table stays close to the top.
     <details className={`${cardSlimClass} group`}>
-      <summary
-        className={
-          `-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 ` +
-          `rounded-[var(--radius-sm)] px-2 text-sm font-medium text-[var(--color-ink-700)] ` +
-          `transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
-          `[&::-webkit-details-marker]:hidden`
-        }
-      >
+      <summary className={foldSummaryClass}>
         <span>
           Automatic data updates{" "}
           <span className="font-normal text-[var(--color-ink-500)] tabular-nums">({summaryNote})</span>
@@ -73,19 +66,4 @@ export function SourceSwitchList({ states }: { states: SwitchState[] | null }) {
   );
 }
 
-export default function SourceSwitchPanel() {
-  const [states, setStates] = useState<SwitchState[] | null>(null);
-  useEffect(() => {
-    let live = true;
-    fetch("/api/admin/source-switch")
-      .then((res) => (res.ok ? (res.json() as Promise<{ states?: SwitchState[] }>) : null))
-      .then((body) => {
-        if (live && Array.isArray(body?.states)) setStates(body.states);
-      })
-      .catch(() => {});
-    return () => {
-      live = false;
-    };
-  }, []);
-  return <SourceSwitchList states={states} />;
-}
+export default SourceSwitchList;

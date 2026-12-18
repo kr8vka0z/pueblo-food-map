@@ -2,7 +2,7 @@
  * BoxesToReviewBox — the /admin/boxes tab's "To review" summary box (issue
  * #677, "fold Photo review and Sponsor requests into the Blessing Boxes
  * tab"): "N to review: X photos (Y reported by a visitor) and Z sponsor
- * requests," with a "Show them" link that applies the table's own "To
+ * requests," with a "Review N boxes" link (#992; was "Show them") that applies the table's own "To
  * review" filter via `?show=review` (src/app/(site)/admin/boxes/page.tsx reads it
  * server-side into AllBoxesTable's `initialShowReview` prop — same
  * `?show=review` convention #674 established for the Places tab's
@@ -18,6 +18,7 @@
 
 import Link from "next/link";
 import { pluralize } from "@/lib/pluralize";
+import { BOXES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import { cardSlimClass, secondaryButtonClass } from "@/lib/adminCardStyles";
 
 export interface BoxesToReviewBoxProps {
@@ -47,8 +48,11 @@ export default function BoxesToReviewBox({
           {flaggedPhotosCount > 0 && ` (${flaggedPhotosCount} reported by a visitor)`} and{" "}
           {pluralize(sponsorRequestsCount, "sponsor request")}
         </p>
-        <Link href="/admin/boxes?show=review" className={secondaryButtonClass}>
-          Show them
+        {/* #992: the same first button as the Places summary box, saying what
+            it shows. The list scrolls its count line to the top and focuses it
+            (AllBoxesTable); scroll={false} so the framework doesn't undo that. */}
+        <Link href={BOXES_REVIEW_HREF} scroll={false} className={secondaryButtonClass}>
+          Review {reviewingBoxCount} {reviewingBoxCount === 1 ? "box" : "boxes"}
         </Link>
       </div>
     </div>

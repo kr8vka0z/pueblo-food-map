@@ -69,16 +69,18 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PLACES_REVIEW_HREF, useReviewLinkJump } from "@/lib/useReviewLinkJump";
+import { ChevronDown, X } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
-import { inputClass } from "@/components/formClasses";
+import { inputClass, searchClearButtonClass, searchInputClass } from "@/components/formClasses";
 import {
+  cardSlimClass,
   chipClass,
   controlLabelClass,
   emptyStateClass,
-  focusRingClass,
+  foldSummaryClass,
   linkClass,
   secondaryButtonClass,
   tableCellClass,
@@ -88,10 +90,17 @@ import {
   tableRowClass,
   tableWrapClass,
   tagClass,
+  tapLinkClass,
   type TagTone,
 } from "@/lib/adminCardStyles";
-import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
-import { DISPLAY_STATUS_KEY, DISPLAY_STATUS_LABELS, formatLastVerified, type AdminDisplayStatus } from "@/lib/adminVenues";
+import {
+  DISPLAY_STATUS_KEY,
+  DISPLAY_STATUS_LABELS,
+  formatLastVerified,
+  type AdminDisplayStatus,
+  type StatusColumnTag,
+  type VenueListRow,
+} from "@/lib/adminVenues";
 import { SOURCE_BADGE, LANE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
 import { openRowLink } from "@/lib/rowLinkClick";
@@ -103,7 +112,8 @@ import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
 import type { AdminVenueRow, VenueCategory } from "@/types/venue";
 
 interface VenueListViewProps {
-  venues: AdminVenueRow[];
+  /** The list's columns per place (toVenueListRows, adminVenues.ts); a place with pending items arrives as its full row. */
+  venues: VenueListRow[];
   /** displayStatusOf() per venue id (adminVenues.ts) — computed server-side; see this file's own header for why. */
   statusByVenueId: Record<string, AdminDisplayStatus>;
   /** Pending review items (proposals + public submissions) grouped by their target venue's id (includes restores and reports against a removed venue) — computed server-side, see this file's own header. */
@@ -122,6 +132,8 @@ interface VenueListViewProps {
   initialLaneFilter?: string;
   /** Optional `?q=` search string from the URL. */
   initialQuery?: string;
+  /** The Publish bar (or the test site line), shown above the filters only while the table is (#992: it describes the table). */
+  publishBar?: ReactNode;
 }
 
 // A quick-filter chip is either "all", a real AdminDisplayStatus, or the
@@ -148,16 +160,14 @@ const QUICK_FILTER_LABELS: Record<QuickFilter, string> = {
 const ALL_CATEGORIES = Object.keys(categoryLabels) as VenueCategory[];
 
 // Draft is the yellow caution tag (DESIGN.md "Lists and tables").
-const STATUS_TONE: Record<AdminDisplayStatus, TagTone> = {
+const STATUS_TONE: Record<StatusColumnTag, TagTone> = {
+  suggested: "attention",
   live: "calm",
   draft: "caution",
   live_edits_waiting: "attention",
   removed: "quiet",
 };
-
-// A public item carries the same "needs a look" tone as SubmissionCard's
-// "Public report" tag, so it reads the same everywhere it appears.
-const PUBLIC_TONE: TagTone = "attention";
+const STATUS_TAG_LABELS: Record<StatusColumnTag, string> = { suggested: "Suggested new place", ...DISPLAY_STATUS_LABELS };
 
 // ─── Item helpers — read across the ReviewItem union without callers caring
 // which table an item came from ─────────────────────────────────────────────
@@ -174,10 +184,15 @@ function itemLane(item: ReviewItem): ReviewLane | null {
   return reviewLaneOf(row, parseError ? null : diff);
 }
 
+/** What an item needs, as the Needs filter and the "N need a human" line read it: a public report has no lane, so it always needs a human. */
+function itemNeeds(item: ReviewItem): ReviewLane {
+  return itemLane(item) ?? "needs_human";
+}
+
 // ─── Row model: a real venue, or a synthetic "Suggested new place" row ─────
 
 type Row =
-  | { kind: "venue"; venue: AdminVenueRow; items: ReviewItem[] }
+  | { kind: "venue"; venue: VenueListRow; items: ReviewItem[] }
   | { kind: "new"; item: ReviewItem };
 
 function newItemName(item: ReviewItem): string {
@@ -295,29 +310,34 @@ function summarizeItemForRow(item: ReviewItem): string {
   return item.kind === "proposal" ? summarizeProposalForRow(item.proposal) : `Public: ${summarizeSubmissionForRow(item.submission)}`;
 }
 
+/**
+ * #992: one line per row, so rows stay one height and scan: the single
+ * change's own summary, or "3 changes · 2 need a human" (a public item always
+ * needs one: it has no triage lane). The detail lives on the edit page and in
+ * the review queue.
+ */
+function reviewLine(items: ReviewItem[]): string {
+  if (items.length === 1) return summarizeItemForRow(items[0]);
+  const human = items.filter((item) => itemNeeds(item) === "needs_human").length;
+  return human > 0 ? `${items.length} changes · ${human} ${human === 1 ? "needs" : "need"} a human` : `${items.length} changes`;
+}
+
 function ReviewCell({ items }: { items: ReviewItem[] }) {
   // ink 500, not 400: the row's hover tint (sage 100) needs ink 500 or darker.
-  if (items.length === 0) return <span className="text-[var(--color-ink-500)]">None</span>;
-  return (
-    <ul className="flex flex-col gap-1">
-      {items.map((item) => {
-        const lane = itemLane(item);
-        const badge = lane ? LANE_BADGE[lane] : { label: "Public", tone: PUBLIC_TONE };
-        return (
-          <li key={reviewItemKey(item)} className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[var(--color-ink-700)]">{summarizeItemForRow(item)}</span>
-            <span className={tagClass(badge.tone)}>{badge.label}</span>
-          </li>
-        );
-      })}
-    </ul>
-  );
+  // Hidden on a phone row, where it would sit beside the status tag saying nothing.
+  if (items.length === 0) return <span className="text-[var(--color-ink-500)] max-[72rem]:hidden">None</span>;
+  return <span className="text-[var(--color-ink-700)]">{reviewLine(items)}</span>;
 }
 
 const VALID_QUICK_FILTERS = new Set<string>(QUICK_FILTER_ORDER);
 const VALID_CATEGORIES = new Set<string>(ALL_CATEGORIES);
 const VALID_LANES = new Set<string>(Object.keys(LANE_BADGE));
 const VALID_SOURCES = new Set<string>(["all", "public", ...Object.keys(SOURCE_BADGE)]);
+
+/** A filter select's options: the values present, plus the current one when an old link names one that is not (so the select still shows what is filtering). */
+function withCurrent<T extends string>(present: T[], current: T | "all"): T[] {
+  return current === "all" || present.includes(current as T) ? present : [...present, current as T];
+}
 
 function parseQuickFilter(initialShowReview: boolean, rawStatus?: string): QuickFilter {
   if (initialShowReview) return "to_review";
@@ -348,6 +368,7 @@ export default function VenueListView({
   initialCategoryFilter,
   initialLaneFilter,
   initialQuery = "",
+  publishBar,
 }: VenueListViewProps) {
   const [query, setQuery] = useState(initialQuery);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>(() =>
@@ -359,15 +380,26 @@ export default function VenueListView({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>(() => parseSourceFilter(initialSourceFilter));
   const [laneFilter, setLaneFilter] = useState<LaneFilterValue>(() => parseLaneFilter(initialLaneFilter));
   const searchRef = useRef<HTMLInputElement>(null);
+  const countRef = useRef<HTMLParagraphElement>(null);
 
   // Sync when client-side navigation changes the live URL query (e.g. clicking
-  // "Show them" -> /admin/places?show=review or the Places nav tab ->
+  // "Review N places" -> /admin/places?show=review or the Places nav tab ->
   // /admin/places after changing filters locally).
   const searchParams = useSearchParams();
   const searchKey = searchParams ? searchParams.toString() : null;
   const prevSearchKey = useRef(searchKey);
   const pendingWrittenSearch = useRef<string | null>(null);
   const didInteract = useRef(false);
+  const queueRef = useRef<HTMLDivElement>(null);
+  // The ?show=review arrival jump happens once per page load: the queue jumps
+  // when it mounts, and a later To review chip press remounts it, so every
+  // filter change turns the jump off for good.
+  const [arrivalJump, setArrivalJump] = useState(initialShowReview);
+
+  // "Review N places" (ToReviewSummaryBox) brings the queue's heading to the top and focuses it.
+  const noteQueueAddress = useReviewLinkJump(PLACES_REVIEW_HREF, quickFilter === "to_review", () =>
+    queueRef.current?.querySelector<HTMLElement>("h3"),
+  );
 
   useEffect(() => {
     if (!searchParams || searchKey === null || prevSearchKey.current === searchKey) return;
@@ -378,12 +410,17 @@ export default function VenueListView({
     }
     pendingWrittenSearch.current = null;
     didInteract.current = false;
-    setQuickFilter(parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined));
+    setArrivalJump(false);
+    const nextQuick = parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
+    // Arriving in To review from a link on this page (the summary box's
+    // Review button): focus goes to the queue's heading once it shows.
+    noteQueueAddress(nextQuick === "to_review", quickFilter === "to_review");
+    setQuickFilter(nextQuick);
     setSourceFilter(parseSourceFilter(searchParams.get("from") ?? undefined));
     setCategoryFilter(parseCategoryFilter(searchParams.get("category") ?? undefined));
     setLaneFilter(parseLaneFilter(searchParams.get("lane") ?? undefined));
     setQuery(searchParams.get("q") ?? "");
-  }, [searchKey, searchParams]);
+  }, [searchKey, searchParams, quickFilter, noteQueueAddress]);
 
   // Mirror user filter changes into the URL so Back and shared links reproduce
   // the exact view without triggering a server round-trip on every click/keystroke.
@@ -407,20 +444,33 @@ export default function VenueListView({
   const hasFilters =
     query.trim() !== "" || quickFilter !== "all" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all";
 
-  // Clear filters (DESIGN.md Patterns, empty after a filter): resets the
-  // search box too, then puts focus on it, since the button itself goes away.
-  function clearFilters() {
+  function resetFilters() {
     didInteract.current = true;
+    setArrivalJump(false);
     setQuery("");
     setQuickFilter("all");
     setCategoryFilter("all");
     setSourceFilter("all");
     setLaneFilter("all");
+  }
+
+  // Clear filters (DESIGN.md Patterns, empty after a filter): resets the
+  // search box too, then puts focus on it, since the button itself goes away.
+  function clearFilters() {
+    resetFilters();
     searchRef.current?.focus();
+  }
+
+  // Reset goes away too, but focus lands on the count line beside it: in the
+  // search box it would open the phone keyboard over the list.
+  function resetFromCountLine() {
+    resetFilters();
+    countRef.current?.focus();
   }
 
   function handleQuickFilter(value: QuickFilter) {
     didInteract.current = true;
+    setArrivalJump(false);
     setQuickFilter(value);
     // Leaving To review clears review-only subfilters so rows aren't hidden by invisible chips.
     if (value !== "to_review") {
@@ -449,6 +499,12 @@ export default function VenueListView({
     setQuery(value);
   }
 
+  // The clear x empties the box and leaves the cursor in it, ready to type.
+  function clearSearch() {
+    handleQueryChange("");
+    searchRef.current?.focus();
+  }
+
   const rows: Row[] = useMemo(() => {
     const venueRows: Row[] = venues.map((venue) => ({
       kind: "venue",
@@ -469,7 +525,7 @@ export default function VenueListView({
     [allItems],
   );
   const presentLanes = useMemo(
-    () => [...new Set(allItems.map(itemLane).filter((lane): lane is ReviewLane => lane !== null))],
+    () => [...new Set(allItems.map(itemNeeds))],
     [allItems],
   );
 
@@ -500,7 +556,7 @@ export default function VenueListView({
       }
       if (categoryFilter !== "all" && rowCategory(row) !== categoryFilter) return false;
       if (sourceFilter !== "all" && !rowItems(row).some((item) => itemSourceFilterValue(item) === sourceFilter)) return false;
-      if (laneFilter !== "all" && !rowItems(row).some((item) => itemLane(item) === laneFilter)) return false;
+      if (laneFilter !== "all" && !rowItems(row).some((item) => itemNeeds(item) === laneFilter)) return false;
       if (q) {
         const name = rowName(row).toLowerCase();
         const address = rowAddress(row).toLowerCase();
@@ -539,11 +595,13 @@ export default function VenueListView({
             name: rowName(row),
             address: rowAddress(row),
             href: row.kind === "venue" ? `/admin/venues/${row.venue.id}/edit` : newItemHref(row.item),
-            venue: row.kind === "venue" ? row.venue : undefined,
+            // Only places with pending items reach the queue, and the page
+            // sends those as full rows (toVenueListRows).
+            venue: row.kind === "venue" ? (row.venue as AdminVenueRow) : undefined,
             items: rowItems(row).filter(
               (item) =>
                 (sourceFilter === "all" || itemSourceFilterValue(item) === sourceFilter) &&
-                (laneFilter === "all" || itemLane(item) === laneFilter),
+                (laneFilter === "all" || itemNeeds(item) === laneFilter),
             ),
           }))
             // A place can pass the row filters through two different items
@@ -552,17 +610,16 @@ export default function VenueListView({
     [quickFilter, sorted, sourceFilter, laneFilter],
   );
 
-  // Above the review queue, so its fixed bulk bar can never cover it.
-  const countLine = (margin: string) => (
-    <p className={`${margin} text-xs tabular-nums text-[var(--color-ink-400)]`}>
-      {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
-    </p>
-  );
-
   return (
     <div>
-      {/* The key describes the table's Status column, so it hides with the table. */}
-      {quickFilter !== "to_review" && <StatusKey />}
+      {/* The Publish bar describes the table, so it hides with it (#992).
+          Hidden, not unmounted: PublishPanel holds its in-flight guard and
+          result line in its own state, which a remount would lose. */}
+      {publishBar && (
+        <div hidden={quickFilter === "to_review"} className="mb-5">
+          {publishBar}
+        </div>
+      )}
 
       {/* Quick-filter chips (#674, moved the concept of a filter row up from
           the old /admin/flags queue's source/change-type chips). */}
@@ -586,72 +643,33 @@ export default function VenueListView({
         })}
       </div>
 
-      {/* Source/AI-lane filters — shown only while reviewing (To review active,
-          or a source/lane filter already picked) so the default Places view
-          stays scannable on phones without 13 extra chips above row 1. */}
-      {showReviewSubfilters && presentSources.length > 1 && (
-        <div role="group" aria-label="Filter by source" className="mb-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleSourceFilter("all")}
-            aria-pressed={sourceFilter === "all"}
-            className={chipClass(sourceFilter === "all")}
-          >
-            All sources
-          </button>
-          {presentSources.map((source) => (
-            <button
-              key={source}
-              type="button"
-              onClick={() => handleSourceFilter(source)}
-              aria-pressed={sourceFilter === source}
-              className={chipClass(sourceFilter === source)}
-            >
-              {source === "public" ? "The public" : (SOURCE_BADGE[source as ProposalSourceValue]?.label ?? source)}
-            </button>
-          ))}
-        </div>
-      )}
-      {showReviewSubfilters && presentLanes.length > 1 && (
-        <div role="group" aria-label="Filter by lane" className="mb-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleLaneFilter("all")}
-            aria-pressed={laneFilter === "all"}
-            className={chipClass(laneFilter === "all")}
-          >
-            All lanes
-          </button>
-          {presentLanes.map((lane) => (
-            <button
-              key={lane}
-              type="button"
-              onClick={() => handleLaneFilter(lane)}
-              aria-pressed={laneFilter === lane}
-              className={chipClass(laneFilter === lane)}
-            >
-              {LANE_BADGE[lane].label}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Search + category filter */}
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex-1">
+      {/* Search, Category and, while reviewing, Source and Needs: labelled
+          selects, not two more rows of unlabelled chips (#992). A select is
+          also shown whenever its filter is on, so no filter is ever hidden.
+          Below 1024 the search takes its own row and the selects share the
+          next: beside three selects at 640 it shrank to 160 and cut its hint. */}
+      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="min-w-0 flex-1 sm:basis-full lg:basis-0">
           <label htmlFor="venue-search" className={controlLabelClass}>
             Search
           </label>
-          <input
-            ref={searchRef}
-            id="venue-search"
-            name="q"
-            type="search"
-            value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
-            placeholder="Search by name or address"
-            className={inputClass}
-          />
+          <div className="relative">
+            <input
+              ref={searchRef}
+              id="venue-search"
+              name="q"
+              type="search"
+              value={query}
+              onChange={(e) => handleQueryChange(e.target.value)}
+              placeholder="Search by name or address"
+              className={searchInputClass}
+            />
+            {query && (
+              <button type="button" aria-label="Clear search" onClick={clearSearch} className={searchClearButtonClass}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         <div>
           <label htmlFor="venue-category-filter" className={controlLabelClass}>
@@ -672,21 +690,84 @@ export default function VenueListView({
             ))}
           </select>
         </div>
+        {showReviewSubfilters && (presentSources.length > 1 || sourceFilter !== "all") && (
+          <div>
+            <label htmlFor="venue-source-filter" className={controlLabelClass}>
+              Source
+            </label>
+            <select
+              id="venue-source-filter"
+              name="from"
+              value={sourceFilter}
+              onChange={(e) => handleSourceFilter(e.target.value as SourceFilter)}
+              className={inputClass}
+            >
+              <option value="all">All</option>
+              {withCurrent(presentSources, sourceFilter).map((source) => (
+                <option key={source} value={source}>
+                  {source === "public" ? "The public" : (SOURCE_BADGE[source as ProposalSourceValue]?.label ?? source)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {showReviewSubfilters && (presentLanes.length > 1 || laneFilter !== "all") && (
+          <div>
+            <label htmlFor="venue-lane-filter" className={controlLabelClass}>
+              Needs
+            </label>
+            <select
+              id="venue-lane-filter"
+              name="lane"
+              value={laneFilter}
+              onChange={(e) => handleLaneFilter(e.target.value as LaneFilterValue)}
+              className={inputClass}
+            >
+              <option value="all">All</option>
+              {withCurrent(presentLanes, laneFilter).map((lane) => (
+                <option key={lane} value={lane}>
+                  {LANE_BADGE[lane].label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
-      {quickFilter === "to_review" && countLine("mb-3")}
+      {/* One count above the list in both modes, and one Reset that puts the
+          search and every filter back (#992). The line is a fixed 24 tall
+          (h-5 in this theme) either way: Reset's 48 tap area overhangs it
+          instead of pushing the list down when it appears. */}
+      <div className="mb-3 flex h-5 items-center gap-x-4">
+        <p
+          ref={countRef}
+          tabIndex={-1}
+          aria-live="polite"
+          className="text-sm tabular-nums text-[var(--color-ink-500)] outline-none"
+        >
+          Showing {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
+        </p>
+        {hasFilters && (
+          <button type="button" onClick={resetFromCountLine} className={`${tapLinkClass} min-w-12 justify-center text-sm`}>
+            Reset
+          </button>
+        )}
+      </div>
+
       {quickFilter === "to_review" ? (
-        <ReviewQueue
-          groups={reviewGroups}
-          matches={reviewItemMatches}
-          scrollOnArrival={initialShowReview}
-          hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
-          onClearFilters={() => {
-            clearFilters();
-            setQuickFilter("to_review");
-          }}
-          onShowAll={() => handleQuickFilter("all")}
-        />
+        <div ref={queueRef}>
+          <ReviewQueue
+            groups={reviewGroups}
+            matches={reviewItemMatches}
+            scrollOnArrival={arrivalJump}
+            hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
+            onClearFilters={() => {
+              clearFilters();
+              setQuickFilter("to_review");
+            }}
+            onShowAll={() => handleQuickFilter("all")}
+          />
+        </div>
       ) : sorted.length === 0 ? (
         <div className={emptyStateClass}>
           <p>{hasFilters ? "No places match your search or filters." : "No places yet."}</p>
@@ -698,14 +779,16 @@ export default function VenueListView({
         </div>
       ) : (
         <div className={tableWrapClass}>
-          {/* WHY 1080 with a 240 name and a 200 address column: at 680 the name
-              was squeezed to 125 on a phone and wrapped to four lines, and the
-              address to 101 and five lines. Now a name takes two lines at most
-              and the table scrolls sideways inside its box (#926). */}
-          <table className="w-full min-w-[1080px] text-left text-sm">
-            <thead>
+          {/* The table shows only where it fits (#992): from 72rem (1152). Below
+              that it scrolled sideways with To review off screen and the name
+              scrolled away, so the rows stack instead (ROW_CLASS below). WHY
+              220 for To review and 240 for Address: at 136 and 200 most review
+              lines wrapped to three or four lines and addresses ended on the ZIP
+              alone; the width comes out of Name's share. */}
+          <table className="w-full text-left text-sm max-[72rem]:block">
+            <thead className="max-[72rem]:hidden">
               <tr className={tableHeadRowClass}>
-                <th scope="col" className={`${tableHeadCellClass} sticky left-0 z-10 min-w-[240px] bg-white shadow-[1px_0_0_var(--color-bone-200)] sm:static sm:shadow-none`}>
+                <th scope="col" className={`${tableHeadCellClass} w-[22%] min-w-[200px]`}>
                   Name
                 </th>
                 <th scope="col" className={tableHeadCellClass}>
@@ -714,10 +797,10 @@ export default function VenueListView({
                 <th scope="col" className={tableHeadCellClass}>
                   Status
                 </th>
-                <th scope="col" className={tableHeadCellClass}>
+                <th scope="col" className={`${tableHeadCellClass} min-w-[220px]`}>
                   To review
                 </th>
-                <th scope="col" className={`${tableHeadCellClass} min-w-[200px]`}>
+                <th scope="col" className={`${tableHeadCellClass} min-w-[240px]`}>
                   Address
                 </th>
                 <th scope="col" className={tableHeadCellClass}>
@@ -725,7 +808,7 @@ export default function VenueListView({
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-[72rem]:block">
               {sorted.map((row) => (
                 <VenueRow key={row.kind === "venue" ? row.venue.id : reviewItemKey(row.item)} row={row} statusByVenueId={statusByVenueId} />
               ))}
@@ -734,7 +817,10 @@ export default function VenueListView({
         </div>
       )}
 
-      {quickFilter !== "to_review" && countLine("mt-3")}
+
+      {/* Below the list, folded (#992): used less than daily. It describes
+          the table's Status column, so it hides with the table. */}
+      {quickFilter !== "to_review" && <StatusKey />}
     </div>
   );
 }
@@ -753,37 +839,52 @@ function CategoryCell({ category, snap = false, wic = false }: { category: Venue
 // (DESIGN.md Colors: category words never sit on the hover fill). WHY `!`:
 // CategoryLabel sets the category colour as an inline style, which only an
 // important rule beats; `*:` reaches its spans, which are direct children.
-const CATEGORY_ON_ROW_CLASS =
-  "text-sm *:transition-colors *:duration-150 group-hover:*:text-[var(--color-ink-700)]!";
+// WHY the zero-width space after each dot: the label's spans touch with no
+// space between them, so "Supermarket · SNAP · WIC" could not wrap and held
+// the column at 237, leaving the name 114 wide at 72rem; now a line may end
+// after a dot, never start with one. String.raw keeps one backslash in both
+// the source Tailwind scans and the class the browser gets.
+const CATEGORY_ON_ROW_CLASS = String.raw`text-sm *:transition-colors *:duration-150 group-hover:*:text-[var(--color-ink-700)]! [&>[aria-hidden]]:after:content-['\200b']`;
 
-const STICKY_NAME_CELL =
-  `${tableCellClass} sticky left-0 z-10 bg-white font-medium shadow-[1px_0_0_var(--color-bone-200)] ` +
-  "transition-colors duration-150 sm:static sm:bg-transparent sm:shadow-none";
+// #992: under 72rem a row is a stack, not a table row, so nothing scrolls
+// sideways: the name, the address under it, then the status tag and the
+// to-review line on one line. Category and Last verified wait for the edit
+// page. Only classes change between the two layouts, so the row keeps one
+// link and its whole-row tap. WHY 66 px: content-visibility sizes an unseen
+// row by this estimate plus its padding; a stacked row renders about 90 tall,
+// and the table row's 56 made the page grow while scrolling.
+const ROW_CLASS = "[content-visibility:auto] [contain-intrinsic-size:auto_56px] max-[72rem]:[contain-intrinsic-size:auto_66px] max-[72rem]:grid max-[72rem]:grid-cols-[auto_minmax(0,1fr)] max-[72rem]:items-center max-[72rem]:gap-x-2 max-[72rem]:gap-y-1 max-[72rem]:px-4 max-[72rem]:py-3";
+const NAME_CELL = `${tableCellClass} font-medium text-balance max-[72rem]:col-span-2 max-[72rem]:p-0`;
+const CATEGORY_CELL = `${tableCellClass} text-[var(--color-ink-700)] max-[72rem]:hidden`;
+const STATUS_CELL = `${tableCellClass} max-[72rem]:order-2 max-[72rem]:p-0`;
+const REVIEW_CELL = `${tableCellClass} text-balance max-[72rem]:order-3 max-[72rem]:p-0 max-[72rem]:text-xs`;
+const ADDRESS_CELL = `${tableCellClass} text-balance text-[var(--color-ink-500)] max-[72rem]:order-1 max-[72rem]:col-span-2 max-[72rem]:p-0 max-[72rem]:text-xs`;
+const VERIFIED_CELL = `${tableCellClass} whitespace-nowrap tabular-nums text-[var(--color-ink-500)] max-[72rem]:hidden`;
 
 function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<string, AdminDisplayStatus> }) {
   if (row.kind === "new") {
     const { item } = row;
     return (
-      <tr className={`${tableLinkRowClass} [content-visibility:auto] [contain-intrinsic-size:auto_56px]`} onClick={openRowLink}>
-        <td className={`${STICKY_NAME_CELL} group-hover:bg-[var(--color-sage-100)] sm:group-hover:bg-transparent`}>
+      <tr className={`${tableLinkRowClass} ${ROW_CLASS}`} onClick={openRowLink}>
+        <td className={NAME_CELL}>
           <Link href={newItemHref(item)} data-row-link className={linkClass}>
             {rowName(row)}
           </Link>
         </td>
-        <td className={`${tableCellClass} text-[var(--color-ink-700)]`}>
+        <td className={CATEGORY_CELL}>
           <CategoryCell category={rowCategory(row)} />
         </td>
-        <td className={tableCellClass}>
-          <div className="flex flex-wrap items-center gap-1">
-            <span className={tagClass("attention")}>Suggested new place</span>
-            {item.kind === "submission" && <span className={tagClass(PUBLIC_TONE)}>Public</span>}
-          </div>
+        <td className={STATUS_CELL}>
+          <StatusBadge status="suggested" />
         </td>
-        <td className={tableCellClass}>
-          <ReviewCell items={[item]} />
+        <td className={REVIEW_CELL}>
+          {/* The tag already says "Suggested new place" (D2-14), so the line says where it came from. */}
+          <span className="text-[var(--color-ink-700)]">
+            {item.kind === "proposal" ? `From ${SOURCE_BADGE[item.proposal.row.source as ProposalSourceValue]?.label ?? item.proposal.row.source}` : "From the public"}
+          </span>
         </td>
-        <td className={`${tableCellClass} text-[var(--color-ink-500)]`}>{rowAddress(row) || "Not set"}</td>
-        <td className={`${tableCellClass} whitespace-nowrap text-[var(--color-ink-500)]`}>Not yet</td>
+        <td className={ADDRESS_CELL}>{rowAddress(row) || "Not set"}</td>
+        <td className={VERIFIED_CELL}>Not yet</td>
       </tr>
     );
   }
@@ -803,12 +904,10 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
     // The row tint, and a click anywhere on the row, only where the name
     // links somewhere (#926 decision 1; src/lib/rowLinkClick.ts).
     <tr
-      className={`${isArchivedRowLinkable ? tableLinkRowClass : tableRowClass} [content-visibility:auto] [contain-intrinsic-size:auto_56px]`}
+      className={`${isArchivedRowLinkable ? tableLinkRowClass : tableRowClass} ${ROW_CLASS}`}
       onClick={isArchivedRowLinkable ? openRowLink : undefined}
     >
-      <td
-        className={`${STICKY_NAME_CELL} ${isArchivedRowLinkable ? "group-hover:bg-[var(--color-sage-100)] sm:group-hover:bg-transparent" : ""}`}
-      >
+      <td className={NAME_CELL}>
         {isArchivedRowLinkable ? (
           <Link href={`/admin/venues/${venue.id}/edit`} data-row-link className={linkClass}>
             {venue.name}
@@ -817,33 +916,28 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
           <span className="text-[var(--color-ink-700)]">{venue.name}</span>
         )}
       </td>
-      <td className={`${tableCellClass} text-[var(--color-ink-700)]`}>
+      <td className={CATEGORY_CELL}>
         <CategoryCell category={venue.category} snap={venue.accepts_snap === 1} wic={venue.accepts_wic === 1} />
       </td>
-      <td className={tableCellClass}>
+      <td className={STATUS_CELL}>
         <StatusBadge status={statusByVenueId[venue.id]} />
       </td>
-      <td className={tableCellClass}>
+      <td className={REVIEW_CELL}>
         <ReviewCell items={items} />
       </td>
-      <td className={`${tableCellClass} text-[var(--color-ink-500)]`}>{venue.address}</td>
-      <td className={`${tableCellClass} whitespace-nowrap tabular-nums text-[var(--color-ink-500)]`}>{formatLastVerified(venue.last_verified)}</td>
+      <td className={ADDRESS_CELL}>{venue.address}</td>
+      <td className={VERIFIED_CELL}>{formatLastVerified(venue.last_verified)}</td>
     </tr>
   );
 }
 
-/** #673 pt.2: one line per status, folded behind a disclosure so the Places table stays close to the top on phones. */
+/** #673 pt.2: one line per Status tag, folded behind a disclosure under the list (#992). */
 function StatusKey() {
   return (
-    <details className="group mb-4 rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] bg-white px-4 py-1">
-      <summary
-        className={
-          `-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 ` +
-          `rounded-[var(--radius-sm)] px-2 text-sm font-medium text-[var(--color-ink-700)] ` +
-          `transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
-          `[&::-webkit-details-marker]:hidden`
-        }
-      >
+    // The slim card, like the summary box and the Automatic data updates
+    // fold, so their text edges line up (#992 D2-17).
+    <details className={`${cardSlimClass} group mt-5`}>
+      <summary className={foldSummaryClass}>
         <span>Status key</span>
         <ChevronDown
           size={18}
@@ -851,13 +945,14 @@ function StatusKey() {
           className="shrink-0 text-[var(--color-ink-500)] transition-transform duration-150 group-open:rotate-180"
         />
       </summary>
-      <dl className="mt-1 flex flex-col gap-1.5 border-t border-[var(--color-bone-200)] py-3 text-xs text-[var(--color-ink-500)] sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1.5">
+      {/* Two columns (tag, words) so every description starts on one edge. */}
+      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 border-t border-[var(--color-bone-200)] pt-3 text-xs text-[var(--color-ink-500)]">
         {DISPLAY_STATUS_KEY.map(({ status, description }) => (
-          <div key={status} className="flex items-center gap-1.5">
+          <div key={status} className="contents">
             <dt>
               <StatusBadge status={status} />
             </dt>
-            <dd>{description}</dd>
+            <dd className="text-pretty">{description}</dd>
           </div>
         ))}
       </dl>
@@ -865,6 +960,6 @@ function StatusKey() {
   );
 }
 
-function StatusBadge({ status }: { status: AdminDisplayStatus }) {
-  return <span className={tagClass(STATUS_TONE[status])}>{DISPLAY_STATUS_LABELS[status]}</span>;
+function StatusBadge({ status }: { status: StatusColumnTag }) {
+  return <span className={tagClass(STATUS_TONE[status])}>{STATUS_TAG_LABELS[status]}</span>;
 }

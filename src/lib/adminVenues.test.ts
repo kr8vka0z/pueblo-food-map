@@ -21,6 +21,7 @@ import {
   summarizePublishChanges,
   diffPublishedFields,
   attributeFieldChange,
+  toVenueListRows,
 } from "@/lib/adminVenues";
 import type { AdminVenueRow } from "@/types/venue";
 import type { Venue } from "@/types/venue";
@@ -94,8 +95,9 @@ describe("DISPLAY_STATUS_LABELS / DISPLAY_STATUS_KEY", () => {
     expect(DISPLAY_STATUS_LABELS.removed).toBe("Removed");
   });
 
-  test("the status key has one entry per status, in the same order the labels are listed in", () => {
-    expect(DISPLAY_STATUS_KEY.map((k) => k.status)).toEqual(["draft", "live", "live_edits_waiting", "removed"]);
+  // #992 D2-15: the key lists every tag the Status column can show, in the chips' order.
+  test("the status key has one entry per Status column tag, in the status chips' order", () => {
+    expect(DISPLAY_STATUS_KEY.map((k) => k.status)).toEqual(["suggested", "live_edits_waiting", "draft", "live", "removed"]);
     expect(DISPLAY_STATUS_KEY.every((k) => k.description.length > 0)).toBe(true);
   });
 });
@@ -337,5 +339,18 @@ describe("formatLastVerified", () => {
 
   test("falls back to the raw string for an unparsable date", () => {
     expect(formatLastVerified("not-a-date")).toBe("not-a-date");
+  });
+});
+
+describe("toVenueListRows (#992 P5)", () => {
+  test("sends the list's columns only, but the full row for a place with pending items", () => {
+    const plain = makeRow({ id: "plain", notes: "private note", hours_weekly: '{"mon":[]}' });
+    const pending = makeRow({ id: "pending", notes: "kept", phone: "555-0100" });
+    const [slim, full] = toVenueListRows([plain, pending], { pending: [{}], plain: [] });
+
+    expect(Object.keys(slim).sort()).toEqual(
+      ["accepts_snap", "accepts_wic", "address", "category", "id", "last_verified", "name", "status"],
+    );
+    expect(full).toBe(pending);
   });
 });

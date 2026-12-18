@@ -2152,8 +2152,9 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   with the reason. Fix link, a public new-place suggestion, and the Edit
   links in Details still open their pages, after `settle()`; X, Escape and
   the back gesture also wait for `settle()`, then leave review mode. A link
-  out first sends a reject held by an open reason box, with its typed
-  reason. Leaving stays in the deck when that `settle()` adds a key to the
+  out, the X and Back to Places first send a reject held by an open reason
+  box, with its typed reason (Escape with the box open only closes the box
+  and queues the plain reject). Leaving stays in the deck when that `settle()` adds a key to the
   outbox's `failedKeys()`, so the failed card is shown; a second press leaves.
 - **`/admin/boxes` — Blessing Boxes tab.** `AdminBoxesMap` (a small
   dedicated `react-map-gl` component, not the public `Map.tsx`) with pins

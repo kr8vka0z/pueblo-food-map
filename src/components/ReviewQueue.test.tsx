@@ -421,6 +421,18 @@ describe("ReviewQueue deck", () => {
     expect(fetchMock.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
   });
 
+  it("the X while the reason box is open sends the reject with its typed reason, then leaves", async () => {
+    renderQueue({ v1: [PHONE], v2: [REPORT] }, []);
+    press("Reject: New phone number for Eastside Pantry");
+    press("Add a reason: New phone number for Eastside Pantry");
+    fireEvent.change(within(deck()).getByLabelText(/Reason/), { target: { value: "Wrong place" } });
+    press("Back to Places");
+    await wait(0);
+    expect(sentActions()).toEqual([[{ kind: "proposal", id: 1, action: "reject", reason: "Wrong place" }]]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("Back to Places stays when the send it waited for fails, showing the card and its failure; a second press leaves", async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ ok: false }) });
     renderQueue({ v1: [PHONE] }, []);

@@ -694,9 +694,10 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   function close() {
     if (closing.current) return;
     closing.current = true;
-    // An open reason box still holds a reject: send it plain, as Cancel would
-    // (and close the box, so a failed send can bring its card back).
-    if (reasonRef.current) cancelReason();
+    // An open reason box still holds a reject: send it first, as leaveTo does
+    // (the typed reason kept, an empty box a plain reject), and close the box,
+    // so a failed send can bring its card back.
+    if (reasonRef.current) finishReason(true);
     void settledClean().then((ok) => {
       if (ok) return onShowAll();
       closing.current = false;

@@ -12,6 +12,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { isValidElement } from "react";
 
 const mockGetAdminDb = vi.fn();
 vi.mock("@/lib/adminDb", () => ({
@@ -74,15 +75,22 @@ describe("DashboardPage (/admin) — publish-bot PR status banner (#598)", () =>
     else process.env.GITHUB_PUBLISH_TOKEN = originalToken;
   });
 
+  test("the page places the PublishBotStatus element in its tree", async () => {
+    // jsdom shows the Suspense fallback either way, so walk the returned elements instead of the DOM.
+    const contains = (node: unknown): boolean => {
+      if (Array.isArray(node)) return node.some(contains);
+      if (!isValidElement(node)) return false;
+      return node.type === PublishBotStatus || contains((node.props as { children?: unknown }).children);
+    };
+    expect(contains(await DashboardPage({ searchParams: Promise.resolve({}) }))).toBe(true);
+  });
+
   test("no GITHUB_PUBLISH_TOKEN (staging) -> no banner, no fetch call at all", async () => {
     delete process.env.GITHUB_PUBLISH_TOKEN;
     const mockFetch = vi.fn();
     vi.stubGlobal("fetch", mockFetch);
 
-    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
-
-    expect(screen.queryByText(/publish in progress/i)).toBeNull();
-    expect(screen.queryByText(/publish is stuck/i)).toBeNull();
+    expect(await PublishBotStatus()).toBeNull();
     expect(mockFetch).not.toHaveBeenCalled();
   });
 

@@ -15,8 +15,9 @@ import type { BatchAction } from "@/lib/useReviewOutbox";
 import type { AdminVenueRow } from "@/types/venue";
 
 const refresh = vi.fn();
+const push = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn(), refresh }),
+  useRouter: () => ({ push, refresh }),
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -119,6 +120,7 @@ const rowOf = (checkboxName: RegExp) => screen.getByRole("checkbox", { name: che
 beforeEach(() => {
   vi.useFakeTimers();
   refresh.mockClear();
+  push.mockClear();
   fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
     const { actions } = JSON.parse(init.body as string) as { actions: BatchAction[] };
     return { ok: true, status: 200, json: async () => ({ ok: true, results: actions.map((a) => ({ kind: a.kind, id: a.id, ok: true })) }) };
@@ -151,6 +153,19 @@ describe("ReviewQueue", () => {
       ],
     ]);
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a link out of the queue navigates only after the batch has been answered", async () => {
+    renderQueue();
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("link", { name: "Eastside Pantry" }));
+    // Held: the edit page must not load the place as it was before the approval.
+    expect(push).not.toHaveBeenCalled();
+
+    await wait(0);
+    expect(sentActions()).toEqual([[{ kind: "proposal", id: 1, action: "approve" }]]);
+    expect(push).toHaveBeenCalledWith("/admin/venues/v1/edit");
+    expect(fetchMock.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
   });
 
   it("Undo before the send brings the row back and nothing is posted", async () => {

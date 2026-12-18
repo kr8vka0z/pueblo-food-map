@@ -102,9 +102,6 @@ interface Decided {
   itemPos: number;
 }
 
-// The batch route caps a reason at 1000 characters too; trimming here keeps
-// 100 reasons inside a keepalive request.
-const REASON_MAX = 1000;
 const PUBLIC_TAG: { label: string; tone: TagTone } = { label: "Public", tone: "attention" };
 /**
  * The listing an approval also links to this place (applyApprovedProposal
@@ -342,6 +339,14 @@ function Named({ shown, full }: { shown: string; full: string }) {
   );
 }
 
+/**
+ * Leaves the queue for `href` only after the outbox has sent everything and
+ * heard back. WHY: a link fetches the next page before the queue unmounts,
+ * so an edit form would load the place as it was before an approval and
+ * could save the old value over it.
+ */
+type LeaveTo = (href: string, e?: MouseEvent<HTMLAnchorElement>) => void;
+
 interface QueueRowProps {
   row: QueueRowData;
   nameId: string;
@@ -352,11 +357,11 @@ interface QueueRowProps {
   onToggle: (key: string) => void;
   onDecide: (row: QueueRowData, action: BatchAction) => void;
   onUndo: (key: string) => void;
+  onLeave: LeaveTo;
   menuBottomEdge: () => number;
 }
 
-function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide, onUndo, menuBottomEdge }: QueueRowProps) {
-  const router = useRouter();
+function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide, onUndo, onLeave, menuBottomEdge }: QueueRowProps) {
   const { model, group } = row;
   const [reason, setReason] = useState("");
   const { open: stepOpen, openStep, closeStep, triggerRef, fieldRef } = useAdminStep({ busy: false, onCancel: cancelStep });
@@ -417,7 +422,7 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
   }
 
   function confirmReject() {
-    const r = reason.trim().slice(0, REASON_MAX);
+    const r = reason.trim();
     cancelStep();
     onDecide(row, r ? { ...model.reject, reason: r } : model.reject);
   }
@@ -466,7 +471,7 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
             </button>
           )}
           {primary?.type === "link" && (
-            <Link href={primary.href} data-primary className={`${primaryButtonClass} whitespace-nowrap`}>
+            <Link href={primary.href} data-primary onClick={(e) => onLeave(primary.href, e)} className={`${primaryButtonClass} whitespace-nowrap`}>
               <Named shown={primary.label} full={`${primary.label}: ${what}`} />
             </Link>
           )}
@@ -479,7 +484,7 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
               bottomEdge={menuBottomEdge}
               items={model.menu.map((m) =>
                 m.href
-                  ? { label: m.label, onSelect: () => router.push(m.href!) }
+                  ? { label: m.label, onSelect: () => onLeave(m.href!) }
                   : { label: m.label, onSelect: openStep, danger: true },
               )}
             />
@@ -525,7 +530,13 @@ const SHORTCUTS: [string, string][] = [
 
 export default function ReviewQueue({ groups, hasFilters, matches, scrollOnArrival = false, onClearFilters, onShowAll }: ReviewQueueProps) {
   const router = useRouter();
-  const { entries, decide, undo, undoLatest } = useReviewOutbox(() => router.refresh());
+  const { entries, decide, undo, undoLatest, settle } = useReviewOutbox(() => router.refresh());
+  const leaveTo: LeaveTo = (href, e) => {
+    // A new tab or window keeps this page and its outbox alive: leave those to the browser.
+    if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+    e?.preventDefault();
+    void settle().then(() => router.push(href));
+  };
   const [decided, setDecided] = useState<Decided[]>([]);
   const [ticked, setTicked] = useState<Set<string>>(() => new Set());
   const [openOverride, setOpenOverride] = useState<Record<string, boolean>>({});
@@ -750,7 +761,7 @@ export default function ReviewQueue({ groups, hasFilters, matches, scrollOnArriv
             >
               <div className="px-4 pt-3">
                 <h4 id={nameId} className={cardNameClass}>
-                  <Link href={group.href} className={linkClass}>
+                  <Link href={group.href} onClick={(e) => leaveTo(group.href, e)} className={linkClass}>
                     {group.name}
                   </Link>
                 </h4>
@@ -771,6 +782,7 @@ export default function ReviewQueue({ groups, hasFilters, matches, scrollOnArriv
                     }
                     onDecide={onDecide}
                     onUndo={onUndo}
+                    onLeave={leaveTo}
                     menuBottomEdge={menuBottomEdge}
                   />
                 ))}

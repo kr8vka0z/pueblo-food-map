@@ -4,7 +4,8 @@
  * neighbours as ONE POST /api/admin/review/batch: 4 s after the last
  * decision, never later than 10 s after the oldest unsent one, and at once
  * when the page hides or the queue unmounts. Until it is sent, Undo simply
- * drops it. reduceOutbox is the pure part (what each decision's state is);
+ * drops it. A link out of the queue waits for settle() first, so the next
+ * page never loads data from before a decision. reduceOutbox is the pure part (what each decision's state is);
  * the hook adds the timers, the fetch and the page listeners.
  *
  * Per-item results: ok, or handled (already reviewed, superseded, already on
@@ -154,9 +155,11 @@ export function useReviewOutbox(onSent: () => void) {
     oldestRef.current = null;
   }, []);
 
-  const flush = useCallback(
-    async (leaving = false) => {
-      clearTimer();
+  // Every send still waiting for its answer, so settle() can wait for all of them.
+  const inFlightRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  const sendQueued = useCallback(
+    async (leaving: boolean) => {
       const queued = queuedActions(stateRef.current);
       if (queued.length === 0) return;
       // Marked sending before the first await, so a second flush (pagehide
@@ -182,7 +185,17 @@ export function useReviewOutbox(onSent: () => void) {
       else for (const chunk of chunks) await send(chunk);
       if (anySent) onSentRef.current();
     },
-    [apply, clearTimer],
+    [apply],
+  );
+
+  /** Sends what is queued and resolves once every decision made so far has its answer. */
+  const flush = useCallback(
+    (leaving = false): Promise<void> => {
+      clearTimer();
+      inFlightRef.current = Promise.all([inFlightRef.current, sendQueued(leaving)]);
+      return inFlightRef.current.then(() => undefined);
+    },
+    [clearTimer, sendQueued],
   );
 
   const decide = useCallback(
@@ -228,5 +241,5 @@ export function useReviewOutbox(onSent: () => void) {
     };
   }, [flush]);
 
-  return { entries, decide, undo, undoLatest };
+  return { entries, decide, undo, undoLatest, settle: flush };
 }

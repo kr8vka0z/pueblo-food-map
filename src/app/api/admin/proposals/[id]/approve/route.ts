@@ -18,7 +18,7 @@
  *
  * This route validates the id shape; approveProposalById()
  * (src/lib/adminReviewActions.ts, shared with POST /api/admin/review/batch)
- * owns the supersede-race re-check below. Everything after that — the link_health carve-out, the
+ * owns the supersede-race re-check. Everything after that — the link_health carve-out, the
  * stale-apply guard, and the atomic db.batch() — lives in
  * src/lib/adminProposals.ts's applyApprovedProposal(), shared with
  * POST /api/admin/proposals/approve-date-only (the bulk route added

@@ -64,7 +64,6 @@
 import type { DashboardPeriod } from "@/lib/cfAnalytics";
 import { EVENTS } from "@/lib/analytics";
 import {
-  ANALYTICS_CACHE_TTL_MS,
   MS_PER_DAY,
   createFetchLimiter,
   fetchWithRetry,
@@ -383,13 +382,6 @@ const CARD_ACTION_EVENTS = [
   EVENTS.REPORT_OPENED,
 ] as const;
 
-const cache = new Map<DashboardPeriod, { expiresAt: number; data: MapUsageAnalytics }>();
-
-/** Test-only escape hatch — same reasoning as cfAnalytics.ts's own cache clearer. */
-export function _clearMapUsageAnalyticsCacheForTests(): void {
-  cache.clear();
-}
-
 /**
  * Returns null on ANY failure — missing secret, missing project id var, a
  * network error, a timeout, or a malformed PostHog response — the page's
@@ -412,9 +404,6 @@ export async function loadMapUsageAnalytics(
   now: Date = new Date(),
   limit: FetchLimiter = createFetchLimiter(),
 ): Promise<MapUsageAnalytics | null> {
-  const cached = cache.get(period);
-  if (cached && cached.expiresAt > now.getTime()) return cached.data;
-
   const token = process.env.POSTHOG_PERSONAL_API_KEY;
   if (!token || !projectId) return null;
 
@@ -451,7 +440,7 @@ export async function loadMapUsageAnalytics(
 
     const [localeEsCurrent, localeEsPrevious] = (localeEsRows[0] as [number, number] | undefined) ?? [0, 0];
 
-    const data: MapUsageAnalytics = {
+    return {
       headline: buildHeadline(headlineRows, localeEsCurrent ?? 0, localeEsPrevious ?? 0),
       topPlaces: buildTopPlaces(topPlaceRows),
       topSearches: buildTopSearches(topSearchRows),
@@ -460,8 +449,6 @@ export async function loadMapUsageAnalytics(
       location: buildLocationPermission(locationRows),
       utmSources: buildUtmSources(utmRows),
     };
-    cache.set(period, { expiresAt: now.getTime() + ANALYTICS_CACHE_TTL_MS, data });
-    return data;
   } catch {
     return null;
   } finally {

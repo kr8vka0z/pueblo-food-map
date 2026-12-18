@@ -14,14 +14,14 @@
  * one connection for GitHub, and each attempt's timeout starts only once it
  * holds a slot.
  *
- * Also home to the period arithmetic and cache lifetime both loaders share.
+ * Also home to the period arithmetic both loaders share and the snapshot freshness window.
  */
 
 import type { DashboardPeriod } from "@/lib/cfAnalytics";
 
 const PERIOD_DAYS: Record<DashboardPeriod, number> = { "7d": 7, "30d": 30, "90d": 90 };
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
-/** How long each loader keeps a period's result in its per-isolate cache. */
+/** How long a stored Dashboard snapshot counts as fresh (dashboardSnapshot.ts); older ones are refreshed in the background. */
 export const ANALYTICS_CACHE_TTL_MS = 60 * 60 * 1000;
 
 /** The period's length in days, today's UTC midnight, and the starts of the current and previous windows before it (ms). */

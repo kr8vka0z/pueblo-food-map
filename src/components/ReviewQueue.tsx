@@ -130,7 +130,7 @@ function modelOf(item: ReviewItem, group: ReviewGroup): RowModel {
     if (p.row.change_type === "remove") return { ...base, primary: approve("Archive", "Archived", true), menu: menu(editPlace, withReason) };
     if (p.row.change_type === "add") {
       // Same test as ProposalCard's isRestore: an add aimed at an archived row.
-      if (group.venue?.status === "archived") return { ...base, primary: approve("Restore", "Restored"), menu: menu(withReason) };
+      if (group.venue?.status === "archived") return { ...base, primary: approve("Restore", "Restored"), menu: menu(editPlace, withReason) };
       return {
         ...base,
         primary: approve("Add as draft", "Added as draft"),
@@ -148,7 +148,8 @@ function modelOf(item: ReviewItem, group: ReviewGroup): RowModel {
       ...base,
       summary: "Suggested new place",
       primary: { type: "link", label: "Open form", href: `/admin/venues/new?submission=${s.id}` },
-      menu: menu(withReason),
+      // No menu: it would hold one item, and the row menu is for two or more (DESIGN.md).
+      menu: [],
     };
   }
   return {
@@ -499,6 +500,8 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   );
   const rows = useMemo(() => grouped.flat(), [grouped]);
   const undecided = (key: string) => !entries[key] || entries[key].status === "failed";
+  // Ticks on rows a search or a refresh has hidden do not count: the bar acts on what is shown.
+  const tickedShown = rows.filter((r) => ticked.has(r.model.key)).length;
 
   useEffect(() => {
     const target = focusAfter.current;
@@ -535,10 +538,16 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     focusAfter.current = next ? next.model.key : "heading";
   }
 
+  // Names the row, so two undos in a row are both announced (same text is read once).
+  const undoneText = (key: string) => {
+    const row = rows.find((r) => r.model.key === key);
+    return row ? `Undone: ${lowerFirst(row.model.summary)} for ${row.group.name}.` : "Undone.";
+  };
+
   function onUndo(key: string) {
     undo(key);
     focusAfter.current = key;
-    setSaid("Undone.");
+    setSaid(undoneText(key));
   }
 
   function bulk(kind: "approve" | "reject") {
@@ -599,7 +608,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
       const undone = undoLatest();
       if (undone) {
         focusAfter.current = undone;
-        setSaid("Undone.");
+        setSaid(undoneText(undone));
       }
     } else if (li && key === "a") li.querySelector<HTMLElement>("[data-primary]")?.click();
     else if (li && key === "r") li.querySelector<HTMLElement>("[data-reject]")?.click();
@@ -639,7 +648,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
 
   return (
     // The keyboard helpers listen on the queue only, so typing in the search box never triggers them.
-    <div ref={listRef} onKeyDown={onKeyDown} className={ticked.size > 0 ? "pb-32 sm:pb-24" : undefined}>
+    <div ref={listRef} onKeyDown={onKeyDown} className={tickedShown > 0 ? "pb-32 sm:pb-24" : undefined}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 ref={headingRef} id={headingId} tabIndex={-1} className={`${sectionTitleClass} outline-none`}>
           To review
@@ -711,7 +720,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
 
       {liveRegion}
 
-      {ticked.size > 0 && (
+      {tickedShown > 0 && (
         <section
           aria-label="Selected items"
           className={
@@ -721,7 +730,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
         >
           <div className="mx-auto flex w-full max-w-[1440px] flex-col gap-2 sm:flex-row sm:items-center">
             <p className="text-sm text-[var(--color-ink-700)] sm:mr-auto">
-              <span className="font-medium tabular-nums">{ticked.size} selected</span>
+              <span className="font-medium tabular-nums">{tickedShown} selected</span>
               {skipped > 0 && (
                 <span className="text-[var(--color-ink-500)]"> · {skipped} skipped: open those one at a time</span>
               )}

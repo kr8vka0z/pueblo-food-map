@@ -64,7 +64,8 @@ function parseActions(body: unknown): ReviewAction[] | string {
     const kind = item.kind as Kind;
     const id = positiveInt(item.id);
     const action = item.action;
-    if (!Object.hasOwn(APPLY, kind) || typeof action !== "string" || !Object.hasOwn(APPLY[kind], action) || id === null) {
+    // typeof first: a one-element array would pass hasOwn through key coercion.
+    if (typeof kind !== "string" || !Object.hasOwn(APPLY, kind) || typeof action !== "string" || !Object.hasOwn(APPLY[kind], action) || id === null) {
       return "invalid_action";
     }
     if (item.reason !== undefined && typeof item.reason !== "string") return "invalid_action";
@@ -92,7 +93,7 @@ export async function POST(req: NextRequest): Promise<Response> {
   }
 
   // ponytail: one item at a time, each with its own fresh read and write
-  // (about 3 D1 round trips per approve, so 100 items is about 300). Fine for
+  // (up to about 5 D1 round trips per approve, so 100 items is about 500). Fine for
   // one admin's queue; the upgrade path is preloading each chunk's rows with
   // one IN (...) SELECT the way approve-date-only does.
   const results = [];
@@ -109,7 +110,9 @@ export async function POST(req: NextRequest): Promise<Response> {
         if (row && row.status !== "pending") result.handled = true;
       }
       results.push({ kind: a.kind, id: a.id, ...result });
-    } catch {
+    } catch (err) {
+      // Kind and id only (no email, IP or form content), so the failure can be found in the logs.
+      console.error("review batch item failed", a.kind, a.id, err);
       results.push({ kind: a.kind, id: a.id, ok: false, error: "internal_error" });
     }
   }

@@ -46,6 +46,7 @@ export const CHUNK_SIZE = 100;
 const KEEPALIVE_MAX_BYTES = 64 * 1024;
 export const NETWORK_FAILURE = "Not saved. Check your connection and try again.";
 export const GENERIC_FAILURE = "This change was not saved. Try again.";
+export const SIGNED_OUT_FAILURE = "Not saved: you are signed out. Sign in again in another tab, then try again.";
 
 export function actionKey(a: { kind: string; id: number }): string {
   return `${a.kind}-${a.id}`;
@@ -115,6 +116,8 @@ async function sendChunk(
     return failAll(NETWORK_FAILURE);
   }
   const data = (await res.json().catch(() => null)) as { ok?: boolean; results?: BatchResult[] } | null;
+  // Retrying a 401 never works, so say what does.
+  if (res.status === 401) return failAll(SIGNED_OUT_FAILURE);
   if (!res.ok || !data?.ok || !Array.isArray(data.results)) return failAll(GENERIC_FAILURE);
   // Matched by (kind, id), not position: a missing result fails its item instead of shifting the rest.
   const byKey = new Map(data.results.map((r) => [actionKey(r), r]));

@@ -411,7 +411,8 @@ export default async function EditVenuePage({
   // #992 D2-13: the title row says what state the place is in. A box is
   // always live to displayStatusOf (no Publish), so a removed box is read here.
   const tagStatus: AdminDisplayStatus = venue.status === "archived" ? "removed" : status;
-  const onMap = tagStatus === "live" || tagStatus === "live_edits_waiting";
+  // Only a place the public map really serves: a box (live with no Publish) or one in the published snapshot.
+  const onMap = venue.status !== "archived" && (isBox || published !== undefined);
 
   return (
     <div className="min-h-screen bg-[var(--color-bone-50)]">

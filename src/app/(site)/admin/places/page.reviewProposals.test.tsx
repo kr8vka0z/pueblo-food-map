@@ -166,7 +166,9 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
 
     render(await PlacesPage({ searchParams: Promise.resolve({ show: "review" }) }));
 
-    expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Main Street Grocery" })).toBeNull();
+    // The review deck (#1004): one card, for the place with the pending item.
+    const deck = screen.getByRole("dialog", { name: "To review" });
+    expect(within(deck).getByText(/^1 left/)).toBeDefined();
+    expect(within(deck).getByRole("heading", { level: 3, name: "Eastside Pantry" })).toBeDefined();
   });
 });

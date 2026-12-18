@@ -1,8 +1,9 @@
 /**
  * useReviewLinkJump — brings a list to the top of the screen and focuses it
- * when its summary box's "Review N ..." link is pressed (#992). Shared by the
- * Places and Blessing Boxes lists; the hrefs below are the ones the summary
- * boxes pass to their links, so a link and its listener cannot drift apart.
+ * when its summary box's "Review N ..." link is pressed (#992). Used by the
+ * Blessing Boxes list (Places opens its review deck instead, #1004); the hrefs
+ * below are the ones the summary boxes pass to their links, so a link and its
+ * listener cannot drift apart.
  *
  * WHY a document listener: the link lives outside the list, and pressed while
  * To review is already on it leads to the same address, which changes nothing

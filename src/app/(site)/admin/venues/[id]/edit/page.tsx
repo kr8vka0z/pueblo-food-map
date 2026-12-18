@@ -133,6 +133,7 @@ import {
 import { isProductionWorker } from "@/lib/publishVenues";
 import type { AdminVenueRow, Venue } from "@/types/venue";
 import type { PublicSubmissionRow } from "@/lib/publicSubmissions";
+import { adminPageMetadata } from "@/lib/site";
 
 interface LinkHealthProposalContext {
   proposalId: number;
@@ -300,6 +301,10 @@ async function resolveWaitingToPublishChanges(
     return diffs.map((diff) => ({ ...diff, who: venue.updated_by }));
   }
 }
+
+// ponytail: a fixed tab title; naming the place ("Edit <name>") needs a read
+// here, left to the slice that owns this page (#992).
+export const metadata = adminPageMetadata("Edit place", "/admin/places");
 
 export default async function EditVenuePage({
   params,

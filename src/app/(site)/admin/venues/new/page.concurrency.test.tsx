@@ -1,6 +1,6 @@
 /**
  * Round-trip test for /admin/venues/new: the submission prefill, proposal
- * prefill and four nav-count reads (6 D1 calls) must all be in flight
+ * prefill and five nav-count reads (7 D1 calls) must all be in flight
  * together. Each D1 call is an edge -> primary round trip; held open until all
  * are issued so a serial page would fail.
  */
@@ -32,7 +32,7 @@ describe("NewVenuePage — D1 reads overlap", () => {
 
     const rendered = NewVenuePage({ searchParams: Promise.resolve({ submission: "1", proposal: "2" }) });
     await new Promise((r) => setTimeout(r, 0));
-    expect(issued).toBe(6);
+    expect(issued).toBe(7);
 
     release.forEach((r) => r());
     await rendered;

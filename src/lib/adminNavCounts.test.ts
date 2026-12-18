@@ -38,7 +38,7 @@ describe("countPendingSubmissions / countPendingProposals", () => {
 });
 
 describe("loadAdminNavCounts", () => {
-  test("bundles all four counts", async () => {
+  test("bundles every count", async () => {
     vi.mocked(countPendingReview).mockResolvedValue(2);
     vi.mocked(countPendingAdopters).mockResolvedValue(1);
     const db = {
@@ -48,7 +48,23 @@ describe("loadAdminNavCounts", () => {
     } as unknown as D1Database;
 
     const counts = await loadAdminNavCounts(db);
-    expect(counts).toEqual({ submissions: 5, proposals: 4, photos: 2, adopters: 1 });
+    expect(counts).toEqual({ submissions: 5, proposals: 4, photos: 2, adopters: 1, eventSubmissions: 4 });
+  });
+
+  test("a missing event_submissions table leaves the Events count at 0 and the others intact", async () => {
+    vi.mocked(countPendingReview).mockResolvedValue(2);
+    vi.mocked(countPendingAdopters).mockResolvedValue(1);
+    const db = {
+      prepare: (sql: string) => ({
+        first: async () => {
+          if (sql.includes("event_submissions")) throw new Error("no such table: event_submissions");
+          return { n: 3 };
+        },
+      }),
+    } as unknown as D1Database;
+
+    const counts = await loadAdminNavCounts(db);
+    expect(counts).toEqual({ submissions: 3, proposals: 3, photos: 2, adopters: 1, eventSubmissions: 0 });
   });
 
   test("one failing count degrades to 0 without affecting the others", async () => {

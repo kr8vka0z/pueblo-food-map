@@ -29,7 +29,10 @@ export interface DashboardNeedsStripProps {
 
 export default function DashboardNeedsStrip({ cards }: DashboardNeedsStripProps) {
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    // Two across from the smallest phone, so every count is on the first
+    // screen at 360 (#992 slice C); one row from 1024, as many columns as
+    // cards (the page hides one while the Publish bar shows).
+    <div className="grid grid-cols-2 gap-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none">
       {cards.map((card) => (
         <Link
           key={card.key}

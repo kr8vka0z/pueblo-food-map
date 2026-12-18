@@ -1887,8 +1887,9 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   opens in its place, and the request is sent only from the box's own
   action button, the same gate the browser pop-up gave. Used by Remove from
   map, Archive this venue, Publish, Approve all date-only updates, Archive
-  event and Remove this flyer. `useAdminStep` in the same file gives the
-  change cards' reason steps and the event form's Cancel event step the
+  event, Remove this flyer, Dismiss on a shared event and the forms' "Leave
+  without saving?" (`useUnsavedGuard`). `useAdminStep` in the same file gives the
+  change cards' reason steps and the event form's Mark event cancelled step the
   same focus handling; Escape closes a step through the step's own Cancel
   (so what was typed is cleared) and does nothing while its request runs.
   The four change cards share one reason step, `AdminRejectStep`, in the

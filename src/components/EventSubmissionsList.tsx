@@ -11,28 +11,77 @@
  * route answers `needs_location` and this opens the prefilled "Add event"
  * form instead. "Dismiss" (last, in red) hides the submission (a status
  * change; nothing is deleted). An unreadable submission has only Dismiss,
- * so it gets a plain button, not a menu.
+ * so it gets a plain button, not a menu. Either Dismiss asks first in the
+ * on-page confirm (#992): nothing on the page brings a dismissed one back.
  */
 
-import { busyButtonProps } from "@/components/formClasses";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatEventWhen } from "@/lib/eventTime";
+import { formatEventWhen, sameDenverDay, TIME_ZONE } from "@/lib/eventTime";
 import type { PendingEventSubmission } from "@/lib/eventSubmissions";
-import { cardClass, cardNameClass, failureLineClass, fieldLabelClass, secondaryButtonClass, sectionTitleClass } from "@/lib/adminCardStyles";
+import { safeUrl } from "@/lib/safeUrl";
+import {
+  cardClass,
+  cardNameClass,
+  failureLineClass,
+  fieldLabelClass,
+  keepTogetherClass,
+  secondaryButtonClass,
+  sectionTitleClass,
+  tapLinkClass,
+} from "@/lib/adminCardStyles";
 import AdminRowMenu from "@/components/AdminRowMenu";
+import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
+
+// Pueblo time, as formatEventWhen, so the server and the browser agree on hydration.
+const dayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, weekday: "short", month: "short", day: "numeric", year: "numeric" });
+const timeFormatter = new Intl.DateTimeFormat("en-US", { timeZone: TIME_ZONE, hour: "numeric", minute: "2-digit" });
+
+/** A same-day event prints its date once ("Mon, Dec 28, 2026 · 10:00 AM to 12:00 PM"), keeping the time range on one line. */
+function EventWhen({ startsAt, endsAt }: { startsAt: string; endsAt: string }) {
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  if (!sameDenverDay(start, end)) {
+    return (
+      <>
+        <span className="font-medium text-[var(--color-ink-900)]">{formatEventWhen(startsAt)}</span> to {formatEventWhen(endsAt)}
+      </>
+    );
+  }
+  return (
+    <>
+      <span className={`${keepTogetherClass} font-medium text-[var(--color-ink-900)]`}>{dayFormatter.format(start)} ·</span>{" "}
+      <span className="whitespace-nowrap">
+        {timeFormatter.format(start)} to {timeFormatter.format(end)}
+      </span>
+    </>
+  );
+}
 
 const FAILED: Record<"convert" | "dismiss", string> = {
   convert: "The draft event was not made. Try again.",
   dismiss: "The submission was not dismissed. Try again.",
 };
 
-function SubmissionCard({ item }: { item: PendingEventSubmission }) {
+function SubmissionCard({ item, onDismissed }: { item: PendingEventSubmission; onDismissed: (card: HTMLLIElement, name: string) => void }) {
   const router = useRouter();
   const nameId = useId();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  // Dismiss asks first. From the menu, closing the confirm hands focus back
+  // to the three-dot button (the menu item is gone by then); the plain
+  // button is the hook's own trigger.
+  const { asking, ask, cancel, triggerRef } = useAdminConfirm();
+  const headerRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLLIElement>(null);
   const p = item.payload;
+  const name = p?.name || "this event";
+  const link = p ? safeUrl(p.linkUrl) : null;
+
+  function cancelDismiss() {
+    cancel();
+    headerRef.current?.querySelector("button")?.focus();
+  }
 
   async function act(path: "convert" | "dismiss") {
     if (busy) return;
@@ -46,6 +95,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
         return;
       }
       if (data?.ok) {
+        if (path === "dismiss" && cardRef.current) onDismissed(cardRef.current, name);
         router.refresh();
         return;
       }
@@ -61,12 +111,12 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
   }
 
   return (
-    <li className={cardClass}>
+    <li ref={cardRef} className={cardClass}>
       {/* The name and the three-dot button share one header row (the name
           wraps beside the button); everything under it uses the card's full
           width, so the button no longer reserves a strip down the card (#926). */}
       {p && (
-        <div className="flex items-start gap-3">
+        <div ref={headerRef} className="flex items-start gap-3">
           {/* py-3 centres the name's first 24 px line on the 48 px button and
               leaves 12 px above the details, whether the name wraps or not. */}
           <h4 id={nameId} className={`${cardNameClass} min-w-0 flex-1 py-3`}>
@@ -78,7 +128,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
             disabled={busy}
             items={[
               { label: "Make it a draft event", onSelect: () => void act("convert") },
-              { label: "Dismiss", onSelect: () => void act("dismiss"), danger: true },
+              { label: "Dismiss", onSelect: ask, danger: true },
             ]}
           />
         </div>
@@ -100,8 +150,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
             <>
               <p>Hosted by {p.host}</p>
               <p>
-                <span className="font-medium text-[var(--color-ink-900)]">{formatEventWhen(p.startsAt)}</span> to{" "}
-                {formatEventWhen(p.endsAt)} (Pueblo time)
+                <EventWhen startsAt={p.startsAt} endsAt={p.endsAt} /> (Pueblo time)
               </p>
               <p>
                 {p.venueName && <span className="font-medium text-[var(--color-ink-900)]">{p.venueName}, </span>}
@@ -117,8 +166,15 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
               {p.linkUrl && (
                 <p>
                   <span className={fieldLabelClass}>Link ({p.linkLabel}) </span>
-                  {/* A web address may wrap anywhere; the words beside it are not broken mid-word. */}
-                  <span className="[overflow-wrap:anywhere]">{p.linkUrl}</span>
+                  {/* A web address may wrap anywhere; the words beside it are not broken mid-word.
+                      Linked so the sender's page can be checked; only http(s) becomes a link. */}
+                  {link ? (
+                    <a href={link} target="_blank" rel="noopener noreferrer" className={`${tapLinkClass} [overflow-wrap:anywhere]`}>
+                      {p.linkUrl}
+                    </a>
+                  ) : (
+                    <span className="[overflow-wrap:anywhere]">{p.linkUrl}</span>
+                  )}
                 </p>
               )}
             </>
@@ -127,7 +183,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
           )}
           {/* overflow-wrap:anywhere: an unbroken email address must not push the card wider than a phone. */}
           <p className="[overflow-wrap:anywhere] text-[var(--color-ink-500)]">
-            Sent by {item.submitterName} &lt;{item.submitterEmail}&gt; on {formatEventWhen(item.createdAt)}
+            Sent by {item.submitterName} &lt;{item.submitterEmail}&gt; on <span className="whitespace-nowrap">{formatEventWhen(item.createdAt)}</span>
           </p>
         </div>
       </div>
@@ -137,24 +193,54 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
         </p>
       )}
       {!p && (
-        <button type="button" onClick={() => void act("dismiss")} {...busyButtonProps(busy)} className={`mt-3 ${secondaryButtonClass}`}>
+        <button ref={triggerRef} type="button" hidden={asking} onClick={ask} className={`mt-3 ${secondaryButtonClass}`}>
           Dismiss
         </button>
+      )}
+      {asking && (
+        <div className="mt-3">
+          <AdminConfirm
+            title={`Dismiss ${name}?`}
+            confirmLabel="Dismiss"
+            busyLabel="Dismissing…"
+            tone="danger"
+            busy={busy}
+            onConfirm={() => void act("dismiss")}
+            onCancel={p ? cancelDismiss : cancel}
+          >
+            It cannot be brought back.
+          </AdminConfirm>
+        </div>
       )}
     </li>
   );
 }
 
 export default function EventSubmissionsList({ items }: { items: PendingEventSubmission[] }) {
-  if (items.length === 0) return null;
+  const [announced, setAnnounced] = useState("");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // The dismissed card leaves on the refresh, taking focus with it, so focus
+  // moves first to the card beside it, or to the heading when none is left.
+  function dismissed(card: HTMLLIElement, name: string) {
+    const next = (card.nextElementSibling ?? card.previousElementSibling)?.querySelector("button");
+    (next ?? headingRef.current)?.focus();
+    setAnnounced(`Dismissed ${name}.`);
+  }
+
+  // Kept after the last one goes, so the focused heading and the announcement stay.
+  if (items.length === 0 && !announced) return null;
   return (
     <section aria-labelledby="event-submissions-heading">
-      <h3 id="event-submissions-heading" className={`${sectionTitleClass} mb-3`}>
+      <h3 ref={headingRef} id="event-submissions-heading" tabIndex={-1} className={`${sectionTitleClass} mb-3`}>
         Sent in by the public
       </h3>
+      <p aria-live="polite" className="sr-only">
+        {announced}
+      </p>
       <ul className="space-y-3">
         {items.map((item) => (
-          <SubmissionCard key={item.id} item={item} />
+          <SubmissionCard key={item.id} item={item} onDismissed={dismissed} />
         ))}
       </ul>
     </section>

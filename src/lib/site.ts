@@ -209,3 +209,22 @@ export function buildPageMetadata(opts: {
     },
   };
 }
+
+/**
+ * An admin page's metadata: its own tab title ("Events · PFM Admin"), so open
+ * admin tabs and the browser history tell pages apart (#992). Absolute, so
+ * the layout's "· Pueblo Food Map" template is not added after it. Indexing
+ * is unchanged: robots.ts disallows /admin/ and custom-worker.ts noindexes
+ * every non-canonical host. The canonical link is dropped: an admin address
+ * is never a page to point search engines at.
+ */
+export function adminPageMetadata(title: string, path: string): Metadata {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- dropped on purpose, see above
+  const { alternates, ...meta } = buildPageMetadata({
+    title: `${title} · PFM Admin`,
+    description: "Pueblo Food Map admin.",
+    path,
+    absoluteTitle: true,
+  });
+  return meta;
+}

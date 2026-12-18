@@ -47,6 +47,8 @@ vi.mock("next/navigation", () => ({
     throw new Error("FORBIDDEN_CALLED");
   }),
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  // AllBoxesTable (the Boxes link test) reads the address; null = none yet, as on first render.
+  useSearchParams: () => null,
 }));
 
 vi.mock("@/lib/logger", () => ({
@@ -54,6 +56,7 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import DashboardPage from "@/app/(site)/admin/page";
+import AllBoxesTable from "@/components/AllBoxesTable";
 import { forbidden } from "next/navigation";
 import { logAdminAuthFailure } from "@/lib/logger";
 
@@ -84,7 +87,7 @@ describe("DashboardPage (/admin) — auth guard", () => {
 
     render(await DashboardPage(noSearchParams()));
 
-    expect(screen.getByText("Hi admin")).toBeDefined();
+    expect(screen.getByText("Hi Admin")).toBeDefined();
     // #992: with no snapshot the Visitors and map-usage sections stream in
     // live inside Suspense, which jsdom leaves on its fallback. Their
     // "unavailable" branches are covered by page.snapshot.test.tsx.
@@ -110,6 +113,38 @@ describe("DashboardPage (/admin) — auth guard", () => {
 
     render(await DashboardPage({ searchParams: Promise.resolve({ period: "not-a-real-period" }) }));
     expect(screen.getByRole("radio", { name: "30 days" })).toBeChecked();
+  });
+
+  // #992 slice C (W2): the Boxes empty or low card opens the Boxes list on
+  // its Needs help filter, read through AllBoxesTable's own ?status= parser.
+  test("the Boxes empty or low card links to a ?status= the Boxes list accepts as Needs help", async () => {
+    mockGetAdminDb.mockResolvedValue({ db: makeFakeDb(), identity: { email: "admin@example.com" } });
+    mockGetCloudflareContext.mockResolvedValue({ env: { BETTER_AUTH_RP_ID: undefined } });
+    const page = render(await DashboardPage(noSearchParams()));
+
+    const href = screen.getByRole("link", { name: /Boxes empty or low/ }).getAttribute("href") ?? "";
+    page.unmount();
+
+    const url = new URL(href, "https://example.test");
+    expect(url.pathname).toBe("/admin/boxes");
+    render(
+      <AllBoxesTable
+        entries={[
+          {
+            venueId: "box-1",
+            name: "Box 1",
+            address: "1 Main St",
+            lat: 38.27,
+            lng: -104.6,
+            health: { status: "empty", latest: null, daysSinceLastReport: 2 },
+            sponsors: [],
+            removedOn: null,
+          },
+        ]}
+        initialStatusFilter={url.searchParams.get("status") ?? undefined}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: /^Needs help/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("access denied -> fails closed: forbidden() fires and the denial is logged", async () => {

@@ -11,6 +11,7 @@
  * the "view on map" link.
  */
 
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
@@ -22,8 +23,9 @@ import { utcIsoToPuebloLocal } from "@/lib/eventTime";
 import { publicFlyerOf, type EventRow } from "@/lib/events";
 import AdminNav from "@/components/AdminNav";
 import EventForm, { type EventFormValues } from "@/components/EventForm";
-import EventsList from "@/components/EventsList";
+import EventsList, { EventStatusTag } from "@/components/EventsList";
 import { adminShellWidthClass, cardClass, formPageBodyClass, pageTitleClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
 
 function toFormValues(e: EventRow): Partial<EventFormValues> {
   return {
@@ -52,6 +54,23 @@ function toFormValues(e: EventRow): Partial<EventFormValues> {
   };
 }
 
+// One session check and one event read per request: generateMetadata and the
+// page both call these (React cache dedupes within a render), so the tab
+// title costs no extra round trip. A failed event read is `undefined`.
+const loadGate = cache(async () => getAdminDb(await headers()));
+const loadEditEvent = cache(async (id: string) => {
+  const { db } = await loadGate();
+  return loadEvent(db, id).catch(() => undefined);
+});
+
+// The tab title names the event (#992). A refused session or a failed read
+// only falls back to a plain title here (the page itself redirects or 404s).
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const event = await loadEditEvent(id).catch(() => null);
+  return adminPageMetadata(event ? `Edit ${event.name}` : "Edit event", `/admin/events/${id}/edit`);
+}
+
 export default async function EditEventPage({
   params,
   searchParams,
@@ -61,9 +80,9 @@ export default async function EditEventPage({
 }) {
   const { id } = await params;
   const { saved } = searchParams ? await searchParams : {};
-  const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
+  const { db, identity } = await loadGate().catch(handlePageAuthError);
   const [event, venues, navCounts] = await Promise.all([
-    loadEvent(db, id).catch(() => undefined), // undefined = the read failed
+    loadEditEvent(id), // undefined = the read failed
     loadVenueChoices(db).catch(() => [] as VenueChoice[]),
     loadAdminNavCounts(db),
   ]);
@@ -75,10 +94,18 @@ export default async function EditEventPage({
       <AdminNav email={identity.email} active="events" counts={navCounts} showActivity={identity.isOwner === true} />
       <main id="admin-main" tabIndex={-1} className={adminShellWidthClass}>
         <div className={formPageBodyClass}>
-          <h2 className={pageTitleClass}>Edit event</h2>
+          {/* #992: the title names the event and carries its one status tag, like a place's edit page. */}
+          {event ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className={pageTitleClass}>Edit {event.name}</h2>
+              <EventStatusTag status={event.status} />
+            </div>
+          ) : (
+            <h2 className={pageTitleClass}>Edit event</h2>
+          )}
           {event === undefined ? (
             // null list = EventsList's shared "couldn't load / Retry" panel (Retry re-runs this page's read).
-            <EventsList events={null} />
+            <EventsList events={null} now="" />
           ) : event.status === "archived" ? (
             <div className={cardClass}>
               <p className="text-sm text-[var(--color-ink-700)]">

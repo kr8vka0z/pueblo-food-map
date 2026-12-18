@@ -543,3 +543,18 @@ describe("AddVenueForm — lat/lng wheel guard", () => {
     expect(document.activeElement).not.toBe(lng);
   });
 });
+
+// #992 D1-3: the same unsaved guard as the event form (useUnsavedGuard) holds
+// the form's own Cancel while something is typed, and only Leave goes there.
+describe("AddVenueForm — unsaved changes", () => {
+  test("Cancel is held while the form has changes; Leave goes where Cancel points", async () => {
+    const user = userEvent.setup();
+    render(<AddVenueForm />);
+    await user.type(screen.getByLabelText(/^Name/i), "Eastside Pantry");
+
+    await user.click(screen.getByRole("link", { name: "Cancel" }));
+    expect(mockPush).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Leave" }));
+    expect(mockPush).toHaveBeenCalledWith("/admin/places");
+  });
+});

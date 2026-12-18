@@ -37,7 +37,7 @@
  *   fieldLabelClass                11 px capitals label inside cards
  *   controlLabelClass              fieldLabelClass as a block above a filter control, a slider or a reason box
  *   primaryButtonClass             green filled, 14 px words, 48 tall
- *   secondaryButtonClass           outline (bone 300 edge, ink 700 words), 48 tall
+ *   secondaryButtonClass           outline (white, ink 400 edge, ink 700 words), 48 tall
  *   dangerButtonClass              red outline, fills red under the pointer, rings red, 48 tall
  *   buttonClass(look, size)        the three above built from one base; formClasses.ts's form buttons use size "text-base"
  *   pickerOptionClass              a full-width, left-aligned outline option in a picker list (a place or address match)
@@ -171,7 +171,17 @@ const buttonBase =
 // beside red words reads as a different control.
 const BUTTON_LOOKS = {
   primary: "bg-[var(--color-sage-600)] font-semibold text-[var(--color-bone-50)] hover:bg-[var(--color-sage-700)] " + focusRingClass,
+  // WHY white with an ink 400 edge (#992): transparent with a bone 300 edge
+  // was 1.5:1 on the bone page and read as a disabled box; a white fill alone
+  // vanishes on a white card, so the edge takes the text boxes' ink 400
+  // (5.9:1 on white, 5.6:1 on bone 50).
   secondary:
+    "border border-[var(--color-ink-400)] bg-white font-medium text-[var(--color-ink-700)] " +
+    "hover:bg-[var(--color-sage-100)] " +
+    focusRingClass,
+  // The outline as it was before #992, kept for the sign-in page only: the
+  // owner's ruling leaves sign-in untouched.
+  signIn:
     "border border-[var(--color-bone-300)] bg-transparent font-medium text-[var(--color-ink-700)] " +
     "hover:bg-[var(--color-sage-100)] " +
     focusRingClass,

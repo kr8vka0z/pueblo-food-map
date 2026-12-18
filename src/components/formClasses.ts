@@ -20,10 +20,14 @@
  *   ADMIN_PRIMARY_BUTTON     the form-level green button (Save), 16 px words, 48 tall
  *   ADMIN_SECONDARY_BUTTON   its outline partner (Cancel beside Save); also dims when aria-disabled
  *   saveRowClass             the Cancel (a third) + Save (two thirds) row
+ *   saveBarClass(dirty)      the box around it: stuck to the screen's foot while the form has unsaved changes
+ *   formUnderSaveBarClass    on the <form>: Tab never leaves a box under the stuck bar
+ *   revealAboveSaveBar       the <form>'s onFocus while the bar is stuck: does the same for a tall text box
  *   busyButtonProps(busy)    spread on a working button: aria-disabled, keeps focus, presses stopped
  *   cancelLinkProps(busy)    spread on the Cancel <Link> so it is off while a save runs
  */
 
+import type { FocusEvent } from "react";
 import { buttonClass, focusRingClass } from "@/lib/adminCardStyles";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 
@@ -39,7 +43,7 @@ export const inputBase =
   "focus-visible:outline-none focus-visible:ring-2";
 // WHY ink 400 and not bone 300: a text box's edge is the only thing that
 // shows where to type, so it needs the 3:1 non-text floor (ink 400 is 5.9:1
-// on white; bone 300 was 1.6:1). Outline BUTTON edges stay bone 300.
+// on white; bone 300 was 1.6:1). Admin outline buttons take the same edge (#992).
 // WHY the focus colours live here and not in inputBase: a wrong value must
 // stay red while its box has focus, and a second focus colour appended to
 // inputBase's would win or lose on stylesheet order, not on class order.
@@ -90,6 +94,51 @@ export const ADMIN_SECONDARY_BUTTON = buttonClass("secondary", "text-base");
 
 /** Cancel (a third) then Save (two thirds). Keep Save the form's first submit button. */
 export const saveRowClass = "grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2";
+
+/**
+ * The box around the save row (#992). While the form has unsaved changes it
+ * sticks to the bottom of the screen: white, a bone 200 hairline on top, and
+ * the home-bar inset under it, so Save is in reach on a form four screens
+ * tall and its presence says something changed. Clean, it sits at the end of
+ * the form as before. The padding and the edge are there in both states, so
+ * nothing moves when it turns on. Sticky, not fixed: it never leaves the
+ * form, so it stops above whatever follows the form (an event's Danger zone)
+ * and covers no field once scrolled to the end. -mx/px: it spans the form
+ * page's side padding. Static on a short screen (a phone on its side), where
+ * a stuck bar would take too much of it. From 640 the white and the hairline
+ * run to both window edges while the buttons stay in the form's column: a
+ * border image (a 1 px bone 200 line over white, `fill`) pushed 100vmax out
+ * to each side. WHY a border image: what it draws outside the box is ink
+ * overflow, so it never makes the page scroll sideways, and unlike a 100vmax
+ * box-shadow it can carry the 1 px line along with the white.
+ */
+export function saveBarClass(dirty: boolean): string {
+  return (
+    "-mx-4 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:-mx-6 sm:px-6 " +
+    (dirty
+      ? "sticky bottom-0 z-10 border-[var(--color-bone-200)] bg-white [@media(max-height:480px)]:static " +
+        "sm:[border-image:linear-gradient(var(--color-bone-200)_1px,white_0)_fill_1/1px_0_0/0_100vmax]"
+      : "border-transparent")
+  );
+}
+
+/**
+ * On the form itself: a box reached by Tab scrolls clear of the stuck save bar
+ * (WCAG 2.4.11), not under it.
+ */
+export const formUnderSaveBarClass = "[&_:is(input,select,textarea)]:scroll-mb-28";
+
+/**
+ * The form's onFocus while the save bar is stuck (React's focus event
+ * bubbles). WHY: for a text area Chrome only scrolls the caret line into
+ * view, so a tall box reached by Tab stayed half under the bar; scrollIntoView
+ * honours the scroll margin above and moves it clear.
+ *   <form onFocus={dirty ? revealAboveSaveBar : undefined} …>
+ */
+export function revealAboveSaveBar(e: FocusEvent<HTMLFormElement>) {
+  // Optional call: jsdom has no scrollIntoView.
+  if (e.target.matches("input, select, textarea")) e.target.scrollIntoView?.({ block: "nearest" });
+}
 
 /**
  * Spread on the Cancel <Link> beside Save: while the save runs it is off, so

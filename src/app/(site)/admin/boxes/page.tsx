@@ -52,10 +52,13 @@ import BoxReportsChart from "@/components/BoxReportsChart";
 import AllBoxesTable from "@/components/AllBoxesTable";
 import { ChevronDown } from "lucide-react";
 import { cardSlimClass, foldSummaryClass, pageBodyClass, pageTitleClass, sectionTitleClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
 
 /** The chart's own window — src/lib/adminDashboard.ts's bucketCheckinsByWeek default. */
 const CHART_WEEKS = 8;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+export const metadata = adminPageMetadata("Blessing Boxes", "/admin/boxes");
 
 export default async function BoxesPage({
   searchParams,

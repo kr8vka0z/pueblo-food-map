@@ -427,9 +427,13 @@ export default function EventForm({ venues, eventId, initialValues, status: init
       } else {
         const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
         setFailure({ message: data?.message ?? "The event was not saved. Try again.", code: data?.error ?? null });
+        // Same as the place form: the red box is screens above the save bar
+        // that was pressed, so focus and scroll go to it.
+        setErrorFocusTick((n) => n + 1);
       }
     } catch {
       setFailure({ message: "The event was not saved. Try again.", code: null });
+      setErrorFocusTick((n) => n + 1);
     } finally {
       setBusyAction(null);
     }
@@ -605,7 +609,8 @@ export default function EventForm({ venues, eventId, initialValues, status: init
       )}
 
       {failure && (
-        <div role="alert" className={failureBoxClass}>
+        // tabIndex -1 so focusFirstProblem can focus it, not only scroll to it.
+        <div role="alert" tabIndex={-1} className={failureBoxClass}>
           <p className={`${failureLineClass} font-medium`}>{failure.message}</p>
           {failure.code === "conflict" && (
             <button type="button" onClick={() => window.location.reload()} className={`mt-2 ${dangerButtonClass}`}>

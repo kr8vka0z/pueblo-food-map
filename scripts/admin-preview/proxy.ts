@@ -16,7 +16,7 @@
 // start.sh generates fresh on every start (.wrangler/admin-preview/worker.dev.vars, the same file the Worker
 // loads). The app checks it exactly as it checks a real one.
 //
-// Env: UPSTREAM (default http://127.0.0.1:8791), PORT (8792), DEV_VARS (path to that file), STATE_DIR (the
+// Env: UPSTREAM (default http://127.0.0.1:8794), PORT (8795), DEV_VARS (path to that file), STATE_DIR (the
 // folder holding session.token, .wrangler/admin-preview/).
 import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -28,8 +28,8 @@ declare const Bun: {
   serve(options: { port: number; hostname: string; idleTimeout: number; fetch(req: Request): Promise<Response> }): unknown;
 };
 
-const UPSTREAM = process.env.UPSTREAM ?? "http://127.0.0.1:8791";
-const PORT = Number(process.env.PORT ?? 8792);
+const UPSTREAM = process.env.UPSTREAM ?? "http://127.0.0.1:8794";
+const PORT = Number(process.env.PORT ?? 8795);
 const APP_HOST = "dev.pueblofoodmap.com";
 const APP_ORIGIN = `https://${APP_HOST}`;
 const ADMIN_EMAIL = "dana@example.org";

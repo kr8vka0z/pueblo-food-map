@@ -214,7 +214,7 @@ export default function DashboardAnalyticsSections({
               <div>
                 <h4 className={`${groupTitleClass} mb-1`}>Top searches</h4>
                 <BarList
-                  items={mapUsage.topSearches.map((s) => ({
+                  items={mapUsage.topSearches.slice(0, LIST_ROWS).map((s) => ({
                     label: s.term,
                     value: s.count,
                     displayValue: `${formatInt(s.count)} ${s.count === 1 ? "search" : "searches"}`,
@@ -260,7 +260,7 @@ export default function DashboardAnalyticsSections({
               <div>
                 <h4 className={`${groupTitleClass} mb-1`}>Filters people use</h4>
                 <BarList
-                  items={mapUsage.filters.map((f) => ({
+                  items={mapUsage.filters.slice(0, LIST_ROWS).map((f) => ({
                     label: filterLabel(f.filter),
                     value: f.count,
                     displayValue: cfVisits ? formatPct(pctOf(f.count, cfVisits)) : pluralize(f.count, "toggle"),

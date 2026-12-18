@@ -27,8 +27,19 @@
  * mergeable_state/age reasoning behind the three states below.
  */
 
-import type { PublishBotPrState } from "@/lib/publishVenues";
+import { fetchPublishBotPrStatus, type PublishBotPrState } from "@/lib/publishVenues";
 import { bannerLinkClass } from "@/lib/adminCardStyles";
+
+/**
+ * Fetches the status and renders the banner (or nothing). The Dashboard
+ * wraps this in Suspense so its first paint never waits on GitHub (#992).
+ * No token (staging) or any GitHub failure renders nothing.
+ */
+export async function PublishBotStatus() {
+  const token = process.env.GITHUB_PUBLISH_TOKEN;
+  const status = token ? await fetchPublishBotPrStatus(token).catch(() => null) : null;
+  return status ? <PublishBotStatusBanner prNumber={status.number} prUrl={status.htmlUrl} state={status.state} /> : null;
+}
 
 export interface PublishBotStatusBannerProps {
   prNumber: number;

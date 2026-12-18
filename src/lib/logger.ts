@@ -230,6 +230,11 @@ export function logRefreshAlertsFailure(message: string): void {
   console.error(JSON.stringify({ event: "refresh_alerts_failure", message }));
 }
 
+/** The hourly admin Dashboard snapshot warm (scheduledTasks.ts) threw. `message` is the error's own message only. */
+export function logDashboardWarmFailure(message: string): void {
+  console.error(JSON.stringify({ event: "dashboard_warm_failure", message }));
+}
+
 interface CspViolationDetail {
   /** e.g. "script-src" — which directive the browser enforced. */
   violatedDirective?: string;

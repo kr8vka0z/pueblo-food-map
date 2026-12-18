@@ -178,10 +178,12 @@ describe("POST /api/admin/box-checkins/[id]/visibility", () => {
 
     const res = await callVisibility(makeRequest({ origin: ADMIN_ORIGIN, body: { visibility: "hidden" } }));
     expect(res.status).toBe(200);
-    const data = (await res.json()) as { ok: boolean; id: number; visibility: string };
+    const data = (await res.json()) as { ok: boolean; id: number; visibility: string; hidden_by: string | null; hidden_at: string | null };
     expect(data.ok).toBe(true);
     expect(data.id).toBe(CHECKIN_ID);
     expect(data.visibility).toBe("hidden");
+    // The panel redraws "hidden by <email>" from these, with no page refresh.
+    expect(data.hidden_by).toBe(ADMIN_EMAIL);
 
     expect(batch).toHaveBeenCalledTimes(1);
     const stmts = batch.mock.calls[0][0] as BoundStatement[];
@@ -208,6 +210,7 @@ describe("POST /api/admin/box-checkins/[id]/visibility", () => {
     expect(afterJson.visibility).toBe("hidden");
     expect(afterJson.hidden_by).toBe(ADMIN_EMAIL);
     expect(afterJson.hidden_at).not.toBeNull();
+    expect(data.hidden_at).toBe(afterJson.hidden_at);
     // Every other column retained, not wiped.
     expect(afterJson.note).toBe(existing.note);
     expect(afterJson.kind).toBe(existing.kind);
@@ -224,8 +227,10 @@ describe("POST /api/admin/box-checkins/[id]/visibility", () => {
 
     const res = await callVisibility(makeRequest({ origin: ADMIN_ORIGIN, body: { visibility: "visible" } }));
     expect(res.status).toBe(200);
-    const data = (await res.json()) as { ok: boolean; visibility: string };
+    const data = (await res.json()) as { ok: boolean; visibility: string; hidden_by: string | null; hidden_at: string | null };
     expect(data.visibility).toBe("visible");
+    expect(data.hidden_by).toBeNull();
+    expect(data.hidden_at).toBeNull();
 
     const stmts = batch.mock.calls[0][0] as BoundStatement[];
     const [updateStmt, auditStmt] = stmts;

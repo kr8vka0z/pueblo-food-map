@@ -1,8 +1,8 @@
 /**
- * Round-trip test for /admin/venues/[id]/edit: once the venue row is known,
- * the page's other D1 reads (pending proposals, pending reports, and the four
- * nav counts) must all be in flight together, and the nav counts must start
- * alongside the venue read itself. Each D1 call is an edge -> primary round
+ * Round-trip test for /admin/venues/[id]/edit: the reads that need only the
+ * id (pending proposals, pending reports, and the four nav counts) must all
+ * be in flight alongside the venue read itself, so an ordinary place has no
+ * second wave. Each D1 call is an edge -> primary round
  * trip, so the old one-await-per-read chain cost their sum. Every read except
  * the venue row is held open until all have been issued.
  */
@@ -55,7 +55,7 @@ const venueRow = {
 } as AdminVenueRow;
 
 describe("EditVenuePage — D1 reads overlap", () => {
-  test("nav counts start with the venue read; every other read starts together", async () => {
+  test("an ordinary place's reads all start with the venue read", async () => {
     let issued = 0; // reads other than the venue row
     let openVenue!: () => void;
     const venueGate = new Promise<void>((r) => {
@@ -84,12 +84,13 @@ describe("EditVenuePage — D1 reads overlap", () => {
     });
     await new Promise((r) => setTimeout(r, 0));
 
-    // The 4 nav counts are already in flight while the venue read is unresolved.
-    expect(issued).toBe(4);
+    // 4 nav counts + pending proposals + pending reports, all in flight while
+    // the venue read is unresolved.
+    expect(issued).toBe(6);
     openVenue();
     await new Promise((r) => setTimeout(r, 0));
 
-    // 4 nav counts + pending proposals + pending reports
+    // Nothing left to wait on the row for a non-box place.
     expect(issued).toBe(6);
 
     release.forEach((r) => r());

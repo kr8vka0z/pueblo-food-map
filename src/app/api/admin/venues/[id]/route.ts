@@ -293,10 +293,33 @@ export async function PATCH(
   // removed_on to detect a null->set transition (the "removed" event) —
   // only fetched when this venue is CURRENTLY a box, since a plain venue
   // has no blessing_boxes row to read at all.
-  const existingBoxRow =
+  // The automatic switch (src/lib/sourceSwitch.ts): editing a value a
+  // switchable source's applied change put there restarts that (source,
+  // field) count — this is how an "approve, then fix it" or an undone
+  // automatic change shows up. Read fail-soft (null = skip the resets): the
+  // reset is a side record, and an edit must never fail because it couldn't
+  // be computed. The table is probed here because the INSERT rides the
+  // atomic batch below, so on a database without migration 0023 it would
+  // fail the whole edit. Both reads need only `existing`, so they run beside
+  // the box read; the box read still throws, the reset reads never do.
+  // Async wrapper so a synchronous throw while preparing lands in the catch too.
+  const switchResetReads = (async () => {
+    const [hasResetsTable, recent] = await Promise.all([
+      db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'source_switch_resets'").first<{ name: string }>(),
+      db.prepare(RECENT_APPLIED_FOR_VENUE_SQL).bind(id).all<{ source: string; proposed_diff: string; applied_at: string | null }>(),
+    ]);
+    if (!hasResetsTable) throw new Error("source_switch_resets missing (migration 0023 not applied)");
+    return recent.results ?? [];
+  })().catch((err: unknown) => {
+    console.error("switch reset check failed; edit saved without it", err instanceof Error ? err.message : String(err));
+    return null;
+  });
+  const [existingBoxRow, recentApplied] = await Promise.all([
     existing.category === "blessing_box"
-      ? await db.prepare("SELECT removed_on FROM blessing_boxes WHERE venue_id = ?").bind(id).first<{ removed_on: string | null }>()
-      : null;
+      ? db.prepare("SELECT removed_on FROM blessing_boxes WHERE venue_id = ?").bind(id).first<{ removed_on: string | null }>()
+      : null,
+    switchResetReads,
+  ]);
 
   const updatedAt = new Date().toISOString();
   const expectedUpdatedAt = resolveExpectedUpdatedAt(body, existing);
@@ -380,24 +403,15 @@ export async function PATCH(
         )
       : [];
 
-  // The automatic switch (src/lib/sourceSwitch.ts): editing a value a
-  // switchable source's applied change put there restarts that (source,
-  // field) count — this is how an "approve, then fix it" or an undone
-  // automatic change shows up. Read fail-soft: the reset is a side record,
-  // and an edit must never fail because it couldn't be computed.
+  // Same fail-soft as the reads: resetsForEdit parses stored JSON (the row's
+  // hours, the applied change's diff), and a malformed value must not fail the edit.
   let insertSwitchResets: ReturnType<D1Database["prepare"]>[] = [];
   try {
-    // Probed here, inside the fail-soft block: the INSERT rides the atomic
-    // batch below, so on a database without migration 0023 it would fail
-    // the whole edit.
-    const hasResetsTable = await db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'source_switch_resets'")
-      .first<{ name: string }>();
-    if (!hasResetsTable) throw new Error("source_switch_resets missing (migration 0023 not applied)");
-    const recent = await db.prepare(RECENT_APPLIED_FOR_VENUE_SQL).bind(id).all<{ source: string; proposed_diff: string; applied_at: string | null }>();
-    insertSwitchResets = resetsForEdit(existing as unknown as Record<string, unknown>, afterRow as unknown as Record<string, unknown>, recent.results ?? []).map(
-      (r) => db.prepare(SWITCH_RESET_INSERT_SQL).bind(r.source, r.field, id, updatedAt, identity.email, ...dependentGuardArgs),
-    );
+    insertSwitchResets = recentApplied
+      ? resetsForEdit(existing as unknown as Record<string, unknown>, afterRow as unknown as Record<string, unknown>, recentApplied).map((r) =>
+          db.prepare(SWITCH_RESET_INSERT_SQL).bind(r.source, r.field, id, updatedAt, identity.email, ...dependentGuardArgs),
+        )
+      : [];
   } catch (err) {
     console.error("switch reset check failed; edit saved without it", err instanceof Error ? err.message : String(err));
   }

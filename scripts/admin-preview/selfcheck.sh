@@ -23,8 +23,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
 STATE="$REPO/.wrangler/admin-preview"
-P=http://127.0.0.1:8792      # through the proxy
-W=http://127.0.0.1:8791      # the Worker directly, no proxy
+P=http://127.0.0.1:${PFM_PREVIEW_PROXY_PORT:-8795}      # through the proxy
+W=http://127.0.0.1:${PFM_PREVIEW_WORKER_PORT:-8794}      # the Worker directly, no proxy
 ALLOWED_KEYS="ADMIN_ALLOWLIST ADMIN_OWNER_EMAIL BETTER_AUTH_SECRET" # the same list as start.sh
 mkdir -p "$STATE"
 JAR=$(mktemp "$STATE/.jar.XXXXXX"); BODY=$(mktemp "$STATE/.body.XXXXXX")
@@ -143,7 +143,7 @@ TABLE
   printf '#!/bin/sh\necho "ERR stub cloudflared: failing on purpose" >&2\nexit 1\n' > "$stub/cloudflared"; chmod +x "$stub/cloudflared"
   if PATH="$stub:$PATH" run; then fail "L6 start exited 0"; else pass "L6 start exited non-zero ($(grep -o 'public link FAILED[^;]*' "$out"))"; fi
   grep -qE '^Public:|trycloudflare' "$out" && fail "L6 a public link was printed" || pass "L6 no public link printed"
-  [ "$(health "http://127.0.0.1:8792")" = 200 ] && pass "L6 local preview still answers" || fail "L6 local preview down"
+  [ "$(health "$P")" = 200 ] && pass "L6 local preview still answers" || fail "L6 local preview down"
   tunnel_up && fail "L6 tunnel still running" || pass "L6 no tunnel left running"
 }
 

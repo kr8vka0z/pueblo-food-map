@@ -5,8 +5,9 @@
  * shared by both loaders within one page render, and an overall deadline per
  * loader.
  *
- * WHY: page.tsx runs both loaders at once (3 Cloudflare + 8 PostHog calls),
- * next to a GitHub publish-status fetch. A Worker keeps at most 6 outbound
+ * WHY: refreshDashboardSnapshot (dashboardSnapshot.ts) runs both loaders at
+ * once (3 Cloudflare + 8 PostHog calls); on the Dashboard's live path that
+ * overlaps the page's GitHub publish-status fetch. A Worker keeps at most 6 outbound
  * connections open per request and queues the rest, while a fetch's timeout
  * starts counting when fetch() is called, so queued calls used up their
  * budget waiting and a section went "unavailable" on some loads and not
@@ -14,15 +15,13 @@
  * one connection for GitHub, and each attempt's timeout starts only once it
  * holds a slot.
  *
- * Also home to the period arithmetic and cache lifetime both loaders share.
+ * Also home to the period arithmetic both loaders share.
  */
 
 import type { DashboardPeriod } from "@/lib/cfAnalytics";
 
 const PERIOD_DAYS: Record<DashboardPeriod, number> = { "7d": 7, "30d": 30, "90d": 90 };
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
-/** How long each loader keeps a period's result in its per-isolate cache. */
-export const ANALYTICS_CACHE_TTL_MS = 60 * 60 * 1000;
 
 /** The period's length in days, today's UTC midnight, and the starts of the current and previous windows before it (ms). */
 export function periodStartsUtc(

@@ -3,7 +3,8 @@
 /**
  * PublishPanel — the admin's Publish action (#256).
  *
- * Rendered on /admin/places (above VenueListView) and on the Dashboard
+ * Rendered on /admin/places (inside VenueListView, above its filters, while
+ * the table shows) and on the Dashboard
  * (src/app/(site)/admin/page.tsx) so the
  * admin sees "what will publish" — new drafts, published rows edited since
  * their last publish, and previously-live rows now archived (will be
@@ -47,7 +48,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PublishChangeSummary } from "@/lib/adminVenues";
 import { pluralize } from "@/lib/pluralize";
-import { cardClass, failureLineClass, linkClass, primaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { cardSlimClass, failureLineClass, linkClass, primaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
 import AdminSuccessTick from "@/components/AdminSuccessTick";
 import { busyButtonProps } from "@/components/formClasses";
@@ -185,7 +186,9 @@ export default function PublishPanel({ summary, reviewHref }: PublishPanelProps)
   }
 
   return (
-    <section className={cardClass}>
+    // The slim card, like the summary box above it on Places, so their text
+    // edges line up (#992 D2-17).
+    <section className={cardSlimClass}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm tabular-nums text-[var(--color-ink-700)]">
           {upToDate ? (

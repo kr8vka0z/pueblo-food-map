@@ -69,16 +69,17 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
 import { inputClass } from "@/components/formClasses";
 import {
+  cardSlimClass,
   chipClass,
   controlLabelClass,
   emptyStateClass,
-  focusRingClass,
+  foldSummaryClass,
   linkClass,
   secondaryButtonClass,
   tableCellClass,
@@ -90,7 +91,6 @@ import {
   tagClass,
   type TagTone,
 } from "@/lib/adminCardStyles";
-import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import {
   DISPLAY_STATUS_KEY,
   DISPLAY_STATUS_LABELS,
@@ -130,6 +130,8 @@ interface VenueListViewProps {
   initialLaneFilter?: string;
   /** Optional `?q=` search string from the URL. */
   initialQuery?: string;
+  /** The Publish bar (or the test site line), shown above the filters only while the table is (#992: it describes the table). */
+  publishBar?: ReactNode;
 }
 
 // A quick-filter chip is either "all", a real AdminDisplayStatus, or the
@@ -354,6 +356,7 @@ export default function VenueListView({
   initialCategoryFilter,
   initialLaneFilter,
   initialQuery = "",
+  publishBar,
 }: VenueListViewProps) {
   const [query, setQuery] = useState(initialQuery);
   const [quickFilter, setQuickFilter] = useState<QuickFilter>(() =>
@@ -374,6 +377,8 @@ export default function VenueListView({
   const prevSearchKey = useRef(searchKey);
   const pendingWrittenSearch = useRef<string | null>(null);
   const didInteract = useRef(false);
+  const focusQueue = useRef(false);
+  const queueRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!searchParams || searchKey === null || prevSearchKey.current === searchKey) return;
@@ -384,12 +389,22 @@ export default function VenueListView({
     }
     pendingWrittenSearch.current = null;
     didInteract.current = false;
-    setQuickFilter(parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined));
+    const nextQuick = parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
+    // Arriving in To review from a link on this page (the summary box's
+    // Review button): focus goes to the queue's heading once it shows.
+    focusQueue.current = nextQuick === "to_review" && quickFilter !== "to_review";
+    setQuickFilter(nextQuick);
     setSourceFilter(parseSourceFilter(searchParams.get("from") ?? undefined));
     setCategoryFilter(parseCategoryFilter(searchParams.get("category") ?? undefined));
     setLaneFilter(parseLaneFilter(searchParams.get("lane") ?? undefined));
     setQuery(searchParams.get("q") ?? "");
-  }, [searchKey, searchParams]);
+  }, [searchKey, searchParams, quickFilter]);
+
+  useEffect(() => {
+    if (quickFilter !== "to_review" || !focusQueue.current) return;
+    focusQueue.current = false;
+    queueRef.current?.querySelector<HTMLElement>("h3")?.focus();
+  }, [quickFilter]);
 
   // Mirror user filter changes into the URL so Back and shared links reproduce
   // the exact view without triggering a server round-trip on every click/keystroke.
@@ -569,8 +584,8 @@ export default function VenueListView({
 
   return (
     <div>
-      {/* The key describes the table's Status column, so it hides with the table. */}
-      {quickFilter !== "to_review" && <StatusKey />}
+      {/* The Publish bar describes the table, so it hides with it (#992). */}
+      {quickFilter !== "to_review" && publishBar && <div className="mb-5">{publishBar}</div>}
 
       {/* Quick-filter chips (#674, moved the concept of a filter row up from
           the old /admin/flags queue's source/change-type chips). */}
@@ -684,17 +699,19 @@ export default function VenueListView({
 
       {quickFilter === "to_review" && countLine("mb-3")}
       {quickFilter === "to_review" ? (
-        <ReviewQueue
-          groups={reviewGroups}
-          matches={reviewItemMatches}
-          scrollOnArrival={initialShowReview}
-          hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
-          onClearFilters={() => {
-            clearFilters();
-            setQuickFilter("to_review");
-          }}
-          onShowAll={() => handleQuickFilter("all")}
-        />
+        <div ref={queueRef}>
+          <ReviewQueue
+            groups={reviewGroups}
+            matches={reviewItemMatches}
+            scrollOnArrival={initialShowReview}
+            hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
+            onClearFilters={() => {
+              clearFilters();
+              setQuickFilter("to_review");
+            }}
+            onShowAll={() => handleQuickFilter("all")}
+          />
+        </div>
       ) : sorted.length === 0 ? (
         <div className={emptyStateClass}>
           <p>{hasFilters ? "No places match your search or filters." : "No places yet."}</p>
@@ -745,6 +762,10 @@ export default function VenueListView({
       )}
 
       {quickFilter !== "to_review" && countLine("mt-3")}
+
+      {/* Below the list, folded (#992): used less than daily. It describes
+          the table's Status column, so it hides with the table. */}
+      {quickFilter !== "to_review" && <StatusKey />}
     </div>
   );
 }
@@ -847,18 +868,13 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
   );
 }
 
-/** #673 pt.2: one line per status, folded behind a disclosure so the Places table stays close to the top on phones. */
+/** #673 pt.2: one line per Status tag, folded behind a disclosure under the list (#992). */
 function StatusKey() {
   return (
-    <details className="group mb-4 rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] bg-white px-4 py-1">
-      <summary
-        className={
-          `-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 ` +
-          `rounded-[var(--radius-sm)] px-2 text-sm font-medium text-[var(--color-ink-700)] ` +
-          `transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
-          `[&::-webkit-details-marker]:hidden`
-        }
-      >
+    // The slim card, like the summary box and the Automatic data updates
+    // fold, so their text edges line up (#992 D2-17).
+    <details className={`${cardSlimClass} group mt-5`}>
+      <summary className={foldSummaryClass}>
         <span>Status key</span>
         <ChevronDown
           size={18}
@@ -866,7 +882,7 @@ function StatusKey() {
           className="shrink-0 text-[var(--color-ink-500)] transition-transform duration-150 group-open:rotate-180"
         />
       </summary>
-      <dl className="mt-1 flex flex-col gap-1.5 border-t border-[var(--color-bone-200)] py-3 text-xs text-[var(--color-ink-500)] sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1.5">
+      <dl className="mt-2 flex flex-col gap-1.5 border-t border-[var(--color-bone-200)] pt-3 text-xs text-[var(--color-ink-500)] sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1.5">
         {DISPLAY_STATUS_KEY.map(({ status, description }) => (
           <div key={status} className="flex items-center gap-1.5">
             <dt>

@@ -1,9 +1,10 @@
 /**
  * /admin/boxes — the Blessing Boxes tab (admin dashboard build, approved
  * mockup Direction B "boxes first"). Everything blessing-boxes-specific
- * that doesn't belong on the Dashboard's general to-do list: an 8-week
- * reports chart and the full box table (status filters, search, Sponsor
- * filter, sort — src/components/AllBoxesTable.tsx). #678 removed the
+ * that doesn't belong on the Dashboard's general to-do list: the full box
+ * table (status filters, search, Sponsor filter, sort —
+ * src/components/AllBoxesTable.tsx), then an 8-week reports chart folded
+ * under it (#992). #678 removed the
  * status map + color key that used to sit above the chart (the table's own
  * status filter + "Needs attention first" default sort already carries that
  * "does this need attention" information, and #671 removed this tab's old
@@ -49,7 +50,8 @@ import AdminNav from "@/components/AdminNav";
 import BoxesToReviewBox from "@/components/BoxesToReviewBox";
 import BoxReportsChart from "@/components/BoxReportsChart";
 import AllBoxesTable from "@/components/AllBoxesTable";
-import { cardClass, pageBodyClass, pageTitleClass, sectionTitleClass } from "@/lib/adminCardStyles";
+import { ChevronDown } from "lucide-react";
+import { cardSlimClass, foldSummaryClass, pageBodyClass, pageTitleClass, sectionTitleClass } from "@/lib/adminCardStyles";
 
 /** The chart's own window — src/lib/adminDashboard.ts's bucketCheckinsByWeek default. */
 const CHART_WEEKS = 8;
@@ -110,13 +112,6 @@ export default async function BoxesPage({
         />
 
         {/* Sections are h3: the page title above is this page's h2 (#926 decision 5). */}
-        <section className={cardClass}>
-          <h3 className={sectionTitleClass}>Box reports, last 8 weeks</h3>
-          <div className="mt-3">
-            <BoxReportsChart buckets={weeklyBuckets} />
-          </div>
-        </section>
-
         <section>
           <h3 className={`${sectionTitleClass} mb-3`}>All boxes ({boxesCountNote})</h3>
           <AllBoxesTable
@@ -129,6 +124,22 @@ export default async function BoxesPage({
             initialSearch={q}
           />
         </section>
+
+        {/* Below the list and folded, closed by default (#992): used less
+            than daily, and it pushed the list below the first screen. */}
+        <details className={`${cardSlimClass} group`}>
+          <summary className={foldSummaryClass}>
+            <span>Box reports, last 8 weeks</span>
+            <ChevronDown
+              size={18}
+              aria-hidden="true"
+              className="shrink-0 text-[var(--color-ink-500)] transition-transform duration-150 group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-2 border-t border-[var(--color-bone-200)] pt-3">
+            <BoxReportsChart buckets={weeklyBuckets} />
+          </div>
+        </details>
       </main>
     </div>
   );

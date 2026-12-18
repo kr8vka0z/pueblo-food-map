@@ -40,6 +40,7 @@ import { SourceSwitchList } from "@/components/SourceSwitchPanel";
 import { formatSubmittedAt } from "@/lib/adminCardStyles";
 import type { AdminVenueRow } from "@/types/venue";
 import type { BoxHealthEntry } from "@/lib/boxHealth";
+import type { ReviewItem } from "@/lib/publicSubmissions";
 
 const mockFetch = vi.fn();
 
@@ -365,6 +366,39 @@ describe("List URL syncing and folded secondary panels", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "All places (2)" })).toHaveAttribute("aria-pressed", "true");
     });
+  });
+
+  // #992 D2-7: the summary box's "Review N places" link lands focus on the queue.
+  test("VenueListView moves focus to the review queue's heading when a link turns on To review", async () => {
+    const venues = [makeVenue({ id: "v1", name: "Alpha Pantry" })];
+    const report: ReviewItem = {
+      kind: "submission",
+      submission: {
+        id: 9,
+        kind: "closure",
+        createdAt: "2026-09-01T12:00:00.000Z",
+        submitterEmail: "reporter@example.com",
+        targetVenueId: "v1",
+        parseError: false,
+        payload: {
+          venueId: "v1",
+          venueName: "Alpha Pantry",
+          venueAddress: "123 Test St, Pueblo, CO",
+          issueType: "hours",
+          description: "Hours are wrong.",
+          contactEmail: "reporter@example.com",
+        },
+      },
+    } as ReviewItem;
+    const props = { venues, statusByVenueId: { v1: "live" as const }, itemsByVenueId: { v1: [report] } };
+    const { rerender } = render(<VenueListView {...props} />);
+    expect(screen.queryByRole("heading", { name: "To review" })).toBeNull();
+
+    window.history.replaceState(null, "", "/admin/places?show=review");
+    mockSearchParams = new URLSearchParams("show=review");
+    rerender(<VenueListView {...props} />);
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "To review" })).toHaveFocus());
   });
 
   test("SourceSwitchList starts folded inside a closed <details>", () => {

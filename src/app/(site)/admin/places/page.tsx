@@ -202,8 +202,6 @@ export default async function PlacesPage({
   const reviewRowCount = Object.values(itemsByVenueId).filter((i) => i.length > 0).length + addItems.length;
   const { show, from, status, category, lane, q } = searchParams ? await searchParams : {};
   const publishSummary = summarizePublishChanges(venues);
-  const hasPendingPublish =
-    !isStaging && (publishSummary.newDrafts > 0 || publishSummary.editedSincePublish > 0 || publishSummary.archived > 0);
 
   return (
     <div className="min-h-screen bg-[var(--color-bone-50)]">
@@ -214,21 +212,21 @@ export default async function PlacesPage({
           reviewRowCount={reviewRowCount}
           proposals={proposals}
           submissionCount={submissions.length}
-          secondaryAction={hasPendingPublish}
         />
-        <SourceSwitchPanel states={switchStates} />
-        {isStaging ? (
-          // #673 pt.6: staging can never Publish (isProductionWorker() is
-          // false there) — a Publish panel that always no-ops, next to
-          // status badges that could never legitimately read "edits
-          // waiting," would only teach an admin to distrust this screen.
-          <p className={clayNoticeClass}>
-            Test site: publishing is turned off here.
-          </p>
-        ) : (
-          <PublishPanel summary={publishSummary} />
-        )}
         <VenueListView
+          // #992: a slot, so the list hides it in To review mode, where it
+          // describes nothing on screen.
+          publishBar={
+            isStaging ? (
+              // #673 pt.6: staging can never Publish (isProductionWorker() is
+              // false there) — a Publish panel that always no-ops, next to
+              // status badges that could never legitimately read "edits
+              // waiting," would only teach an admin to distrust this screen.
+              <p className={clayNoticeClass}>Test site: publishing is turned off here.</p>
+            ) : (
+              <PublishPanel summary={publishSummary} />
+            )
+          }
           venues={toVenueListRows(venues, itemsByVenueId)}
           statusByVenueId={statusByVenueId}
           itemsByVenueId={itemsByVenueId}
@@ -240,6 +238,8 @@ export default async function PlacesPage({
           initialLaneFilter={lane}
           initialQuery={q}
         />
+        {/* Below the list and folded (#992): used less than daily. */}
+        <SourceSwitchPanel states={switchStates} />
       </main>
     </div>
   );

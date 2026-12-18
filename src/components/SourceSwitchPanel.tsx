@@ -17,8 +17,7 @@ import { SOURCE_BADGE } from "@/components/ProposalCard";
 import { fieldLabel } from "@/lib/fieldLabels";
 import type { ProposalSourceValue } from "@/lib/adminProposals";
 import { SWITCH_THRESHOLD, type SwitchState } from "@/lib/sourceSwitch";
-import { cardSlimClass, focusRingClass, groupTitleClass, tagClass } from "@/lib/adminCardStyles";
-import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { cardSlimClass, foldSummaryClass, groupTitleClass, tagClass } from "@/lib/adminCardStyles";
 
 export function SourceSwitchList({ states }: { states: SwitchState[] | null }) {
   if (!states || states.length === 0) return null;
@@ -31,14 +30,7 @@ export function SourceSwitchList({ states }: { states: SwitchState[] | null }) {
     // Folded by default with a visible chevron (design-system.md: sections used
     // less than daily stay folded) so the Places table stays close to the top.
     <details className={`${cardSlimClass} group`}>
-      <summary
-        className={
-          `-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 ` +
-          `rounded-[var(--radius-sm)] px-2 text-sm font-medium text-[var(--color-ink-700)] ` +
-          `transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
-          `[&::-webkit-details-marker]:hidden`
-        }
-      >
+      <summary className={foldSummaryClass}>
         <span>
           Automatic data updates{" "}
           <span className="font-normal text-[var(--color-ink-500)] tabular-nums">({summaryNote})</span>

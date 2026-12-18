@@ -117,8 +117,8 @@ export async function loadAdopterByConfirmToken(db: D1Database, token: string): 
 }
 
 /**
- * Batched "every approved adopter name per box" for the public list endpoint,
- * /box/<id>, and the admin Dashboard's box-health panel (adminBoxes.ts) — one
+ * Batched "every approved adopter name per box" for the public list endpoint
+ * and /box/<id> — one
  * or more queries for every box, not N+1, mirroring boxPhotos.ts's
  * loadLatestApprovedPhotosForVenues. Empty input returns an empty map
  * without touching D1.

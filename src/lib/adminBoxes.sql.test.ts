@@ -78,9 +78,12 @@ describe("SELECT_BOX_VENUES_SQL — real SQLite", () => {
 });
 
 describe("SELECT_ALL_APPROVED_ADOPTER_NAMES_SQL — real SQLite", () => {
-  test("returns only approved adopters, oldest first", () => {
+  test("returns only approved adopters of the listed boxes, oldest first", () => {
     const db = buildDb();
     db.exec(readFileSync(join(process.cwd(), "migrations", "0010_box_adopters_alerts.sql"), "utf-8"));
+    insertBoxVenue(db, { id: "box-a" });
+    insertBoxVenue(db, { id: "box-b" });
+    insertBoxVenue(db, { id: "box-archived", status: "archived" });
     const insert = db.prepare(
       `INSERT INTO box_adopters (venue_id, display_name, email, status, confirm_token, created_at) VALUES (?, ?, 'a@example.com', ?, ?, ?)`,
     );
@@ -88,6 +91,8 @@ describe("SELECT_ALL_APPROVED_ADOPTER_NAMES_SQL — real SQLite", () => {
     insert.run("box-a", "Earlier", "approved", "t2", "2026-09-01T00:00:00.000Z");
     insert.run("box-a", "Waiting", "pending", "t3", "2026-08-01T00:00:00.000Z");
     insert.run("box-b", "Turned down", "rejected", "t4", "2026-08-01T00:00:00.000Z");
+    // Same box filter as SELECT_BOX_VENUES_SQL: an archived box's sponsor is left out.
+    insert.run("box-archived", "Of a removed box", "approved", "t5", "2026-07-01T00:00:00.000Z");
 
     const rows = db.prepare(SELECT_ALL_APPROVED_ADOPTER_NAMES_SQL).all();
 

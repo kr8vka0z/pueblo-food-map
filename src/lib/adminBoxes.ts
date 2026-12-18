@@ -37,19 +37,17 @@ export const SELECT_BOX_VENUES_SQL = `
 `;
 
 /**
- * Every approved adopter name, for every venue, oldest first. Admin-only
- * sibling of boxAdopters.ts's loadApprovedAdopterNamesForVenues (shared with
- * public routes, left alone): no venue-id list, so it can run beside the
- * venues read instead of after it. Rows for venues outside the box set are
- * simply never looked up.
- *
- * ponytail: unfiltered by venue. Ceiling: approved adopters across all boxes
- * (a handful today); add the box filter as a subselect if that ever grows large.
+ * Every approved adopter name for the boxes SELECT_BOX_VENUES_SQL returns,
+ * oldest first. Admin-only sibling of boxAdopters.ts's
+ * loadApprovedAdopterNamesForVenues (shared with public routes, left alone):
+ * it picks its boxes with the same filter as a subselect instead of a
+ * venue-id list, so it can run beside the venues read instead of after it.
  */
 export const SELECT_ALL_APPROVED_ADOPTER_NAMES_SQL = `
   SELECT venue_id, display_name
   FROM box_adopters
   WHERE status = 'approved'
+    AND venue_id IN (SELECT id FROM venues WHERE category = 'blessing_box' AND status != 'archived')
   ORDER BY created_at ASC
 `;
 

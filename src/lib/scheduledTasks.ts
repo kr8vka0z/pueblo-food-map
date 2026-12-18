@@ -1,8 +1,9 @@
 /**
  * scheduledTasks.ts — custom-worker.ts's entire scheduled() orchestration:
  * the Healthchecks.io heartbeat ping, the #594 email-retention cleanup, and
- * the #238/#234 refresh-pipeline alerts. All three ride the same 5-minute
- * prod-only cron (wrangler.jsonc `triggers.crons`) — no second trigger.
+ * the #238/#234 refresh-pipeline alerts, and the #992 hourly admin Dashboard
+ * snapshot warm. All four ride the same 5-minute prod-only cron
+ * (wrangler.jsonc `triggers.crons`) — no second trigger.
  *
  * WHY this lives in its own file, not inside emailRetention.ts or
  * refreshAlerts.ts: the orchestration itself needs to import from BOTH of
@@ -33,7 +34,8 @@
  * break the dead-man's-switch), and neither daily job may be gated behind
  * `HC_PING_URL` being set (staging/a missing secret must not also silently
  * disable a daily job) or behind the OTHER daily job's own gate/outcome —
- * three fully independent branches sharing only the one cron tick.
+ * fully independent branches sharing only the one cron tick (the hourly
+ * warm follows the same rule).
  */
 
 import type { ExecutionContext, ScheduledController } from "@cloudflare/workers-types/experimental";
@@ -43,11 +45,13 @@ import {
   EmailRetentionPartialFailure,
 } from "./emailRetention";
 import { shouldRunRefreshAlertsCheck, runRefreshAlertsCheck } from "./refreshAlerts";
+import { shouldWarmDashboardSnapshot, refreshDashboardSnapshot } from "./dashboardSnapshot";
 import {
   logEmailRetentionResult,
   logEmailRetentionFailure,
   logRefreshAlertsResult,
   logRefreshAlertsFailure,
+  logDashboardWarmFailure,
 } from "./logger";
 
 export function runScheduledTasks(event: ScheduledController, env: CloudflareEnv, ctx: ExecutionContext): void {
@@ -95,6 +99,20 @@ export function runScheduledTasks(event: ScheduledController, env: CloudflareEnv
       runRefreshAlertsCheck(env.ADMIN_DB, env.RESEND_API_KEY, new Date(event.scheduledTime))
         .then(logRefreshAlertsResult)
         .catch((err) => logRefreshAlertsFailure(err instanceof Error ? err.message : String(err))),
+    );
+  }
+
+  // Admin Dashboard snapshot warm (#992) — hourly, default 30d period only,
+  // so production's Dashboard always reads a snapshot under an hour old.
+  // Staging has no cron, so there the page's own 1 to 24 hour band and its
+  // "Updated" line cover it. Tokens come from the binding: scheduled() reads
+  // secrets there, not process.env (AGENTS.md "Runtime reads").
+  if (shouldWarmDashboardSnapshot(event.scheduledTime)) {
+    ctx.waitUntil(
+      refreshDashboardSnapshot(env.ADMIN_DB, env, "30d", new Date(event.scheduledTime), {
+        cfAnalytics: env.CF_ANALYTICS_API_TOKEN,
+        posthog: env.POSTHOG_PERSONAL_API_KEY,
+      }).catch((err) => logDashboardWarmFailure(err instanceof Error ? err.message : String(err))),
     );
   }
 }

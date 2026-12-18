@@ -317,21 +317,33 @@ export default async function EditVenuePage({
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
   // WHY Promise.all throughout (was ~10 awaits in a row): every D1 call is
   // an edge -> primary round trip, so a serial chain cost the SUM of them.
-  // Only the venue row stays sequential: it gates the rest (an unknown id
-  // still 404s with no extra reads). Every resolver below
-  // already degrades to an empty value instead of rejecting, and
-  // loadAdminNavCounts never rejects, so overlapping them changes no
-  // failure behavior. The session check above still runs first and alone.
-  // Nav counts start now and are awaited with the phase-2 reads below, so
-  // they overlap the venue read without holding up what depends on it.
+  // Reads that need only the id run beside the venue read; only the box
+  // reads (gated on category) and the waiting-to-publish diff (needs the
+  // row) wait for it. An unknown id still 404s, at the cost of those few
+  // wasted reads. Every resolver below already degrades to an empty value
+  // instead of rejecting, and loadAdminNavCounts never rejects, so
+  // overlapping them changes no failure behavior. The session check above
+  // still runs first and alone. Nav counts are awaited with the second
+  // wave so they never hold up the first.
+  const { proposal } = await searchParams;
   const navCountsPromise = loadAdminNavCounts(db);
-  const venue = await db.prepare("SELECT * FROM venues WHERE id = ?").bind(id).first<AdminVenueRow>();
+  const [venue, linkHealthContext, pendingProposals, pendingSubmissions] = await Promise.all([
+    db.prepare("SELECT * FROM venues WHERE id = ?").bind(id).first<AdminVenueRow>(),
+    resolveLinkHealthProposalContext(db, id, proposal),
+    // #674: "Suggestions to review" box — every pending change_proposals
+    // row targeting this venue (an archived venue can have one too: a
+    // restore, ProposalCard.tsx's own `isRestore` branch).
+    resolvePendingProposals(db, id),
+    // #675: every pending closure report targeting this venue joins the
+    // SAME "Suggestions to review" box as the proposals above — one
+    // ReviewItem[] the box dispatches on by `kind`, see SuggestionsBox.tsx.
+    resolvePendingSubmissions(db, id),
+  ]);
   if (!venue) {
     await navCountsPromise;
     notFound();
   }
 
-  const { proposal } = await searchParams;
   // #673 pt.3: only fetch/compute the diff for a place actually waiting
   // — displayStatusOf() is the single source of truth for that (never a
   // box, a draft, an unedited live place, or — on staging — anything at
@@ -344,9 +356,8 @@ export default async function EditVenuePage({
   const status = displayStatusOf(venue, published, { isStaging });
   const isBox = venue.category === "blessing_box";
   const noReviewItems = { photos: [] as AdminBoxPhotoRow[], adopters: [] as AdminBoxAdopterRow[] };
-  const [linkHealthContext, boxCheckins, hostAlerts, boxReview, pendingProposals, pendingSubmissions, waitingToPublish, navCounts] =
+  const [boxCheckins, hostAlerts, boxReview, waitingToPublish, navCounts] =
     await Promise.all([
-      resolveLinkHealthProposalContext(db, id, proposal),
       // Fail soft to []: a D1 failure, or a missing alert_subscriptions
       // table (migration 0010 not applied), must not break the edit page.
       isBox
@@ -356,14 +367,6 @@ export default async function EditVenuePage({
         ? loadHostSubscriptions(db, id).catch(() => [] as { id: number; email: string }[])
         : Promise.resolve([] as { id: number; email: string }[]),
       isBox ? resolveBoxReviewItems(db, id) : Promise.resolve(noReviewItems),
-      // #674: "Suggestions to review" box — every pending change_proposals
-      // row targeting this venue (an archived venue can have one too: a
-      // restore, ProposalCard.tsx's own `isRestore` branch).
-      resolvePendingProposals(db, id),
-      // #675: every pending closure report targeting this venue joins the
-      // SAME "Suggestions to review" box as the proposals above — one
-      // ReviewItem[] the box dispatches on by `kind`, see SuggestionsBox.tsx.
-      resolvePendingSubmissions(db, id),
       status === "live_edits_waiting"
         ? resolveWaitingToPublishChanges(db, venue, published, identity.email)
         : Promise.resolve([] as WaitingToPublishChange[]),

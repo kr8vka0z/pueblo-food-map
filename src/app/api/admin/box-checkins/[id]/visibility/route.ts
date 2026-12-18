@@ -92,5 +92,7 @@ export async function POST(
   // Atomic: the visibility flip and its own audit trail land together or not at all — same convention as every other admin mutation in this app.
   await db.batch([updateCheckin, insertAudit]);
 
-  return NextResponse.json({ ok: true, id: checkinId, visibility });
+  // hidden_by/hidden_at too, so BoxCheckinsAdminPanel can redraw the row
+  // ("hidden by <email>") from this response without refetching the page.
+  return NextResponse.json({ ok: true, id: checkinId, visibility, hidden_by: hiddenBy, hidden_at: hiddenAt });
 }

@@ -289,3 +289,36 @@ INSERT INTO audit_log (id, actor_email, entity, entity_id, action, before_json, 
   (900914, 'refresh-pipeline', 'venue', 'test-soup-kitchen-01', 'update', '{"last_verified":"2026-07-01"}', '{"last_verified":"2026-07-18"}', strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 days','+2 minutes'), NULL),
   -- a change with no recorded sign-in
   (900915, 'dana@example.org', 'venue', 'test-urban-farm-01', 'update', '{"operator":"Test Farm Co"}', '{"operator":"Test Farm Collective"}', strftime('%Y-%m-%dT%H:%M:%fZ','now','-12 days'), NULL);
+
+-- ── Dashboard analytics snapshot (30 days only), so Visitors and map usage show made-up numbers ──
+-- Shapes match VisitorsAnalytics (cfAnalytics.ts) and MapUsageAnalytics (posthogQuery.ts). Fetched "now", so
+-- the Dashboard uses them as is for an hour; after that its background refresh finds no analytics keys and keeps
+-- them, and after 24 hours the sections say "unavailable" again. Other periods have no row: "unavailable".
+INSERT INTO dashboard_snapshots (key, payload, fetched_at) VALUES
+  ('visitors:v1:30d', json_object(
+    'visits', 412, 'previousVisits', 365, 'pageviews', 1180, 'previousPageviews', 1032,
+    'phoneSharePct', 71.4, 'phoneLcpMs', 2100,
+    'dailyVisitors', json_array(
+      json_object('date', date('now','-6 days'), 'visits', 11), json_object('date', date('now','-5 days'), 'visits', 16),
+      json_object('date', date('now','-4 days'), 'visits', 9),  json_object('date', date('now','-3 days'), 'visits', 14),
+      json_object('date', date('now','-2 days'), 'visits', 18), json_object('date', date('now','-1 days'), 'visits', 12),
+      json_object('date', date('now'), 'visits', 5)),
+    'referrers', json_array(
+      json_object('label', 'Direct / bookmark', 'visits', 220), json_object('label', 'www.google.com', 'visits', 140),
+      json_object('label', 'm.facebook.com', 'visits', 52))
+  ), strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('mapUsage:v1:30d', json_object(
+    'headline', json_object('nearMeTaps', 96, 'previousNearMeTaps', 80, 'searches', 140, 'previousSearches', 151,
+      'cardsOpened', 380, 'previousCardsOpened', 344, 'localeSwitchedToEs', 21, 'previousLocaleSwitchedToEs', 17),
+    'topPlaces', json_array(
+      json_object('venueId', 'test-downtown-grocery-01', 'count', 44), json_object('venueId', 'test-soup-kitchen-01', 'count', 31),
+      json_object('venueId', 'test-heritage-farm-01', 'count', 18)),
+    'topSearches', json_array(
+      json_object('term', 'pantry', 'count', 22, 'zeroResults', json('false')),
+      json_object('term', 'diapers', 'count', 4, 'zeroResults', json('true'))),
+    'cardActions', json_object('directionsWalk', 30, 'directionsBus', 12, 'directionsDrive', 64, 'call', 25, 'website', 19,
+      'save', 8, 'share', 6, 'report', 2, 'venuePageDirections', 14, 'venuePageCall', 5),
+    'filters', json_array(json_object('filter', 'snap', 'count', 41), json_object('filter', 'open_now', 'count', 33)),
+    'location', json_object('granted', 58, 'denied', 14, 'timeout', 6, 'unavailable', 3),
+    'utmSources', json_array(json_object('source', 'flyer', 'campaign', 'library', 'sessions', 9))
+  ), strftime('%Y-%m-%dT%H:%M:%fZ','now'));

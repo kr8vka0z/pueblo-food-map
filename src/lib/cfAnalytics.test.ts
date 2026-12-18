@@ -14,7 +14,7 @@ vi.mock("@/lib/cloudflareContext", () => ({
   getCloudflareContext: () => mockGetCloudflareContext(),
 }));
 
-import { buildVisitorsAnalytics, loadVisitorsAnalytics, _clearVisitorsAnalyticsCacheForTests } from "@/lib/cfAnalytics";
+import { buildVisitorsAnalytics, loadVisitorsAnalytics } from "@/lib/cfAnalytics";
 
 function row(date: string, deviceType: string, refererHost: string, count: number, visits: number) {
   return { count, sum: { visits }, dimensions: { date, deviceType, refererHost } };
@@ -92,7 +92,6 @@ describe("loadVisitorsAnalytics — failure fallback", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
-    _clearVisitorsAnalyticsCacheForTests();
     if (originalToken === undefined) delete process.env.CF_ANALYTICS_API_TOKEN;
     else process.env.CF_ANALYTICS_API_TOKEN = originalToken;
   });

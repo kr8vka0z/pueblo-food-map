@@ -1,8 +1,8 @@
 /**
  * BoxCheckinsAdminPanel tests (Blessing Boxes slice 2). Same
  * useRouter-mocked pattern as ArchiveVenueButton.test.tsx: no real
- * navigation, just proves the POST call shape and the refresh-on-success
- * convention.
+ * navigation, just proves the POST call shape and that a success redraws
+ * the row from the response without a refresh.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -148,14 +148,34 @@ describe("BoxCheckinsAdminPanel — toggling visibility", () => {
     expect(body).toEqual({ visibility: "visible" });
   });
 
-  test("a successful toggle calls router.refresh()", async () => {
-    mockFetch.mockResolvedValueOnce({ status: 200 });
+  // The row redraws from the route's response (visibility + hidden_by), so
+  // the whole edit page is never refetched for one badge.
+  test.each([
+    {
+      start: makeRow({ id: 1, visibility: "visible" }),
+      press: /^Hide /,
+      response: { ok: true, id: 1, visibility: "hidden", hidden_by: "admin@pueblofoodmap.com", hidden_at: "2026-09-18T00:00:00.000Z" },
+      after: /^Unhide /,
+      hiddenBy: true,
+    },
+    {
+      start: makeRow({ id: 1, visibility: "hidden", hidden_by: "admin@pueblofoodmap.com", hidden_at: "2026-09-18T00:00:00.000Z" }),
+      press: /^Unhide /,
+      response: { ok: true, id: 1, visibility: "visible", hidden_by: null, hidden_at: null },
+      after: /^Hide /,
+      hiddenBy: false,
+    },
+  ])("a successful toggle to $response.visibility redraws the row from the response, no router.refresh()", async ({ start, press, response, after, hiddenBy }) => {
+    mockFetch.mockResolvedValueOnce({ status: 200, json: async () => response });
     const user = userEvent.setup();
-    render(<BoxCheckinsAdminPanel checkins={[makeRow({ id: 1 })]} />);
+    render(<BoxCheckinsAdminPanel checkins={[start]} />);
 
-    await user.click(screen.getByRole("button", { name: /^Hide / }));
+    await user.click(screen.getByRole("button", { name: press }));
 
-    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: after })).toBeDefined());
+    expect(screen.queryByText(/hidden by admin@pueblofoodmap.com/) !== null).toBe(hiddenBy);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mockRefresh).not.toHaveBeenCalled();
   });
 
   test("a non-200 response shows an inline error and does not refresh", async () => {

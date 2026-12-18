@@ -29,8 +29,11 @@ export const metadata = adminPageMetadata("Add event", "/admin/events/new");
 export default async function NewEventPage({ searchParams }: { searchParams?: Promise<{ from?: string }> }) {
   const { from } = searchParams ? await searchParams : {};
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
-  const [venues, navCounts] = await Promise.all([loadVenueChoices(db).catch(() => [] as VenueChoice[]), loadAdminNavCounts(db)]);
-  const sub = from ? await loadPendingEventSubmission(db, from).catch(() => null) : null;
+  const [venues, navCounts, sub] = await Promise.all([
+    loadVenueChoices(db).catch(() => [] as VenueChoice[]),
+    loadAdminNavCounts(db),
+    from ? loadPendingEventSubmission(db, from).catch(() => null) : null,
+  ]);
   const p = sub ? parseSubmissionPayload(sub.payload) : null;
   const fromSubmission: { id: string; values: Partial<EventFormValues> } | null =
     sub && p

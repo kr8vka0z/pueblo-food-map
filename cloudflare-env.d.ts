@@ -62,6 +62,8 @@ declare global {
     RESEND_API_KEY: string;
     HC_PING_URL?: string;
     EVENTS_API_TOKEN?: string;
+    CF_ANALYTICS_API_TOKEN?: string;
+    POSTHOG_PERSONAL_API_KEY?: string;
   }
 
   // Wrangler's convention: `Cloudflare.Env` is the env type workerd's
@@ -91,6 +93,8 @@ declare global {
       RESEND_API_KEY: string;
       HC_PING_URL?: string;
       EVENTS_API_TOKEN?: string;
+      CF_ANALYTICS_API_TOKEN?: string;
+      POSTHOG_PERSONAL_API_KEY?: string;
     }
   }
 }

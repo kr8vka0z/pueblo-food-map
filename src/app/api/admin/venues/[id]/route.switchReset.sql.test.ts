@@ -91,4 +91,13 @@ describe("PATCH resets the switch for a field the source set", () => {
     expect(res.status).toBe(200);
     expect(db.prepare("SELECT phone FROM venues").get()).toEqual({ phone: "719-555-0200" });
   });
+
+  test("stored hours that are not JSON still save the edit (the reset is skipped)", async () => {
+    const db = buildDb();
+    db.prepare("UPDATE venues SET hours_weekly = 'not json'").run();
+    mockGetCloudflareContext.mockResolvedValue({ env: { ADMIN_DB: sqliteD1(db) } });
+    const res = await patch({ phone: "719-555-0200" });
+    expect(res.status).toBe(200);
+    expect(db.prepare("SELECT phone FROM venues").get()).toEqual({ phone: "719-555-0200" });
+  });
 });

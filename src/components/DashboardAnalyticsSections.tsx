@@ -36,15 +36,16 @@ function filterLabel(key: string): string {
  * Reserved height per section, the same for the loading shimmer, the filled
  * section and the "unavailable" line, so nothing below moves when the
  * numbers arrive (DESIGN.md "Waiting and loading": never jumps). Sized from
- * the filled layout (the #992 design walk measured 618 and 1382 px at 360,
- * 442 and 874 at 1280, before this pass's taller tap rows and side-by-side
- * Visitors lists). ponytail: one floor per breakpoint; a period with many
- * more list rows than usual still grows past it and pushes the page down.
+ * the filled layout as measured in a browser after this pass (650 and 1440 px
+ * at 360, 384 and 946 at 1280, with three referrer rows), plus room for the
+ * referrer list at its LIST_ROWS cap. ponytail: one floor per breakpoint; a
+ * period whose other lists run longer than the preview's still grows past it
+ * and pushes the page down a little.
  */
 /** Most rows any Dashboard list shows, so a filled section has a ceiling the reserved heights below can match. */
 const LIST_ROWS = 6;
-const VISITORS_MIN_HEIGHT = "min-h-[40rem] sm:min-h-[24rem]";
-const MAP_USAGE_MIN_HEIGHT = "min-h-[90rem] sm:min-h-[58rem]";
+const VISITORS_MIN_HEIGHT = "min-h-[46rem] sm:min-h-[26rem]";
+const MAP_USAGE_MIN_HEIGHT = "min-h-[92rem] sm:min-h-[61rem]";
 
 const UPDATED_TIME_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: TIME_ZONE });
 const UPDATED_DAY_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: TIME_ZONE });

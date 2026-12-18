@@ -81,8 +81,11 @@ export const formPageBodyClass = "flex flex-col gap-5 px-4 py-6 sm:px-6 box-cont
 // emails, the parts looked at most, sit in a second column beside the form
 // instead of under it. The form column keeps the 672 limit; the second
 // column never drops under 320 (at 1024 the form gives way to 608).
+// WHY auto_1fr rows: the second column spans both rows, and with two auto rows
+// a long check-in list would split its extra height over both, opening a gap
+// between the form and the Danger zone. A 1fr second row takes it all.
 export const formWithSidePanelBodyClass =
-  "grid grid-cols-1 gap-x-6 gap-y-5 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,672px)_minmax(20rem,1fr)]";
+  "grid grid-cols-1 gap-x-6 gap-y-5 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,672px)_minmax(20rem,1fr)] lg:grid-rows-[auto_1fr]";
 
 // A section set off by a hairline above it, on a form page (Check-ins,
 // Host alert emails, Danger zone). Its h3 sits 12 above what follows (mb-3).

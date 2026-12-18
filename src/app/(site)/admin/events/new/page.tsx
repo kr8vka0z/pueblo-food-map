@@ -22,6 +22,9 @@ import EventForm, { type EventFormValues } from "@/components/EventForm";
 import { loadPendingEventSubmission, parseSubmissionPayload } from "@/lib/eventSubmissions";
 import { utcIsoToPuebloLocal } from "@/lib/eventTime";
 import { adminShellWidthClass, formPageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
+
+export const metadata = adminPageMetadata("Add event", "/admin/events/new");
 
 export default async function NewEventPage({ searchParams }: { searchParams?: Promise<{ from?: string }> }) {
   const { from } = searchParams ? await searchParams : {};

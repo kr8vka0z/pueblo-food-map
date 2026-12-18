@@ -67,6 +67,7 @@ import { puebloDateKey } from "@/lib/eventTime";
 import { mapSubmissionPayloadToFormValues, mapAddProposalToFormValues } from "@/lib/adminVenueForm";
 import { parseProposalRow, type ChangeProposalRow, type ParsedProposal } from "@/lib/adminProposals";
 import type { NewVenuePayload, PublicSubmissionRow } from "@/lib/publicSubmissions";
+import { adminPageMetadata } from "@/lib/site";
 
 interface NewVenuePrefill {
   submissionId: number;
@@ -140,6 +141,8 @@ async function resolveProposalPrefill(
 
   return { proposalId, initialValues: mapAddProposalToFormValues(parsed.diff.after), proposal: parsed };
 }
+
+export const metadata = adminPageMetadata("Add a venue", "/admin/venues/new");
 
 export default async function NewVenuePage({
   searchParams,

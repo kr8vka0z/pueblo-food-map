@@ -100,6 +100,7 @@ import {
 } from "@/lib/adminCardStyles";
 // The Worker runs in UTC; refresh dates are shown as Pueblo calendar days.
 import { TIME_ZONE } from "@/lib/eventTime";
+import { adminPageMetadata } from "@/lib/site";
 
 const DEFAULT_PERIOD: DashboardPeriod = "30d";
 const PERIOD_LABELS: Record<DashboardPeriod, string> = { "7d": "7 days", "30d": "30 days", "90d": "90 days" };
@@ -135,6 +136,8 @@ function pctOf(count: number, total: number | null | undefined): number | null {
 function formatPct(pct: number | null): string {
   return pct === null ? "No data" : `${pct}%`;
 }
+
+export const metadata = adminPageMetadata("Dashboard", "/admin");
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const { period: rawPeriod } = await searchParams;

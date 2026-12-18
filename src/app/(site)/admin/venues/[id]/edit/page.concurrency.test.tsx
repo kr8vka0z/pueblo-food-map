@@ -1,6 +1,6 @@
 /**
  * Round-trip test for /admin/venues/[id]/edit: once the venue row is known,
- * the page's other D1 reads (pending proposals, pending reports, and the four
+ * the page's other D1 reads (pending proposals, pending reports, and the five
  * nav counts) must all be in flight together, and the nav counts must start
  * alongside the venue read itself. Each D1 call is an edge -> primary round
  * trip, so the old one-await-per-read chain cost their sum. Every read except
@@ -84,13 +84,13 @@ describe("EditVenuePage — D1 reads overlap", () => {
     });
     await new Promise((r) => setTimeout(r, 0));
 
-    // The 4 nav counts are already in flight while the venue read is unresolved.
-    expect(issued).toBe(4);
+    // The 5 nav counts are already in flight while the venue read is unresolved.
+    expect(issued).toBe(5);
     openVenue();
     await new Promise((r) => setTimeout(r, 0));
 
-    // 4 nav counts + pending proposals + pending reports
-    expect(issued).toBe(6);
+    // 5 nav counts + pending proposals + pending reports
+    expect(issued).toBe(7);
 
     release.forEach((r) => r());
     await rendered;

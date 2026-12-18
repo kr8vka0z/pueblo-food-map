@@ -1,7 +1,8 @@
 /**
- * adminNavCounts.ts — the four pending-review counts shown as nav badges on
+ * adminNavCounts.ts — the pending-review counts shown as nav badges on
  * every admin page's shared header (AdminNav): public-submission reports,
- * data-refresh proposals, box photos, box adopters. `submissions` and
+ * data-refresh proposals, box photos, box adopters, and events the public shared
+ * (`eventSubmissions`, on the Events tab). `submissions` and
  * `proposals` both show on the Places nav item now (#675 folded the
  * standalone Review queue into Places, joining #674's own Data refresh
  * fold-in — see AdminNav.tsx's own NAV_ITEMS comment). Two of the four counts
@@ -35,11 +36,20 @@ export async function countPendingProposals(db: D1Database): Promise<number> {
   return row?.n ?? 0;
 }
 
+export async function countPendingEventSubmissions(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare("SELECT COUNT(*) AS n FROM event_submissions WHERE status = 'pending'")
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}
+
 export interface AdminNavCounts {
   submissions: number;
   proposals: number;
   photos: number;
   adopters: number;
+  /** Events the public shared, waiting on the Events tab. Optional so the Dashboard's own hand-built counts still type-check without it. */
+  eventSubmissions?: number;
 }
 
 async function countOrZero(fn: () => Promise<number>): Promise<number> {
@@ -55,11 +65,12 @@ export const ZERO_ADMIN_NAV_COUNTS: AdminNavCounts = { submissions: 0, proposals
 
 /** One Promise.all for every admin page's header badges. Never throws — a failing count is simply 0, same degrade-don't-500 posture every other best-effort admin read in this app follows. */
 export async function loadAdminNavCounts(db: D1Database): Promise<AdminNavCounts> {
-  const [submissions, proposals, photos, adopters] = await Promise.all([
+  const [submissions, proposals, photos, adopters, eventSubmissions] = await Promise.all([
     countOrZero(() => countPendingSubmissions(db)),
     countOrZero(() => countPendingProposals(db)),
     countOrZero(() => countPendingReview(db)),
     countOrZero(() => countPendingAdopters(db)),
+    countOrZero(() => countPendingEventSubmissions(db)),
   ]);
-  return { submissions, proposals, photos, adopters };
+  return { submissions, proposals, photos, adopters, eventSubmissions };
 }

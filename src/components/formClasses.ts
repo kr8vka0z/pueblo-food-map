@@ -37,7 +37,7 @@ export const inputBase =
   "focus-visible:outline-none focus-visible:ring-2";
 // WHY ink 400 and not bone 300: a text box's edge is the only thing that
 // shows where to type, so it needs the 3:1 non-text floor (ink 400 is 5.9:1
-// on white; bone 300 was 1.6:1). Outline BUTTON edges stay bone 300.
+// on white; bone 300 was 1.6:1). Admin outline buttons take the same edge (#992).
 // WHY the focus colours live here and not in inputBase: a wrong value must
 // stay red while its box has focus, and a second focus colour appended to
 // inputBase's would win or lose on stylesheet order, not on class order.

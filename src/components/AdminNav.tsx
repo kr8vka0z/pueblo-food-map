@@ -14,6 +14,8 @@
  * by each Server Component page (it already statically knows which tab it
  * is), so no client-side route-matching logic is needed — every Link here
  * is a real navigation, no client JS required for the highlighting itself.
+ * The one client piece is AdminNavTabs, which only scrolls the phone's
+ * sideways tab row to the current tab.
  *
  * NOT a layout (`src/app/(site)/admin/layout.tsx`): a layout wrapping every
  * /admin/* route would also wrap /admin/login, and any auth/count read
@@ -27,6 +29,7 @@ import Link from "next/link";
 import type { AdminNavCounts } from "@/lib/adminNavCounts";
 import { adminNameClass, adminShellWidthClass, focusRingClass } from "@/lib/adminCardStyles";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import AdminNavTabs from "@/components/AdminNavTabs";
 
 export type AdminActiveTab = "dashboard" | "boxes" | "places" | "events" | "activity";
 
@@ -75,8 +78,9 @@ const NAV_ITEMS: NavItem[] = [
   { key: "dashboard", label: "Dashboard", href: "/admin" },
   { key: "boxes", label: "Blessing Boxes", href: "/admin/boxes", countKeys: ["photos", "adopters"] },
   { key: "places", label: "Places", href: "/admin/places", countKeys: ["proposals", "submissions"] },
-  // #757: special events (one-off, live like boxes — not part of Publish). No pending-count pill.
-  { key: "events", label: "Events", href: "/admin/events" },
+  // #757: special events (one-off, live like boxes — not part of Publish). The pill counts the
+  // events the public shared that wait on the Events tab (#992).
+  { key: "events", label: "Events", href: "/admin/events", countKeys: ["eventSubmissions"] },
 ];
 
 // #679 — owner only; appended to NAV_ITEMS only when `showActivity` is true.
@@ -120,9 +124,27 @@ const addPlaceClass =
   " " +
   focusRingClass;
 
-// WHY no overflow-x-auto: on a 360 px phone a scrolling row hides tabs off
-// screen; the row wraps instead (#926 decision 18).
-const navRowClass = `${adminShellWidthClass} flex flex-wrap items-center gap-1 px-4 pb-3 sm:px-6`;
+// One flex row that wraps, ordered by width (#992): under 640 the name and
+// Add place share the first line, Signed in as the second, the tabs the
+// third; from 640 the name and Signed in as share the first line, the tabs
+// and Add place the second. DOM order (name, email, tabs, Add place) is the
+// Tab order at every width; only `order` moves them.
+const headerRowClass = `${adminShellWidthClass} flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-3 pt-4 sm:gap-y-4 sm:px-6`;
+const nameCellClass = `${adminNameClass} order-1 min-w-0 flex-1`;
+const signedInCellClass = "order-3 basis-full text-sm text-[var(--color-ink-500)] sm:order-2 sm:basis-auto";
+// From 640 this empty item ends the first line, so the tabs always start the second.
+const lineBreakClass = "order-3 hidden basis-full sm:block";
+const addPlaceCellClass = "order-2 shrink-0 sm:order-5";
+// WHY one sideways-scrolling row under 640 (#992, replacing #926 decision
+// 18's wrap): wrapped over two rows the header took 257 of a 740 px phone
+// screen. The row runs to both screen edges (-mx-4 with a basis 32 px wider
+// than the line) so the next tab is cut at the edge and reads as more to
+// scroll; AdminNavTabs scrolls the current tab into view. py-1 keeps the
+// focus ring inside the scroll box, which would clip it. From 640 it wraps
+// beside Add place as before.
+const navRowClass =
+  "order-4 -mx-4 flex basis-[calc(100%+32px)] items-center gap-1 overflow-x-auto px-4 py-1 " +
+  "sm:mx-0 sm:flex-1 sm:basis-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:py-0";
 
 const skipLinkClass =
   "sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 " +
@@ -138,33 +160,33 @@ export default function AdminNav({ email, active, counts, showActivity = false }
       <a href="#admin-main" className={skipLinkClass}>
         Skip to main content
       </a>
-      <div className={`${adminShellWidthClass} flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6`}>
-        <h1 className={adminNameClass}>Pueblo Food Map Admin</h1>
-        <p className="text-sm text-[var(--color-ink-500)]">
+      <div className={headerRowClass}>
+        <h1 className={nameCellClass}>Pueblo Food Map Admin</h1>
+        <p className={signedInCellClass}>
           Signed in as <span className="font-medium text-[var(--color-sage-700)]">{email}</span>
         </p>
-      </div>
-      <nav aria-label="Admin" className={navRowClass}>
-        {items.map((item) => {
-          const count = (item.countKeys ?? []).reduce((sum, key) => sum + counts[key], 0);
-          const isActive = item.key === active;
-          return (
-            <Link
-              key={item.key}
-              href={item.href}
-              aria-current={isActive ? "page" : undefined}
-              className={`${navLinkBase} ${isActive ? navLinkActive : navLinkInactive}`}
-            >
-              {item.label}
-              {count > 0 && <span className={pillClass}>{count}</span>}
-            </Link>
-          );
-        })}
-        <span className="flex-1" aria-hidden />
-        <Link href="/admin/venues/new" className={addPlaceClass}>
+        <span className={lineBreakClass} aria-hidden />
+        <AdminNavTabs className={navRowClass}>
+          {items.map((item) => {
+            const count = (item.countKeys ?? []).reduce((sum, key) => sum + (counts[key] ?? 0), 0);
+            const isActive = item.key === active;
+            return (
+              <Link
+                key={item.key}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={`${navLinkBase} shrink-0 ${isActive ? navLinkActive : navLinkInactive}`}
+              >
+                {item.label}
+                {count > 0 && <span className={pillClass}>{count}</span>}
+              </Link>
+            );
+          })}
+        </AdminNavTabs>
+        <Link href="/admin/venues/new" className={`${addPlaceClass} ${addPlaceCellClass}`}>
           Add place
         </Link>
-      </nav>
+      </div>
     </header>
   );
 }
@@ -183,23 +205,23 @@ export default function AdminNav({ email, active, counts, showActivity = false }
 export function AdminNavSkeleton() {
   return (
     <header className="border-b border-[var(--color-bone-200)] bg-white">
-      <div className={`${adminShellWidthClass} flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6`}>
-        <p className={adminNameClass}>Pueblo Food Map Admin</p>
-        <p className="text-sm text-[var(--color-ink-500)]" aria-hidden>
+      <div className={headerRowClass}>
+        <p className={nameCellClass}>Pueblo Food Map Admin</p>
+        <p className={signedInCellClass} aria-hidden>
           &nbsp;
         </p>
-      </div>
-      <nav aria-label="Admin" className={navRowClass}>
-        {NAV_ITEMS.map((item) => (
-          <Link key={item.key} href={item.href} className={`${navLinkBase} ${navLinkSkeleton}`}>
-            {item.label}
-          </Link>
-        ))}
-        <span className="flex-1" aria-hidden />
-        <Link href="/admin/venues/new" className={addPlaceClass}>
+        <span className={lineBreakClass} aria-hidden />
+        <nav aria-label="Admin" className={navRowClass}>
+          {NAV_ITEMS.map((item) => (
+            <Link key={item.key} href={item.href} className={`${navLinkBase} shrink-0 ${navLinkSkeleton}`}>
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+        <Link href="/admin/venues/new" className={`${addPlaceClass} ${addPlaceCellClass}`}>
           Add place
         </Link>
-      </nav>
+      </div>
     </header>
   );
 }

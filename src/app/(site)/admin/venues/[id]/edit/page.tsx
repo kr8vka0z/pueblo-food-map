@@ -133,6 +133,7 @@ import {
 import { isProductionWorker } from "@/lib/publishVenues";
 import type { AdminVenueRow, Venue } from "@/types/venue";
 import type { PublicSubmissionRow } from "@/lib/publicSubmissions";
+import { adminPageMetadata } from "@/lib/site";
 
 interface LinkHealthProposalContext {
   proposalId: number;
@@ -299,6 +300,17 @@ async function resolveWaitingToPublishChanges(
     // resolvers, just with a non-empty fallback instead of null/[]).
     return diffs.map((diff) => ({ ...diff, who: venue.updated_by }));
   }
+}
+
+// The tab title names the place (#992). ponytail: a second small read beside
+// the page's own SELECT, same as the public box history page; a failed gate
+// or read only falls back to a plain title (the page itself redirects or 404s).
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const row = await getAdminDb(await headers())
+    .then(({ db }) => db.prepare("SELECT name FROM venues WHERE id = ?").bind(id).first<{ name: string }>())
+    .catch(() => null);
+  return adminPageMetadata(row ? `Edit ${row.name}` : "Edit place", `/admin/venues/${id}/edit`);
 }
 
 export default async function EditVenuePage({

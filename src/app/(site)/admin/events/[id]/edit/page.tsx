@@ -24,6 +24,7 @@ import AdminNav from "@/components/AdminNav";
 import EventForm, { type EventFormValues } from "@/components/EventForm";
 import EventsList from "@/components/EventsList";
 import { adminShellWidthClass, cardClass, formPageBodyClass, pageTitleClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
 
 function toFormValues(e: EventRow): Partial<EventFormValues> {
   return {
@@ -50,6 +51,17 @@ function toFormValues(e: EventRow): Partial<EventFormValues> {
     linkLabelCustom: e.link_label_custom ?? "",
     linkLabelCustomEs: e.link_label_custom_es ?? "",
   };
+}
+
+// The tab title names the event (#992). ponytail: a second small read beside
+// the page's own; a failed gate or read only falls back to a plain title (the
+// page itself redirects or 404s).
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const event = await getAdminDb(await headers())
+    .then(({ db }) => loadEvent(db, id))
+    .catch(() => null);
+  return adminPageMetadata(event ? `Edit ${event.name}` : "Edit event", `/admin/events/${id}/edit`);
 }
 
 export default async function EditEventPage({

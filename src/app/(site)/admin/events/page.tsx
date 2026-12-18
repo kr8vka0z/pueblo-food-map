@@ -27,6 +27,9 @@ import EventsList from "@/components/EventsList";
 import EventSubmissionsList from "@/components/EventSubmissionsList";
 import { pageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
 import { loadPendingEventSubmissions } from "@/lib/eventSubmissions";
+import { adminPageMetadata } from "@/lib/site";
+
+export const metadata = adminPageMetadata("Events", "/admin/events");
 
 export default async function AdminEventsPage() {
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);

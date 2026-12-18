@@ -22,7 +22,7 @@ import { utcIsoToPuebloLocal } from "@/lib/eventTime";
 import { publicFlyerOf, type EventRow } from "@/lib/events";
 import AdminNav from "@/components/AdminNav";
 import EventForm, { type EventFormValues } from "@/components/EventForm";
-import EventsList from "@/components/EventsList";
+import EventsList, { EventStatusTag } from "@/components/EventsList";
 import { adminShellWidthClass, cardClass, formPageBodyClass, pageTitleClass, tapLinkClass } from "@/lib/adminCardStyles";
 import { adminPageMetadata } from "@/lib/site";
 
@@ -87,7 +87,15 @@ export default async function EditEventPage({
       <AdminNav email={identity.email} active="events" counts={navCounts} showActivity={identity.isOwner === true} />
       <main id="admin-main" tabIndex={-1} className={adminShellWidthClass}>
         <div className={formPageBodyClass}>
-          <h2 className={pageTitleClass}>Edit event</h2>
+          {/* #992: the title names the event and carries its one status tag, like a place's edit page. */}
+          {event ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className={pageTitleClass}>Edit {event.name}</h2>
+              <EventStatusTag status={event.status} />
+            </div>
+          ) : (
+            <h2 className={pageTitleClass}>Edit event</h2>
+          )}
           {event === undefined ? (
             // null list = EventsList's shared "couldn't load / Retry" panel (Retry re-runs this page's read).
             <EventsList events={null} now="" />

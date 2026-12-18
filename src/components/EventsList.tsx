@@ -72,6 +72,11 @@ const STATUS_TONE: Record<EventStatus, TagTone> = {
   archived: "quiet",
 };
 
+/** An event's one status tag: the list's Status column and the edit page's title row. */
+export function EventStatusTag({ status }: { status: EventStatus }) {
+  return <span className={tagClass(STATUS_TONE[status])}>{STATUS_LABEL[status]}</span>;
+}
+
 type EventFilter = "upcoming" | "drafts" | "past" | "archived";
 
 const FILTERS: { key: EventFilter; label: string }[] = [
@@ -250,7 +255,7 @@ export default function EventsList({ events, now, initialShow }: EventsListProps
                     {formatEventWhen(e.starts_at)}
                   </td>
                   <td className={`${tableCellClass} max-sm:p-0`}>
-                    <span className={tagClass(STATUS_TONE[e.status])}>{STATUS_LABEL[e.status]}</span>
+                    <EventStatusTag status={e.status} />
                   </td>
                 </tr>
               ))}

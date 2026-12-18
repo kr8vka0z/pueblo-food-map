@@ -33,7 +33,7 @@
  * (`status`, `sponsor`, `sort`, `q`) hydrate the initial view. AllBoxesTable
  * mirrors interactive filter changes into the URL and subscribes to live
  * `useSearchParams()` updates so same-route links (like BoxesToReviewBox's
- * "Show them" or clicking the Blessing Boxes nav tab) always re-sync the
+ * "Review N boxes" or clicking the Blessing Boxes nav tab) always re-sync the
  * table without remounting it.
  */
 

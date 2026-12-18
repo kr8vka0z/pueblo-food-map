@@ -101,7 +101,7 @@ export const cardSlimClass =
 // off the card's text edge.
 export const foldSummaryClass =
   "-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 " +
-  "rounded-[var(--radius-sm)] px-2 text-sm font-medium text-[var(--color-ink-700)] " +
+  "rounded-[var(--radius-sm)] px-2 text-sm font-medium text-balance text-[var(--color-ink-700)] " +
   `transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
   "[&::-webkit-details-marker]:hidden";
 

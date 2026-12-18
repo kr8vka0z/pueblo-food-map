@@ -133,8 +133,10 @@ export default function ToReviewSummaryBox({
         </p>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {/* #992: the same first button as the Boxes summary box. The list
-              turns on To review and moves focus to the queue's heading. */}
-          <Link href="/admin/places?show=review" className={secondaryButtonClass}>
+              turns on To review, scrolls the queue's heading to the top and
+              focuses it (VenueListView); scroll={false} so the framework's own
+              scroll to the top of the page doesn't undo that. */}
+          <Link href="/admin/places?show=review" scroll={false} className={secondaryButtonClass}>
             Review {pluralize(reviewRowCount, "place")}
           </Link>
           {dateOnlyIds.length > 0 && (

@@ -819,3 +819,96 @@ describe("VenueListView — Source and Needs selects, and Reset (#992)", () => {
     expect(screen.getByText("Showing 2 of 2 places")).toBeDefined();
   });
 });
+
+// ─── #992 walk: the Needs filter, the Review link's jump, and the arrival jump ─
+
+describe("VenueListView — Needs filter and jumps (#992 walk)", () => {
+  const venues = [
+    makeVenue({ id: "manual-abc", name: "Eastside Pantry" }),
+    makeVenue({ id: "manual-xyz", name: "Westside Grocery" }),
+  ];
+  const noise = (id: number, target: string) =>
+    wrapProposal(
+      makeUpdateProposal({
+        row: { ...makeUpdateProposal().row, id, target_venue_id: target, triage_lane: "likely_noise" },
+      } as Partial<ParsedProposal>),
+    );
+  // Eastside: a public report plus a noise proposal. Westside: noise only.
+  const itemsByVenueId = {
+    "manual-abc": [makeClosureSubmissionItem(), noise(1, "manual-abc")],
+    "manual-xyz": [noise(2, "manual-xyz")],
+  };
+
+  // P6: the line counts a public report as needing a human, so the filter must too.
+  test("Needs a human keeps a place whose only such item is a public report, matching its To review line", () => {
+    const { unmount } = render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} />);
+    expect(screen.getByText("2 changes · 1 needs a human")).toBeDefined();
+    unmount();
+
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={itemsByVenueId}
+        initialShowReview
+        initialSourceFilter="public"
+        initialLaneFilter="needs_human"
+      />,
+    );
+    expect(screen.getByText("Showing 1 of 2 places")).toBeDefined();
+  });
+
+  function withScrollSpy(run: (scroll: ReturnType<typeof vi.fn>) => Promise<void>) {
+    return async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      try {
+        await run(scroll);
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
+    };
+  }
+
+  // P2: arriving with ?show=review jumps once; a later To review chip press must not.
+  test(
+    "the arrival jump happens once, not again on a later To review chip press",
+    withScrollSpy(async (scroll) => {
+      const user = userEvent.setup();
+      render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole("button", { name: /^All places/ }));
+      await user.click(screen.getByRole("button", { name: /^To review/ }));
+
+      expect(screen.getByRole("heading", { name: "To review" })).toBeDefined();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    }),
+  );
+
+  // P1: the summary box's Review link, pressed while To review is already on,
+  // leads to the same address; the list still jumps to and focuses the queue.
+  test(
+    "pressing the Review link while To review is on scrolls the queue's heading to the top and focuses it",
+    withScrollSpy(async (scroll) => {
+      const user = userEvent.setup();
+      render(
+        <>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- stands in for the summary box's Link, which handles its own click */}
+          <a href="/admin/places?show=review" onClick={(e) => e.preventDefault()}>
+            Review 2 places
+          </a>
+          <VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />
+        </>,
+      );
+      scroll.mockClear();
+
+      await user.click(screen.getByRole("link", { name: "Review 2 places" }));
+
+      const heading = screen.getByRole("heading", { name: "To review" });
+      expect(heading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledWith({ block: "start" });
+      expect(scroll.mock.contexts).toContain(heading);
+    }),
+  );
+});

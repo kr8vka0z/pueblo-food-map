@@ -183,6 +183,11 @@ function itemLane(item: ReviewItem): ReviewLane | null {
   return reviewLaneOf(row, parseError ? null : diff);
 }
 
+/** What an item needs, as the Needs filter and the "N need a human" line read it: a public report has no lane, so it always needs a human. */
+function itemNeeds(item: ReviewItem): ReviewLane {
+  return itemLane(item) ?? "needs_human";
+}
+
 // ─── Row model: a real venue, or a synthetic "Suggested new place" row ─────
 
 type Row =
@@ -312,14 +317,14 @@ function summarizeItemForRow(item: ReviewItem): string {
  */
 function reviewLine(items: ReviewItem[]): string {
   if (items.length === 1) return summarizeItemForRow(items[0]);
-  const human = items.filter((item) => (itemLane(item) ?? "needs_human") === "needs_human").length;
+  const human = items.filter((item) => itemNeeds(item) === "needs_human").length;
   return human > 0 ? `${items.length} changes · ${human} ${human === 1 ? "needs" : "need"} a human` : `${items.length} changes`;
 }
 
 function ReviewCell({ items }: { items: ReviewItem[] }) {
   // ink 500, not 400: the row's hover tint (sage 100) needs ink 500 or darker.
   // Hidden on a phone row, where it would sit beside the status tag saying nothing.
-  if (items.length === 0) return <span className="text-[var(--color-ink-500)] max-sm:hidden">None</span>;
+  if (items.length === 0) return <span className="text-[var(--color-ink-500)] max-[72rem]:hidden">None</span>;
   return <span className="text-[var(--color-ink-700)]">{reviewLine(items)}</span>;
 }
 
@@ -374,9 +379,10 @@ export default function VenueListView({
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>(() => parseSourceFilter(initialSourceFilter));
   const [laneFilter, setLaneFilter] = useState<LaneFilterValue>(() => parseLaneFilter(initialLaneFilter));
   const searchRef = useRef<HTMLInputElement>(null);
+  const countRef = useRef<HTMLParagraphElement>(null);
 
   // Sync when client-side navigation changes the live URL query (e.g. clicking
-  // "Show them" -> /admin/places?show=review or the Places nav tab ->
+  // "Review N places" -> /admin/places?show=review or the Places nav tab ->
   // /admin/places after changing filters locally).
   const searchParams = useSearchParams();
   const searchKey = searchParams ? searchParams.toString() : null;
@@ -384,7 +390,27 @@ export default function VenueListView({
   const pendingWrittenSearch = useRef<string | null>(null);
   const didInteract = useRef(false);
   const focusQueue = useRef(false);
+  const [jumpTick, setJumpTick] = useState(0);
   const queueRef = useRef<HTMLDivElement>(null);
+  // The ?show=review arrival jump happens once per page load: the queue jumps
+  // when it mounts, and a later To review chip press remounts it, so every
+  // filter change turns the jump off for good.
+  const [arrivalJump, setArrivalJump] = useState(initialShowReview);
+
+  // The summary box's Review link lives outside this component, and pressed
+  // while To review is already on it leads to the same address, which changes
+  // nothing this list can see. So a press on it (one the link handles itself,
+  // hence defaultPrevented) asks for the jump directly.
+  useEffect(() => {
+    function onClick(e: MouseEvent) {
+      if (!e.defaultPrevented || !(e.target instanceof Element)) return;
+      if (!e.target.closest('a[href="/admin/places?show=review"]')) return;
+      focusQueue.current = true;
+      setJumpTick((n) => n + 1);
+    }
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
 
   useEffect(() => {
     if (!searchParams || searchKey === null || prevSearchKey.current === searchKey) return;
@@ -395,10 +421,11 @@ export default function VenueListView({
     }
     pendingWrittenSearch.current = null;
     didInteract.current = false;
+    setArrivalJump(false);
     const nextQuick = parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
     // Arriving in To review from a link on this page (the summary box's
     // Review button): focus goes to the queue's heading once it shows.
-    focusQueue.current = nextQuick === "to_review" && quickFilter !== "to_review";
+    focusQueue.current = nextQuick === "to_review" && (focusQueue.current || quickFilter !== "to_review");
     setQuickFilter(nextQuick);
     setSourceFilter(parseSourceFilter(searchParams.get("from") ?? undefined));
     setCategoryFilter(parseCategoryFilter(searchParams.get("category") ?? undefined));
@@ -409,8 +436,13 @@ export default function VenueListView({
   useEffect(() => {
     if (quickFilter !== "to_review" || !focusQueue.current) return;
     focusQueue.current = false;
-    queueRef.current?.querySelector<HTMLElement>("h3")?.focus();
-  }, [quickFilter]);
+    // Scrolled here, not by the link: on a phone the queue starts a screen
+    // below the box (the links pass scroll={false} so the framework's own
+    // scroll to the top doesn't undo this). Instant, never animated.
+    const heading = queueRef.current?.querySelector<HTMLElement>("h3");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ block: "start" });
+  }, [quickFilter, jumpTick]);
 
   // Mirror user filter changes into the URL so Back and shared links reproduce
   // the exact view without triggering a server round-trip on every click/keystroke.
@@ -434,20 +466,33 @@ export default function VenueListView({
   const hasFilters =
     query.trim() !== "" || quickFilter !== "all" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all";
 
-  // Clear filters (DESIGN.md Patterns, empty after a filter): resets the
-  // search box too, then puts focus on it, since the button itself goes away.
-  function clearFilters() {
+  function resetFilters() {
     didInteract.current = true;
+    setArrivalJump(false);
     setQuery("");
     setQuickFilter("all");
     setCategoryFilter("all");
     setSourceFilter("all");
     setLaneFilter("all");
+  }
+
+  // Clear filters (DESIGN.md Patterns, empty after a filter): resets the
+  // search box too, then puts focus on it, since the button itself goes away.
+  function clearFilters() {
+    resetFilters();
     searchRef.current?.focus();
+  }
+
+  // Reset goes away too, but focus lands on the count line beside it: in the
+  // search box it would open the phone keyboard over the list.
+  function resetFromCountLine() {
+    resetFilters();
+    countRef.current?.focus();
   }
 
   function handleQuickFilter(value: QuickFilter) {
     didInteract.current = true;
+    setArrivalJump(false);
     setQuickFilter(value);
     // Leaving To review clears review-only subfilters so rows aren't hidden by invisible chips.
     if (value !== "to_review") {
@@ -502,7 +547,7 @@ export default function VenueListView({
     [allItems],
   );
   const presentLanes = useMemo(
-    () => [...new Set(allItems.map(itemLane).filter((lane): lane is ReviewLane => lane !== null))],
+    () => [...new Set(allItems.map(itemNeeds))],
     [allItems],
   );
 
@@ -533,7 +578,7 @@ export default function VenueListView({
       }
       if (categoryFilter !== "all" && rowCategory(row) !== categoryFilter) return false;
       if (sourceFilter !== "all" && !rowItems(row).some((item) => itemSourceFilterValue(item) === sourceFilter)) return false;
-      if (laneFilter !== "all" && !rowItems(row).some((item) => itemLane(item) === laneFilter)) return false;
+      if (laneFilter !== "all" && !rowItems(row).some((item) => itemNeeds(item) === laneFilter)) return false;
       if (q) {
         const name = rowName(row).toLowerCase();
         const address = rowAddress(row).toLowerCase();
@@ -578,7 +623,7 @@ export default function VenueListView({
             items: rowItems(row).filter(
               (item) =>
                 (sourceFilter === "all" || itemSourceFilterValue(item) === sourceFilter) &&
-                (laneFilter === "all" || itemLane(item) === laneFilter),
+                (laneFilter === "all" || itemNeeds(item) === laneFilter),
             ),
           }))
             // A place can pass the row filters through two different items
@@ -622,9 +667,11 @@ export default function VenueListView({
 
       {/* Search, Category and, while reviewing, Source and Needs: labelled
           selects, not two more rows of unlabelled chips (#992). A select is
-          also shown whenever its filter is on, so no filter is ever hidden. */}
+          also shown whenever its filter is on, so no filter is ever hidden.
+          Below 1024 the search takes its own row and the selects share the
+          next: beside three selects at 640 it shrank to 160 and cut its hint. */}
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 sm:basis-full lg:basis-0">
           <label htmlFor="venue-search" className={controlLabelClass}>
             Search
           </label>
@@ -710,14 +757,20 @@ export default function VenueListView({
       </div>
 
       {/* One count above the list in both modes, and one Reset that puts the
-          search and every filter back (#992). -my-3 keeps Reset's 48 tap
-          area from making the line taller when it appears. */}
-      <div className="mb-3 flex flex-wrap items-center gap-x-4">
-        <p aria-live="polite" className="text-sm tabular-nums text-[var(--color-ink-500)]">
+          search and every filter back (#992). The line is a fixed 24 tall
+          (h-5 in this theme) either way: Reset's 48 tap area overhangs it
+          instead of pushing the list down when it appears. */}
+      <div className="mb-3 flex h-5 items-center gap-x-4">
+        <p
+          ref={countRef}
+          tabIndex={-1}
+          aria-live="polite"
+          className="text-sm tabular-nums text-[var(--color-ink-500)] outline-none"
+        >
           Showing {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
         </p>
         {hasFilters && (
-          <button type="button" onClick={clearFilters} className={`${tapLinkClass} -my-3 text-sm`}>
+          <button type="button" onClick={resetFromCountLine} className={`${tapLinkClass} min-w-12 justify-center text-sm`}>
             Reset
           </button>
         )}
@@ -728,7 +781,7 @@ export default function VenueListView({
           <ReviewQueue
             groups={reviewGroups}
             matches={reviewItemMatches}
-            scrollOnArrival={initialShowReview}
+            scrollOnArrival={arrivalJump}
             hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
             onClearFilters={() => {
               clearFilters();
@@ -748,16 +801,16 @@ export default function VenueListView({
         </div>
       ) : (
         <div className={tableWrapClass}>
-          {/* WHY 1080 with a 240 name and a 200 address column: at 680 the name
-              was squeezed to 125 and wrapped to four lines, and the address to
-              101 and five lines. From 640 a name takes two lines at most, the
-              Name column takes the spare width (30%), and the table scrolls
-              sideways inside its box (#926). Under 640 the rows stack instead
-              (PHONE_ROW below), so nothing scrolls sideways (#992). */}
-          <table className="w-full text-left text-sm max-sm:block sm:min-w-[1080px]">
-            <thead className="max-sm:hidden">
+          {/* The table shows only where it fits (#992): from 72rem (1152). Below
+              that it scrolled sideways with To review off screen and the name
+              scrolled away, so the rows stack instead (ROW_CLASS below). WHY
+              220 for To review and 240 for Address: at 136 and 200 most review
+              lines wrapped to three or four lines and addresses ended on the ZIP
+              alone; the width comes out of Name's share. */}
+          <table className="w-full text-left text-sm max-[72rem]:block">
+            <thead className="max-[72rem]:hidden">
               <tr className={tableHeadRowClass}>
-                <th scope="col" className={`${tableHeadCellClass} w-[30%] min-w-[240px]`}>
+                <th scope="col" className={`${tableHeadCellClass} w-[22%] min-w-[200px]`}>
                   Name
                 </th>
                 <th scope="col" className={tableHeadCellClass}>
@@ -766,10 +819,10 @@ export default function VenueListView({
                 <th scope="col" className={tableHeadCellClass}>
                   Status
                 </th>
-                <th scope="col" className={tableHeadCellClass}>
+                <th scope="col" className={`${tableHeadCellClass} min-w-[220px]`}>
                   To review
                 </th>
-                <th scope="col" className={`${tableHeadCellClass} min-w-[200px]`}>
+                <th scope="col" className={`${tableHeadCellClass} min-w-[240px]`}>
                   Address
                 </th>
                 <th scope="col" className={tableHeadCellClass}>
@@ -777,7 +830,7 @@ export default function VenueListView({
                 </th>
               </tr>
             </thead>
-            <tbody className="max-sm:block">
+            <tbody className="max-[72rem]:block">
               {sorted.map((row) => (
                 <VenueRow key={row.kind === "venue" ? row.venue.id : reviewItemKey(row.item)} row={row} statusByVenueId={statusByVenueId} />
               ))}
@@ -808,22 +861,27 @@ function CategoryCell({ category, snap = false, wic = false }: { category: Venue
 // (DESIGN.md Colors: category words never sit on the hover fill). WHY `!`:
 // CategoryLabel sets the category colour as an inline style, which only an
 // important rule beats; `*:` reaches its spans, which are direct children.
-const CATEGORY_ON_ROW_CLASS =
-  "text-sm *:transition-colors *:duration-150 group-hover:*:text-[var(--color-ink-700)]!";
+// WHY the zero-width space after each dot: the label's spans touch with no
+// space between them, so "Supermarket · SNAP · WIC" could not wrap and held
+// the column at 237, leaving the name 114 wide at 72rem; now a line may end
+// after a dot, never start with one. String.raw keeps one backslash in both
+// the source Tailwind scans and the class the browser gets.
+const CATEGORY_ON_ROW_CLASS = String.raw`text-sm *:transition-colors *:duration-150 group-hover:*:text-[var(--color-ink-700)]! [&>[aria-hidden]]:after:content-['\200b']`;
 
-// #992: under 640 a row is a stack, not a table row, so the page never
-// scrolls sideways (the pinned 240 name left 70 px for every other column):
-// the name, the address under it, then the status tag and the to-review line
-// on one line. Category and Last verified wait for the edit page. Only
-// classes change between the two layouts, so the row keeps one link and its
-// whole-row tap.
-const ROW_CLASS = "[content-visibility:auto] [contain-intrinsic-size:auto_56px] max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-1 max-sm:px-4 max-sm:py-3";
-const NAME_CELL = `${tableCellClass} font-medium text-balance max-sm:col-span-2 max-sm:p-0`;
-const CATEGORY_CELL = `${tableCellClass} text-[var(--color-ink-700)] max-sm:hidden`;
-const STATUS_CELL = `${tableCellClass} max-sm:order-2 max-sm:p-0`;
-const REVIEW_CELL = `${tableCellClass} max-sm:order-3 max-sm:p-0 max-sm:text-xs`;
-const ADDRESS_CELL = `${tableCellClass} text-[var(--color-ink-500)] max-sm:order-1 max-sm:col-span-2 max-sm:p-0 max-sm:text-xs`;
-const VERIFIED_CELL = `${tableCellClass} whitespace-nowrap tabular-nums text-[var(--color-ink-500)] max-sm:hidden`;
+// #992: under 72rem a row is a stack, not a table row, so nothing scrolls
+// sideways: the name, the address under it, then the status tag and the
+// to-review line on one line. Category and Last verified wait for the edit
+// page. Only classes change between the two layouts, so the row keeps one
+// link and its whole-row tap. WHY 66 px: content-visibility sizes an unseen
+// row by this estimate plus its padding; a stacked row renders about 90 tall,
+// and the table row's 56 made the page grow while scrolling.
+const ROW_CLASS = "[content-visibility:auto] [contain-intrinsic-size:auto_56px] max-[72rem]:[contain-intrinsic-size:auto_66px] max-[72rem]:grid max-[72rem]:grid-cols-[auto_minmax(0,1fr)] max-[72rem]:items-center max-[72rem]:gap-x-2 max-[72rem]:gap-y-1 max-[72rem]:px-4 max-[72rem]:py-3";
+const NAME_CELL = `${tableCellClass} font-medium text-balance max-[72rem]:col-span-2 max-[72rem]:p-0`;
+const CATEGORY_CELL = `${tableCellClass} text-[var(--color-ink-700)] max-[72rem]:hidden`;
+const STATUS_CELL = `${tableCellClass} max-[72rem]:order-2 max-[72rem]:p-0`;
+const REVIEW_CELL = `${tableCellClass} text-balance max-[72rem]:order-3 max-[72rem]:p-0 max-[72rem]:text-xs`;
+const ADDRESS_CELL = `${tableCellClass} text-balance text-[var(--color-ink-500)] max-[72rem]:order-1 max-[72rem]:col-span-2 max-[72rem]:p-0 max-[72rem]:text-xs`;
+const VERIFIED_CELL = `${tableCellClass} whitespace-nowrap tabular-nums text-[var(--color-ink-500)] max-[72rem]:hidden`;
 
 function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<string, AdminDisplayStatus> }) {
   if (row.kind === "new") {
@@ -909,13 +967,14 @@ function StatusKey() {
           className="shrink-0 text-[var(--color-ink-500)] transition-transform duration-150 group-open:rotate-180"
         />
       </summary>
-      <dl className="mt-2 flex flex-col gap-1.5 border-t border-[var(--color-bone-200)] pt-3 text-xs text-[var(--color-ink-500)] sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1.5">
+      {/* Two columns (tag, words) so every description starts on one edge. */}
+      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 border-t border-[var(--color-bone-200)] pt-3 text-xs text-[var(--color-ink-500)]">
         {DISPLAY_STATUS_KEY.map(({ status, description }) => (
-          <div key={status} className="flex items-center gap-1.5">
+          <div key={status} className="contents">
             <dt>
               <StatusBadge status={status} />
             </dt>
-            <dd>{description}</dd>
+            <dd className="text-pretty">{description}</dd>
           </div>
         ))}
       </dl>

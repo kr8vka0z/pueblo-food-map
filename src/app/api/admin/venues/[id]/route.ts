@@ -403,11 +403,18 @@ export async function PATCH(
         )
       : [];
 
-  const insertSwitchResets = recentApplied
-    ? resetsForEdit(existing as unknown as Record<string, unknown>, afterRow as unknown as Record<string, unknown>, recentApplied).map((r) =>
-        db.prepare(SWITCH_RESET_INSERT_SQL).bind(r.source, r.field, id, updatedAt, identity.email, ...dependentGuardArgs),
-      )
-    : [];
+  // Same fail-soft as the reads: resetsForEdit parses stored JSON (the row's
+  // hours, the applied change's diff), and a malformed value must not fail the edit.
+  let insertSwitchResets: ReturnType<D1Database["prepare"]>[] = [];
+  try {
+    insertSwitchResets = recentApplied
+      ? resetsForEdit(existing as unknown as Record<string, unknown>, afterRow as unknown as Record<string, unknown>, recentApplied).map((r) =>
+          db.prepare(SWITCH_RESET_INSERT_SQL).bind(r.source, r.field, id, updatedAt, identity.email, ...dependentGuardArgs),
+        )
+      : [];
+  } catch (err) {
+    console.error("switch reset check failed; edit saved without it", err instanceof Error ? err.message : String(err));
+  }
 
   // Atomic: the update, the box row delete+reinsert (only when relevant —
   // see needsBoxTouch above), its box_events lifecycle row(s) (if any), its

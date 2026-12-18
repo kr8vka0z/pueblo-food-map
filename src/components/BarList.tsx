@@ -28,6 +28,8 @@ export interface BarListItem {
   value: number;
   /** Pre-formatted for display (e.g. "12 visits") — falls back to the raw value when omitted. */
   displayValue?: string;
+  /** A quiet second line under the name ("Nothing found"). WHY here and not in displayValue: the value column is as wide as its widest value, so a long value squeezes every bar in the list. */
+  note?: string;
   /** Wraps the label in a link when set — added for #681's "most opened places" list, which links each place to its edit page. Every other caller omits this and keeps a plain label. */
   href?: string;
 }
@@ -65,6 +67,7 @@ export default function BarList({ items, emptyMessage, max }: BarListProps) {
           ) : (
             <span className="break-words text-sm text-[var(--color-ink-700)]" title={item.label}>
               {item.label}
+              {item.note && <span className="block text-xs text-[var(--color-ink-500)]">{item.note}</span>}
             </span>
           )}
           <span className="h-2 overflow-hidden rounded-full bg-[var(--color-bone-100)]">

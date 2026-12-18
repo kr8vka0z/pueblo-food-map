@@ -41,6 +41,8 @@ function filterLabel(key: string): string {
  * Visitors lists). ponytail: one floor per breakpoint; a period with many
  * more list rows than usual still grows past it and pushes the page down.
  */
+/** Most rows any Dashboard list shows, so a filled section has a ceiling the reserved heights below can match. */
+const LIST_ROWS = 6;
 const VISITORS_MIN_HEIGHT = "min-h-[40rem] sm:min-h-[24rem]";
 const MAP_USAGE_MIN_HEIGHT = "min-h-[90rem] sm:min-h-[58rem]";
 
@@ -154,7 +156,7 @@ export default function DashboardAnalyticsSections({
               <div>
                 <h4 className={`${groupTitleClass} mb-1`}>How people found the site</h4>
                 <BarList
-                  items={visitors.referrers.map((r) => ({ label: r.label, value: r.visits, displayValue: pluralize(r.visits, "visit") }))}
+                  items={visitors.referrers.slice(0, LIST_ROWS).map((r) => ({ label: r.label, value: r.visits, displayValue: pluralize(r.visits, "visit") }))}
                   emptyMessage="No referrer data yet for this period."
                 />
               </div>
@@ -199,7 +201,7 @@ export default function DashboardAnalyticsSections({
               <div>
                 <h4 className={`${groupTitleClass} mb-1`}>Most opened places</h4>
                 <BarList
-                  items={placeUsage.slice(0, 6).map((p) => ({
+                  items={placeUsage.slice(0, LIST_ROWS).map((p) => ({
                     label: p.name ?? "Removed place",
                     value: p.count,
                     displayValue: pluralize(p.count, "open"),
@@ -214,7 +216,8 @@ export default function DashboardAnalyticsSections({
                   items={mapUsage.topSearches.map((s) => ({
                     label: s.term,
                     value: s.count,
-                    displayValue: `${formatInt(s.count)} ${s.count === 1 ? "search" : "searches"}${s.zeroResults ? ", nothing found" : ""}`,
+                    displayValue: `${formatInt(s.count)} ${s.count === 1 ? "search" : "searches"}`,
+                    note: s.zeroResults ? "Nothing found" : undefined,
                   }))}
                   emptyMessage="Not enough repeated searches yet to say."
                 />
@@ -259,12 +262,13 @@ export default function DashboardAnalyticsSections({
                   items={mapUsage.filters.map((f) => ({
                     label: filterLabel(f.filter),
                     value: f.count,
-                    displayValue: cfVisits === null ? pluralize(f.count, "toggle") : formatPct(pctOf(f.count, cfVisits)),
+                    displayValue: cfVisits ? formatPct(pctOf(f.count, cfVisits)) : pluralize(f.count, "toggle"),
                   }))}
-                  max={cfVisits ?? undefined}
+                  // `||`: a visit count of 0 must not become a scale of 0 (every bar full).
+                  max={cfVisits || undefined}
                   emptyMessage="No filters toggled on yet this period."
                 />
-                {cfVisits !== null && mapUsage.filters.length > 0 && (
+                {!!cfVisits && mapUsage.filters.length > 0 && (
                   <p className="mt-1 text-xs text-[var(--color-ink-500)]">Share of visitors this period.</p>
                 )}
               </div>
@@ -287,7 +291,7 @@ export default function DashboardAnalyticsSections({
               <div>
                 <h4 className={`${groupTitleClass} mb-1`}>Came from a flyer or link tag</h4>
                 <BarList
-                  items={mapUsage.utmSources.map((u) => ({
+                  items={mapUsage.utmSources.slice(0, LIST_ROWS).map((u) => ({
                     label: u.campaign ? `${u.source} · ${u.campaign}` : u.source,
                     value: u.sessions,
                     displayValue: pluralize(u.sessions, "visit"),

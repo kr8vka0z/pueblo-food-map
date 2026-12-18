@@ -208,6 +208,15 @@ describe("ReviewQueue", () => {
     expect(rows.indexOf("proposal-1")).toBe(rows.indexOf("proposal-2") - 1);
   });
 
+  it("an undone row is live again: when the props drop it, it is not put back", () => {
+    const { rerenderWith } = renderQueue();
+    fireEvent.click(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Undo: approved new phone number for Eastside Pantry/ }));
+    rerenderWith({ v1: [LINK], v2: [REMOVE, REPORT] });
+
+    expect(document.querySelector('[data-row-key="proposal-1"]')).toBeNull();
+  });
+
   it("A decides the focused row, R rejects it, U undoes the latest unsent one", async () => {
     renderQueue();
     const focusTarget = (name: RegExp) => rowOf(name).querySelector<HTMLElement>("[data-row-focus]")!;

@@ -46,7 +46,7 @@ import { renameMetaOf, reviewableDiffFields, reviewLaneOf, type ProposalSourceVa
 import { toVenueLookup } from "@/lib/adminVenueLookup";
 import { fieldLabel } from "@/lib/fieldLabels";
 import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
-import { useReviewOutbox, type BatchAction, type OutboxEntry } from "@/lib/useReviewOutbox";
+import { useReviewOutbox, type BatchAction, type OutboxEntry, type OutboxState } from "@/lib/useReviewOutbox";
 import type { AdminVenueRow } from "@/types/venue";
 
 export interface ReviewGroup {
@@ -171,11 +171,15 @@ function doneLabel(model: RowModel, action: BatchAction): string {
   return model.primary?.type === "decide" ? model.primary.done : "Done";
 }
 
-/** Puts rows decided this visit back where they were once the refreshed props no longer hold them. */
-function withDecided(groups: ReviewGroup[], decided: Decided[]): ReviewGroup[] {
+/**
+ * Puts rows decided this visit back where they were once the refreshed props
+ * no longer hold them. Only rows still in the outbox: an undone row is live
+ * again, so search and filters decide whether it shows.
+ */
+function withDecided(groups: ReviewGroup[], decided: Decided[], entries: OutboxState): ReviewGroup[] {
   const out = groups.map((g) => ({ ...g, items: [...g.items] }));
   const present = new Set(out.flatMap((g) => g.items.map(reviewItemKey)));
-  const missing = decided.filter((d) => !present.has(d.key)).sort((a, b) => a.groupPos - b.groupPos || a.itemPos - b.itemPos);
+  const missing = decided.filter((d) => entries[d.key] && !present.has(d.key)).sort((a, b) => a.groupPos - b.groupPos || a.itemPos - b.itemPos);
   for (const d of missing) {
     let g = out.find((x) => x.key === d.group.key);
     if (!g) {
@@ -488,7 +492,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   const headingId = useId();
   const groupIdBase = useId();
 
-  const shown = useMemo(() => withDecided(groups, decided), [groups, decided]);
+  const shown = useMemo(() => withDecided(groups, decided, entries), [groups, decided, entries]);
   const grouped = useMemo<QueueRowData[][]>(
     () => shown.map((group) => group.items.map((item) => ({ group, model: modelOf(item, group) }))),
     [shown],

@@ -148,4 +148,22 @@ describe("useReviewOutbox", () => {
     expect(Object.values(result.current.entries).every((e) => e.status === "sent")).toBe(true);
     expect(onSent).toHaveBeenCalledTimes(1);
   });
+
+  it("pagehide starts every chunk at once, without waiting for the first answer", async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    const { result } = setup();
+    act(() => {
+      for (let id = 1; id <= 150; id++) result.current.decide(approve(id));
+    });
+    await act(async () => window.dispatchEvent(new Event("pagehide")));
+    expect(sentBodies().map((b) => b.actions.length)).toEqual([100, 50]);
+    expect(fetchMock.mock.calls.every(([, init]) => (init as RequestInit).keepalive === true)).toBe(true);
+  });
+
+  it("a timed send uses keepalive too, so a tab close mid-request does not abort it", async () => {
+    const { result } = setup();
+    act(() => result.current.decide(approve(1)));
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect((fetchMock.mock.calls[0][1] as RequestInit).keepalive).toBe(true);
+  });
 });

@@ -86,6 +86,7 @@ import {
   busyButtonProps,
   cancelLinkProps,
   formUnderSaveBarClass,
+  revealAboveSaveBar,
   checkboxClass,
   checkboxRowClass,
   errorClass,
@@ -752,7 +753,7 @@ export default function AddVenueForm({
   );
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} noValidate className={`space-y-5 ${formUnderSaveBarClass}`}>
+    <form ref={formRef} onSubmit={handleSubmit} onFocus={isDirty ? revealAboveSaveBar : undefined} noValidate className={`space-y-5 ${formUnderSaveBarClass}`}>
       {status === "error" && (
         <div role="alert" className={failureBoxClass}>
           <p className={`${failureLineClass} font-medium`}>{errorMessage || "The place was not saved. Try again."}</p>
@@ -1543,6 +1544,8 @@ export default function AddVenueForm({
           It goes where a save would land, and is off while a save runs. */}
       <div className={saveBarClass(isDirty)}>
         {/* Asked here because, while the form has changes, this bar is on screen wherever the link was. */}
+        {/* While it asks, the row's Cancel (itself a way to leave) is hidden so Keep editing is the one
+            safe button; invisible, not removed, so Save does not move. */}
         {guard.leaving && (
           <div className="mb-3">
             <AdminConfirm
@@ -1558,7 +1561,7 @@ export default function AddVenueForm({
           </div>
         )}
         <div className={saveRowClass}>
-          <Link href={afterSaveHref} className={ADMIN_SECONDARY_BUTTON} {...cancelLinkProps(status === "submitting")}>
+          <Link href={afterSaveHref} className={`${ADMIN_SECONDARY_BUTTON} ${guard.leaving ? "invisible" : ""}`} {...cancelLinkProps(status === "submitting")}>
             Cancel
           </Link>
           <button type="submit" {...busyButtonProps(status === "submitting")} className={ADMIN_PRIMARY_BUTTON}>

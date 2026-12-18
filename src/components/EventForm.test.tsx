@@ -295,6 +295,25 @@ describe("EventForm unsaved changes", () => {
     return { tab, reached };
   }
 
+  // WCAG 2.4.11: Chrome scrolls only a text area's caret line into view, so a tall box
+  // reached by Tab sat half under the stuck save bar.
+  test("with changes, a field taking focus is scrolled clear of the save bar; a clean form leaves scrolling alone", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      render(<EventForm venues={VENUES} />);
+      await userEvent.click(nameInput());
+      expect(scroll).not.toHaveBeenCalled();
+
+      await userEvent.type(nameInput(), "Turkey drive");
+      await userEvent.tab();
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts.at(-1)).toBe(document.activeElement);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   test("a clean form lets a link click through", async () => {
     const { tab, reached } = renderWithTab();
     await userEvent.click(tab);

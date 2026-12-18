@@ -21,6 +21,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 
 export function useUnsavedGuard(active: boolean): { leaving: boolean; keepEditing: () => void; leave: () => void } {
@@ -49,7 +50,9 @@ export function useUnsavedGuard(active: boolean): { leaving: boolean; keepEditin
   return {
     leaving: href !== null,
     keepEditing: () => {
-      setHref(null);
+      // flushSync: the form hides its Cancel link while asking, and a hidden
+      // link cannot take focus until the closed question has rendered.
+      flushSync(() => setHref(null));
       linkRef.current?.focus();
     },
     leave: () => {

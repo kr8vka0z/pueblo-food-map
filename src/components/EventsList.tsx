@@ -236,11 +236,12 @@ export default function EventsList({ events, now, initialShow }: EventsListProps
         <div className={tableWrapClass}>
           {/* From 640 a table; the Event column's 240 minimum keeps a name to
               two lines beside the one-line date, and the table scrolls inside
-              its box. WHY a two-line row under 640 (#992): at 360 the sticky
+              its box. 600, not 640: just above 640 the box is 634 wide, and a
+              640 table scrolled it 6 px for nothing. WHY a two-line row under 640 (#992): at 360 the sticky
               name column filled the scroll box and hid Starts and Status
               behind it. Each row becomes the name, then the start and the
               tag; the column headings stay for screen readers. */}
-          <table className="w-full text-left text-sm max-sm:block sm:min-w-[640px]">
+          <table className="w-full text-left text-sm max-sm:block sm:min-w-[600px]">
             <thead className="max-sm:sr-only">
               <tr className={tableHeadRowClass}>
                 <th scope="col" className={`${tableHeadCellClass} min-w-[240px]`}>

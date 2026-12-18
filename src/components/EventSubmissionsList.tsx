@@ -26,9 +26,9 @@ import {
   failureLineClass,
   fieldLabelClass,
   keepTogetherClass,
-  linkClass,
   secondaryButtonClass,
   sectionTitleClass,
+  tapLinkClass,
 } from "@/lib/adminCardStyles";
 import AdminRowMenu from "@/components/AdminRowMenu";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
@@ -63,7 +63,7 @@ const FAILED: Record<"convert" | "dismiss", string> = {
   dismiss: "The submission was not dismissed. Try again.",
 };
 
-function SubmissionCard({ item }: { item: PendingEventSubmission }) {
+function SubmissionCard({ item, onDismissed }: { item: PendingEventSubmission; onDismissed: (card: HTMLLIElement, name: string) => void }) {
   const router = useRouter();
   const nameId = useId();
   const [busy, setBusy] = useState(false);
@@ -73,7 +73,9 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
   // button is the hook's own trigger.
   const { asking, ask, cancel, triggerRef } = useAdminConfirm();
   const headerRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLLIElement>(null);
   const p = item.payload;
+  const name = p?.name || "this event";
   const link = p ? safeUrl(p.linkUrl) : null;
 
   function cancelDismiss() {
@@ -93,6 +95,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
         return;
       }
       if (data?.ok) {
+        if (path === "dismiss" && cardRef.current) onDismissed(cardRef.current, name);
         router.refresh();
         return;
       }
@@ -108,7 +111,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
   }
 
   return (
-    <li className={cardClass}>
+    <li ref={cardRef} className={cardClass}>
       {/* The name and the three-dot button share one header row (the name
           wraps beside the button); everything under it uses the card's full
           width, so the button no longer reserves a strip down the card (#926). */}
@@ -166,7 +169,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
                   {/* A web address may wrap anywhere; the words beside it are not broken mid-word.
                       Linked so the sender's page can be checked; only http(s) becomes a link. */}
                   {link ? (
-                    <a href={link} target="_blank" rel="noopener noreferrer" className={`${linkClass} [overflow-wrap:anywhere]`}>
+                    <a href={link} target="_blank" rel="noopener noreferrer" className={`${tapLinkClass} [overflow-wrap:anywhere]`}>
                       {p.linkUrl}
                     </a>
                   ) : (
@@ -180,7 +183,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
           )}
           {/* overflow-wrap:anywhere: an unbroken email address must not push the card wider than a phone. */}
           <p className="[overflow-wrap:anywhere] text-[var(--color-ink-500)]">
-            Sent by {item.submitterName} &lt;{item.submitterEmail}&gt; on {formatEventWhen(item.createdAt)}
+            Sent by {item.submitterName} &lt;{item.submitterEmail}&gt; on <span className="whitespace-nowrap">{formatEventWhen(item.createdAt)}</span>
           </p>
         </div>
       </div>
@@ -197,7 +200,7 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
       {asking && (
         <div className="mt-3">
           <AdminConfirm
-            title="Dismiss this event?"
+            title={`Dismiss ${name}?`}
             confirmLabel="Dismiss"
             busyLabel="Dismissing…"
             tone="danger"
@@ -214,15 +217,30 @@ function SubmissionCard({ item }: { item: PendingEventSubmission }) {
 }
 
 export default function EventSubmissionsList({ items }: { items: PendingEventSubmission[] }) {
-  if (items.length === 0) return null;
+  const [announced, setAnnounced] = useState("");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // The dismissed card leaves on the refresh, taking focus with it, so focus
+  // moves first to the card beside it, or to the heading when none is left.
+  function dismissed(card: HTMLLIElement, name: string) {
+    const next = (card.nextElementSibling ?? card.previousElementSibling)?.querySelector("button");
+    (next ?? headingRef.current)?.focus();
+    setAnnounced(`Dismissed ${name}.`);
+  }
+
+  // Kept after the last one goes, so the focused heading and the announcement stay.
+  if (items.length === 0 && !announced) return null;
   return (
     <section aria-labelledby="event-submissions-heading">
-      <h3 id="event-submissions-heading" className={`${sectionTitleClass} mb-3`}>
+      <h3 ref={headingRef} id="event-submissions-heading" tabIndex={-1} className={`${sectionTitleClass} mb-3`}>
         Sent in by the public
       </h3>
+      <p aria-live="polite" className="sr-only">
+        {announced}
+      </p>
       <ul className="space-y-3">
         {items.map((item) => (
-          <SubmissionCard key={item.id} item={item} />
+          <SubmissionCard key={item.id} item={item} onDismissed={dismissed} />
         ))}
       </ul>
     </section>

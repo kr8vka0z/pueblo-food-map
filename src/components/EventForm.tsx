@@ -61,6 +61,7 @@ import {
   errorClass,
   fieldGroupClass,
   formUnderSaveBarClass,
+  revealAboveSaveBar,
   hintClass,
   inputBase,
   inputBorder,
@@ -579,6 +580,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         e.preventDefault();
         void send(isEdit ? "save" : "save_draft");
       }}
+      onFocus={dirty ? revealAboveSaveBar : undefined}
       noValidate
       className={`space-y-5 ${formUnderSaveBarClass}`}
     >
@@ -881,6 +883,8 @@ export default function EventForm({ venues, eventId, initialValues, status: init
           form's first type="submit", so Enter in a box saves. */}
       <div className={saveBarClass(dirty)}>
         {/* Asked here because, while the form has changes, this bar is on screen wherever the link was. */}
+        {/* While it asks, the row's Cancel (itself a way to leave) is hidden so Keep editing is the one
+            safe button; invisible, not removed, so Save does not move. */}
         {guard.leaving && (
           <div className="mb-3">
             <AdminConfirm
@@ -897,7 +901,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         )}
         <div className={saveRowClass}>
           {/* The list, where Archive lands too (a save stays on the form). Off while a save runs. */}
-          <Link href="/admin/events" className={ADMIN_SECONDARY_BUTTON} {...cancelLinkProps(busy)}>
+          <Link href="/admin/events" className={`${ADMIN_SECONDARY_BUTTON} ${guard.leaving ? "invisible" : ""}`} {...cancelLinkProps(busy)}>
             Cancel
           </Link>
           {hasPublish ? (

@@ -163,12 +163,13 @@ function ActionLine({ item, dayYmd }: { item: ActivityItem; dayYmd: string }) {
             {summary.changes.map((c) => {
               // The phone value is kept whole when it fits, but may wrap: it is
               // free text and can hold several numbers (#926).
-              const keep = c.field === "phone" ? keepTogetherClass : undefined;
+              // A date reads as one unit ("Jul 18, 2026"), so it never breaks before its year.
+              const keep = (v: string) => (/^\d{4}-\d{2}-\d{2}/.test(v) ? "whitespace-nowrap" : c.field === "phone" ? keepTogetherClass : "");
               return (
                 <li key={c.field} className="break-words">
                   <span className="font-medium">{fieldLabel(c.field)}</span>:{" "}
-                  <span className={`text-[var(--color-ink-500)] ${keep ?? ""}`}>{showValue(c.before)}</span> →{" "}
-                  <span className={keep}>{showValue(c.after)}</span>
+                  <span className={`text-[var(--color-ink-500)] ${keep(c.before)}`}>{showValue(c.before)}</span> →{" "}
+                  <span className={keep(c.after)}>{showValue(c.after)}</span>
                 </li>
               );
             })}
@@ -337,7 +338,7 @@ export default function ActivityLog({ days, filters, people, olderHref, filtered
             type="search"
             name="q"
             defaultValue={filters.q}
-            placeholder="e.g. Pueblo Community Soup Kitchen"
+            placeholder="e.g. Soup Kitchen"
             className={inputClass}
           />
         </div>

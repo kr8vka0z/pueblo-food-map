@@ -140,11 +140,16 @@ const addPlaceCellClass = "order-2 shrink-0 sm:order-5";
 // screen. The row runs to both screen edges (-mx-4 with a basis 32 px wider
 // than the line) so the next tab is cut at the edge and reads as more to
 // scroll; AdminNavTabs scrolls the current tab into view. py-1 keeps the
-// focus ring inside the scroll box, which would clip it. From 640 it wraps
-// beside Add place as before.
+// focus ring inside the scroll box, which would clip it. From 640 it sits
+// beside Add place and still scrolls (min-w-0 lets it shrink in its flex
+// cell; px-1 keeps the first tab's ring in view); from 820, where the five
+// tabs and Add place fit on one line, it wraps as before (at 700 Activity
+// wrapped alone onto a second line). 51.25rem is 820 px, in rem so Tailwind
+// sorts it after sm (40rem); a px value was emitted before it and lost.
 const navRowClass =
-  "order-4 -mx-4 flex basis-[calc(100%+32px)] items-center gap-1 overflow-x-auto px-4 py-1 " +
-  "sm:mx-0 sm:flex-1 sm:basis-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:py-0";
+  "order-4 -mx-4 flex min-w-0 basis-[calc(100%+32px)] items-center gap-1 overflow-x-auto px-4 py-1 " +
+  "sm:-mx-1 sm:flex-1 sm:basis-0 sm:px-1 " +
+  "min-[51.25rem]:mx-0 min-[51.25rem]:flex-wrap min-[51.25rem]:overflow-visible min-[51.25rem]:px-0 min-[51.25rem]:py-0";
 
 const skipLinkClass =
   "sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 " +

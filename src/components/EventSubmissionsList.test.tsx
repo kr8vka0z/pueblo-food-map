@@ -83,6 +83,33 @@ describe("EventSubmissionsList", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("/api/admin/event-submissions/s1/dismiss");
   });
 
+  // The dismissed card leaves on the refresh; focus must not drop to the page body.
+  test("after a confirmed Dismiss, focus moves to the next card's menu, or the heading when none is left, and it is announced", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    const pantry = soupNight.replace("Community Soup Night", "Pantry Day");
+    const { rerender } = render(<EventSubmissionsList items={[item("s1", soupNight), item("s3", pantry)]} />);
+
+    await user.click(screen.getByRole("button", { name: /more actions for community soup night/i }));
+    await user.click(screen.getByRole("menuitem", { name: "Dismiss" }));
+    expect(screen.getByRole("group", { name: "Dismiss Community Soup Night?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /more actions for pantry day/i })).toHaveFocus());
+    expect(screen.getByText("Dismissed Community Soup Night.")).toBeInTheDocument();
+    expect(mockRouter.refresh).toHaveBeenCalled();
+
+    // What the refresh brings: only Pantry Day left.
+    rerender(<EventSubmissionsList items={[item("s3", pantry)]} />);
+    await user.click(screen.getByRole("button", { name: /more actions for pantry day/i }));
+    await user.click(screen.getByRole("menuitem", { name: "Dismiss" }));
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Sent in by the public" })).toHaveFocus());
+    rerender(<EventSubmissionsList items={[]} />);
+    expect(screen.getByRole("heading", { name: "Sent in by the public" })).toHaveFocus();
+    expect(screen.getByText("Dismissed Pantry Day.")).toBeInTheDocument();
+  });
+
   // #926 integration: the three-dot button itself is disabled while busy, so
   // the menu cannot even open for a second choice.
   test("while a choice is in flight, the menu button is off, keeps focus, and nothing more is sent", async () => {

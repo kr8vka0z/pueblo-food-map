@@ -2,7 +2,7 @@
 
 /**
  * AdminNavTabs — the admin menu's tab row (AdminNav.tsx renders the tabs
- * inside it). Under 640 the row scrolls sideways, so a tab further along
+ * inside it). Under 820 the row scrolls sideways, so a tab further along
  * (Events, Activity) can start off screen: on load this scrolls the row,
  * never the page, until the current tab (aria-current) is fully in view.
  */

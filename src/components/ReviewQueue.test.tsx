@@ -134,9 +134,9 @@ afterEach(() => {
 describe("ReviewQueue", () => {
   it("shows stubs at once and sends every decision in one POST after the pause, then refreshes once", async () => {
     renderQueue();
-    fireEvent.click(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Archive looks closed: suggests removal for Westside Grocery/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^Done public report .* for Westside Grocery/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Archive: Looks closed: suggests removal for Westside Grocery/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Done: Public report .* for Westside Grocery/ }));
     expect(screen.getByText("Approved")).toBeInTheDocument();
     expect(screen.getByText("Archived")).toBeInTheDocument();
     expect(screen.getByText("Marked done")).toBeInTheDocument();
@@ -155,9 +155,9 @@ describe("ReviewQueue", () => {
 
   it("Undo before the send brings the row back and nothing is posted", async () => {
     renderQueue();
-    fireEvent.click(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Undo: approved new phone number for Eastside Pantry/ }));
-    expect(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Undo approved: New phone number for Eastside Pantry/ }));
+    expect(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" })).toBeInTheDocument();
     await wait(20000);
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -169,11 +169,11 @@ describe("ReviewQueue", () => {
       json: async () => ({ ok: true, results: [{ kind: "proposal", id: 1, ok: false, error: "stale", message: "This place changed. Reload and try again." }] }),
     });
     renderQueue();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Select new phone number for Eastside Pantry/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Select: New phone number for Eastside Pantry/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
     await wait(4000);
 
-    const row = rowOf(/Select new phone number for Eastside Pantry/);
+    const row = rowOf(/Select: New phone number for Eastside Pantry/);
     expect(within(row).getByRole("alert")).toHaveTextContent("This place changed. Reload and try again.");
     expect(within(row).getByRole("checkbox")).toBeChecked();
     expect(row.querySelector("[data-row-focus]")).toHaveAttribute("aria-expanded", "true");
@@ -183,21 +183,59 @@ describe("ReviewQueue", () => {
 
   it("bulk Approve applies one-tap decisions only and says how many it skipped", async () => {
     renderQueue();
-    fireEvent.click(screen.getByRole("checkbox", { name: /Select new phone number for Eastside Pantry/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Select website link broken for Eastside Pantry/ }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Select suggested new place for Northside Pantry/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Select: New phone number for Eastside Pantry/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Select: Website link broken for Eastside Pantry/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Select: Suggested new place for Northside Pantry/ }));
     const bar = screen.getByRole("region", { name: "Selected items" });
     fireEvent.click(within(bar).getByRole("button", { name: "Approve" }));
 
-    expect(bar).toHaveTextContent("3 selected");
+    // The count is what the bar can still act on: the two skipped rows (#992 walk, Q8).
+    expect(bar).toHaveTextContent("2 selected");
     expect(bar).toHaveTextContent("2 skipped");
     await wait(4000);
     expect(sentActions()).toEqual([[{ kind: "proposal", id: 1, action: "approve" }]]);
   });
 
+  it("bulk Approve never archives: Select all then Approve leaves the Archive row alone", async () => {
+    renderQueue();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
+    const bar = screen.getByRole("region", { name: "Selected items" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Approve" }));
+
+    expect(screen.getByRole("button", { name: /^Archive: Looks closed/ })).toBeInTheDocument();
+    await wait(4000);
+    const sent = sentActions().flat();
+    expect(sent).not.toContainEqual({ kind: "proposal", id: 3, action: "approve" });
+    expect(sent).toEqual([
+      { kind: "proposal", id: 1, action: "approve" },
+      { kind: "submission", id: 9, action: "done" },
+    ]);
+  });
+
+  it("a decided stub obeys search and filters, and the empty box shows when nothing is left", async () => {
+    const { rerenderWith } = renderQueue();
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
+    await wait(4000);
+    rerenderWith({ v1: [LINK], v2: [REMOVE, REPORT] });
+    const search = screen.getByLabelText("Search");
+
+    fireEvent.change(search, { target: { value: "eastside" } });
+    expect(document.querySelector('[data-row-key="proposal-1"]')).not.toBeNull();
+
+    fireEvent.change(search, { target: { value: "westside" } });
+    expect(document.querySelector('[data-row-key="proposal-1"]')).toBeNull();
+    expect(document.querySelector('[data-row-key="proposal-3"]')).not.toBeNull();
+
+    fireEvent.change(search, { target: { value: "zzzz" } });
+    expect(document.querySelector("[data-row-key]")).toBeNull();
+    expect(screen.getByText("No places match your search or filters.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(document.querySelector('[data-row-key="proposal-1"]')).not.toBeNull();
+  });
+
   it("a decided row stays as a stub, without Undo, after the refreshed props drop it", async () => {
     const { rerenderWith } = renderQueue();
-    fireEvent.click(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
     await wait(4000);
     rerenderWith({ v1: [LINK], v2: [REMOVE, REPORT] });
 
@@ -210,8 +248,8 @@ describe("ReviewQueue", () => {
 
   it("an undone row is live again: when the props drop it, it is not put back", () => {
     const { rerenderWith } = renderQueue();
-    fireEvent.click(screen.getByRole("button", { name: "Approve new phone number for Eastside Pantry" }));
-    fireEvent.click(screen.getByRole("button", { name: /^Undo: approved new phone number for Eastside Pantry/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve: New phone number for Eastside Pantry" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Undo approved: New phone number for Eastside Pantry/ }));
     rerenderWith({ v1: [LINK], v2: [REMOVE, REPORT] });
 
     expect(document.querySelector('[data-row-key="proposal-1"]')).toBeNull();
@@ -221,11 +259,11 @@ describe("ReviewQueue", () => {
     renderQueue();
     const focusTarget = (name: RegExp) => rowOf(name).querySelector<HTMLElement>("[data-row-focus]")!;
 
-    fireEvent.keyDown(focusTarget(/Select new phone number for Eastside Pantry/), { key: "a" });
+    fireEvent.keyDown(focusTarget(/Select: New phone number for Eastside Pantry/), { key: "a" });
     expect(screen.getByText("Approved")).toBeInTheDocument();
-    fireEvent.keyDown(focusTarget(/Select public report/), { key: "r" });
+    fireEvent.keyDown(focusTarget(/Select: Public report/), { key: "r" });
     expect(screen.getByText("Rejected")).toBeInTheDocument();
-    fireEvent.keyDown(focusTarget(/Select website link broken/), { key: "u" });
+    fireEvent.keyDown(focusTarget(/Select: Website link broken/), { key: "u" });
     expect(screen.queryByText("Rejected")).toBeNull();
 
     await wait(4000);

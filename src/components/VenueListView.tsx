@@ -69,7 +69,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
@@ -489,9 +489,11 @@ export default function VenueListView({
     return counts;
   }, [rows, statusByVenueId]);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((row) => {
+  // One test for the table's rows and the review queue's stubs (#992), so a
+  // decided row obeys search and filters exactly like a live one.
+  const rowMatches = useCallback(
+    (row: Row) => {
+      const q = query.trim().toLowerCase();
       if (quickFilter === "to_review" && !rowNeedsReview(row)) return false;
       if (quickFilter !== "all" && quickFilter !== "to_review") {
         if (row.kind !== "venue" || statusByVenueId[row.venue.id] !== quickFilter) return false;
@@ -505,8 +507,16 @@ export default function VenueListView({
         if (!name.includes(q) && !address.includes(q)) return false;
       }
       return true;
-    });
-  }, [rows, quickFilter, categoryFilter, sourceFilter, laneFilter, query, statusByVenueId]);
+    },
+    [quickFilter, categoryFilter, sourceFilter, laneFilter, query, statusByVenueId],
+  );
+  const filtered = useMemo(() => rows.filter(rowMatches), [rows, rowMatches]);
+  // A queue row passes when its place, holding only that item, would pass.
+  const reviewItemMatches = useCallback(
+    (group: ReviewGroup, item: ReviewItem) =>
+      rowMatches(group.venue ? { kind: "venue", venue: group.venue, items: [item] } : { kind: "new", item }),
+    [rowMatches],
+  );
 
   // Default sort: something-to-review rows first — Array.prototype.sort is
   // stable (guaranteed since ES2019), so this is a partition on top of
@@ -542,9 +552,17 @@ export default function VenueListView({
     [quickFilter, sorted, sourceFilter, laneFilter],
   );
 
+  // Above the review queue, so its fixed bulk bar can never cover it.
+  const countLine = (margin: string) => (
+    <p className={`${margin} text-xs tabular-nums text-[var(--color-ink-400)]`}>
+      {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
+    </p>
+  );
+
   return (
     <div>
-      <StatusKey />
+      {/* The key describes the table's Status column, so it hides with the table. */}
+      {quickFilter !== "to_review" && <StatusKey />}
 
       {/* Quick-filter chips (#674, moved the concept of a filter row up from
           the old /admin/flags queue's source/change-type chips). */}
@@ -656,9 +674,12 @@ export default function VenueListView({
         </div>
       </div>
 
+      {quickFilter === "to_review" && countLine("mb-3")}
       {quickFilter === "to_review" ? (
         <ReviewQueue
           groups={reviewGroups}
+          matches={reviewItemMatches}
+          scrollOnArrival={initialShowReview}
           hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
           onClearFilters={() => {
             clearFilters();
@@ -713,9 +734,7 @@ export default function VenueListView({
         </div>
       )}
 
-      <p className="mt-3 text-xs tabular-nums text-[var(--color-ink-400)]">
-        {sorted.length} of {rows.length} {rows.length === 1 ? "place" : "places"}
-      </p>
+      {quickFilter !== "to_review" && countLine("mt-3")}
     </div>
   );
 }

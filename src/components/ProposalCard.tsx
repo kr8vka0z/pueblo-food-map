@@ -394,7 +394,7 @@ function proposalFacts(proposal: ParsedProposal, venue: VenueLookup | undefined)
  * card preview) without its tags or buttons. Exported for the Places review
  * queue (ReviewQueue.tsx), which opens it in place under a row (#992).
  */
-export function ProposalDetails({ proposal, venue }: ProposalCardProps) {
+export function ProposalDetails({ proposal, venue, hidePlace = false }: ProposalCardProps & { hidePlace?: boolean }) {
   const { row } = proposal;
   const { source, changeType, sourceBadge, venueName, isRestore, rename } = proposalFacts(proposal, venue);
   const summary = triageSummary(row);
@@ -409,11 +409,16 @@ export function ProposalDetails({ proposal, venue }: ProposalCardProps) {
             need to scope queries to one column or the other rather than
             asserting on now-legitimately-duplicated text. */}
         <div data-testid="proposal-detail" className="min-w-0 flex-1">
-          <p className={cardNameClass}>{venueName}</p>
-          {/* Address alongside the name — recognising the actual place, not just
-              matching an id, is what lets an admin judge the change at all. */}
-          {venue?.address && <p className="text-sm text-[var(--color-ink-500)]">{venue.address}</p>}
-          <p className="text-xs text-[var(--color-ink-400)]">{row.target_venue_id}</p>
+          {/* hidePlace: the review queue's card heading already shows the place. */}
+          {!hidePlace && (
+            <>
+              <p className={cardNameClass}>{venueName}</p>
+              {/* Address alongside the name — recognising the actual place, not just
+                  matching an id, is what lets an admin judge the change at all. */}
+              {venue?.address && <p className="text-sm text-[var(--color-ink-500)]">{venue.address}</p>}
+              <p className="text-xs text-[var(--color-ink-400)]">{row.target_venue_id}</p>
+            </>
+          )}
           {rename && (
             <p className="mt-2 text-sm text-[var(--color-ink-700)]">
               {sourceBadge.label} stopped listing this place and started listing <span className="[overflow-wrap:anywhere]">{rename.to_id}</span> at

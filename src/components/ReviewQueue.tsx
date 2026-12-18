@@ -21,7 +21,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import AdminRowMenu from "@/components/AdminRowMenu";
 import { AdminRejectStep, useAdminStep } from "@/components/AdminConfirm";
 import { LANE_BADGE, ProposalDetails, SOURCE_BADGE, formatFieldValue } from "@/components/ProposalCard";
@@ -34,6 +34,7 @@ import {
   emptyStateClass,
   failureLineClass,
   focusRingClass,
+  keepTogetherClass,
   linkClass,
   primaryButtonClass,
   secondaryButtonClass,
@@ -42,7 +43,7 @@ import {
   tapLinkClass,
   type TagTone,
 } from "@/lib/adminCardStyles";
-import { renameMetaOf, reviewableDiffFields, reviewLaneOf, type ProposalSourceValue } from "@/lib/adminProposals";
+import { renameMetaOf, reviewableDiffFields, reviewLaneOf, type ProposalSourceValue, type ProposedDiff } from "@/lib/adminProposals";
 import { toVenueLookup } from "@/lib/adminVenueLookup";
 import { fieldLabel } from "@/lib/fieldLabels";
 import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
@@ -65,6 +66,10 @@ interface ReviewQueueProps {
   groups: ReviewGroup[];
   /** A search, category, source or lane filter is on (empty then reads "no match", not "nothing to review"). */
   hasFilters: boolean;
+  /** The page's own search and filter test, so a decided row kept as a stub hides like a live one would. */
+  matches: (group: ReviewGroup, item: ReviewItem) => boolean;
+  /** Arrived with ?show=review: scroll the queue's heading to the top once. */
+  scrollOnArrival?: boolean;
   onClearFilters: () => void;
   onShowAll: () => void;
 }
@@ -101,7 +106,15 @@ interface Decided {
 // 100 reasons inside a keepalive request.
 const REASON_MAX = 1000;
 const PUBLIC_TAG: { label: string; tone: TagTone } = { label: "Public", tone: "attention" };
-const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+/**
+ * The listing an approval also links to this place (applyApprovedProposal
+ * records meta.match as an alias), or null when approving links nothing.
+ */
+function linkedListingOf(diff: ProposedDiff): string | null {
+  const list = diff.meta?.benefit_list as { field?: unknown; finding?: unknown } | undefined;
+  if (list?.finding === "maybe_listed") return `${list.field === "accepts_wic" ? "WIC" : "SNAP"} list record`;
+  return diff.meta?.match ? "Care and Share listing" : null;
+}
 
 /** The row's buttons and menu, per the spec's table (#992). */
 function modelOf(item: ReviewItem, group: ReviewGroup): RowModel {
@@ -130,14 +143,24 @@ function modelOf(item: ReviewItem, group: ReviewGroup): RowModel {
     if (p.row.change_type === "remove") return { ...base, primary: approve("Archive", "Archived", true), menu: menu(editPlace, withReason) };
     if (p.row.change_type === "add") {
       // Same test as ProposalCard's isRestore: an add aimed at an archived row.
-      if (group.venue?.status === "archived") return { ...base, primary: approve("Restore", "Restored"), menu: menu(editPlace, withReason) };
+      if (group.venue?.status === "archived") {
+        return { ...base, summary: "Listed again: put it back on the map", primary: approve("Restore", "Restored"), menu: menu(editPlace, withReason) };
+      }
       return {
         ...base,
         primary: approve("Add as draft", "Added as draft"),
         menu: menu({ label: "Edit first", href: `/admin/venues/new?proposal=${id}` }, withReason),
       };
     }
-    return { ...base, primary: approve(renameMetaOf(p.diff) ? "Approve rename" : "Approve", "Approved"), menu: menu(editPlace, withReason) };
+    if (renameMetaOf(p.diff) || reviewableDiffFields(p.diff).length > 0) {
+      return { ...base, primary: approve(renameMetaOf(p.diff) ? "Approve rename" : "Approve", "Approved"), menu: menu(editPlace, withReason) };
+    }
+    // No field to change: approving only stamps the check date (and links a
+    // listing when the card asks "same place?"). With no date either the
+    // server refuses it (nothing_to_apply), so Reject is the only answer.
+    if (!p.diff.fields_changed.includes("last_verified")) return { ...base, primary: null, menu: menu(editPlace, withReason) };
+    const yes = linkedListingOf(p.diff) ? approve("Same place", "Linked") : approve("Mark checked", "Marked checked");
+    return { ...base, primary: yes, menu: menu(editPlace, withReason) };
   }
 
   const s = item.submission;
@@ -174,13 +197,20 @@ function doneLabel(model: RowModel, action: BatchAction): string {
 
 /**
  * Puts rows decided this visit back where they were once the refreshed props
- * no longer hold them. Only rows still in the outbox: an undone row is live
- * again, so search and filters decide whether it shows.
+ * no longer hold them, if they still pass the current search and filters.
+ * Only rows still in the outbox: an undone row is live again.
  */
-function withDecided(groups: ReviewGroup[], decided: Decided[], entries: OutboxState): ReviewGroup[] {
+function withDecided(
+  groups: ReviewGroup[],
+  decided: Decided[],
+  entries: OutboxState,
+  matches: ReviewQueueProps["matches"],
+): ReviewGroup[] {
   const out = groups.map((g) => ({ ...g, items: [...g.items] }));
   const present = new Set(out.flatMap((g) => g.items.map(reviewItemKey)));
-  const missing = decided.filter((d) => entries[d.key] && !present.has(d.key)).sort((a, b) => a.groupPos - b.groupPos || a.itemPos - b.itemPos);
+  const missing = decided
+    .filter((d) => entries[d.key] && !present.has(d.key) && matches(d.group, d.item))
+    .sort((a, b) => a.groupPos - b.groupPos || a.itemPos - b.itemPos);
   for (const d of missing) {
     let g = out.find((x) => x.key === d.group.key);
     if (!g) {
@@ -249,10 +279,15 @@ function FieldChange({ field, before, after }: { field: string; before: unknown;
     );
   }
   return (
-    <span className="block [overflow-wrap:anywhere]">
-      {fieldLabel(field)}: <Old>{oldText}</Old>
+    <span className="block">
+      {fieldLabel(field)}:{" "}
+      <span className={keepTogetherClass}>
+        <Old>{oldText}</Old>
+      </span>
       <Arrow />
-      <New>{newText}</New>
+      <span className={keepTogetherClass}>
+        <New>{newText}</New>
+      </span>
     </span>
   );
 }
@@ -273,6 +308,7 @@ function Glance({ model }: { model: RowModel }) {
             <FieldChange key={f} field={f} before={before[f]} after={after[f]} />
           ))}
           {fields.length > 3 && <span className="block text-[var(--color-ink-500)]">and {fields.length - 3} more</span>}
+          {!renameMetaOf(diff) && linkedListingOf(diff) && <span className="block">Approving also links the {linkedListingOf(diff)}</span>}
         </>
       );
     }
@@ -290,9 +326,9 @@ function Glance({ model }: { model: RowModel }) {
 
 function Details({ item, venue }: { item: ReviewItem; venue?: AdminVenueRow }) {
   return item.kind === "proposal" ? (
-    <ProposalDetails proposal={item.proposal} venue={venue ? toVenueLookup(venue) : undefined} />
+    <ProposalDetails proposal={item.proposal} venue={venue ? toVenueLookup(venue) : undefined} hidePlace />
   ) : (
-    <SubmissionDetails submission={item.submission} />
+    <SubmissionDetails submission={item.submission} hidePlace />
   );
 }
 
@@ -316,16 +352,18 @@ interface QueueRowProps {
   onToggle: (key: string) => void;
   onDecide: (row: QueueRowData, action: BatchAction) => void;
   onUndo: (key: string) => void;
+  menuBottomEdge: () => number;
 }
 
-function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide, onUndo }: QueueRowProps) {
+function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide, onUndo, menuBottomEdge }: QueueRowProps) {
   const router = useRouter();
   const { model, group } = row;
   const [reason, setReason] = useState("");
   const { open: stepOpen, openStep, closeStep, triggerRef, fieldRef } = useAdminStep({ busy: false, onCancel: cancelStep });
   const detailsId = useId();
-  // Screen reader end of every button's name: "Approve new phone number for Eastside Pantry".
-  const what = `${lowerFirst(model.summary)} for ${group.name}`;
+  // Screen reader end of every button's name: "Approve: New phone number for Eastside Pantry".
+  // Joined with a colon, not lowercased, so SNAP and WIC keep their capitals.
+  const what = `${model.summary} for ${group.name}`;
 
   function cancelStep() {
     setReason("");
@@ -338,19 +376,23 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
       <li
         data-row-key={model.key}
         tabIndex={-1}
-        className={`flex min-h-12 items-center gap-2 border-t border-[var(--color-bone-200)] py-1 text-sm text-[var(--color-ink-700)] first:border-t-0 ${focusRingClass}`}
+        // One height with or without Undo (its 48 tap area fits inside), so the rows below never jump at the send.
+        className={`flex min-h-14 items-center gap-2 border-t border-[var(--color-bone-200)] text-sm text-[var(--color-ink-700)] first:border-t-0 ${focusRingClass}`}
       >
         <Check size={18} aria-hidden="true" className="shrink-0 text-[var(--color-sage-700)]" />
-        <span>
-          <Named shown={done} full={`${done} ${what}`} />
+        {/* What was decided, one line, cut with an ellipsis; the full words are in the hidden name. */}
+        <span aria-hidden="true" className="min-w-0 truncate">
+          <span>{done}</span>
+          <span className="text-[var(--color-ink-500)]"> · {model.summary}</span>
         </span>
+        <span className="sr-only">{`${done}: ${what}`}</span>
         {entry.status === "queued" && (
           <>
             <span aria-hidden="true" className="text-[var(--color-ink-400)]">
               ·
             </span>
-            <button type="button" onClick={() => onUndo(model.key)} className={tapLinkClass}>
-              <Named shown="Undo" full={`Undo: ${lowerFirst(done)} ${what}`} />
+            <button type="button" onClick={() => onUndo(model.key)} className={`shrink-0 ${tapLinkClass}`}>
+              <Named shown="Undo" full={`Undo ${done.toLowerCase()}: ${what}`} />
             </button>
           </>
         )}
@@ -387,9 +429,10 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
       className="cursor-pointer border-t border-[var(--color-bone-200)] py-3 first:border-t-0"
     >
       <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
-        <label className="-my-1 flex size-12 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 hover:bg-[var(--color-sage-100)]">
+        {/* -ml-3.5 puts the drawn box, not its 48 tap area, on the card's text edge. */}
+        <label className="-my-1 -ml-3.5 flex size-12 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 hover:bg-[var(--color-sage-100)]">
           <input type="checkbox" checked={ticked} onChange={() => onTick(model.key)} className={checkboxClass} />
-          <span className="sr-only">{`Select ${what}`}</span>
+          <span className="sr-only">{`Select: ${what}`}</span>
         </label>
         <button
           type="button"
@@ -397,7 +440,7 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
           aria-expanded={open}
           aria-controls={detailsId}
           onClick={() => onToggle(model.key)}
-          className={`min-w-0 flex-1 basis-[calc(100%-56px)] rounded-[var(--radius-sm)] text-left text-sm text-[var(--color-ink-700)] sm:basis-auto ${focusRingClass}`}
+          className={`min-w-0 flex-1 basis-[calc(100%-42px)] rounded-[var(--radius-sm)] text-left text-sm text-[var(--color-ink-700)] transition-colors duration-150 hover:bg-[var(--color-sage-100)] sm:basis-auto ${focusRingClass}`}
         >
           <span className="flex flex-wrap gap-1.5">
             {tagsOf(model.item).map((t) => (
@@ -410,28 +453,30 @@ function QueueRow({ row, nameId, entry, ticked, open, onTick, onToggle, onDecide
             <Glance model={model} />
           </span>
         </button>
-        <div className={`grid w-full gap-2 ${cols} sm:flex sm:w-auto sm:shrink-0 sm:items-start`}>
+        {/* Hidden, not removed, while the reason step is open: it opens in place of the buttons, and Cancel hands focus back to Reject. */}
+        <div hidden={stepOpen} className={`grid w-full gap-2 ${cols} sm:flex sm:w-auto sm:shrink-0 sm:items-start`}>
           {primary?.type === "decide" && (
             <button
               type="button"
               data-primary
               onClick={() => onDecide(row, primary.action)}
-              className={primary.danger ? dangerButtonClass : primaryButtonClass}
+              className={`${primary.danger ? dangerButtonClass : primaryButtonClass} whitespace-nowrap`}
             >
-              <Named shown={primary.label} full={`${primary.label} ${what}`} />
+              <Named shown={primary.label} full={`${primary.label}: ${what}`} />
             </button>
           )}
           {primary?.type === "link" && (
-            <Link href={primary.href} data-primary className={primaryButtonClass}>
-              <Named shown={primary.label} full={`${primary.label} ${what}`} />
+            <Link href={primary.href} data-primary className={`${primaryButtonClass} whitespace-nowrap`}>
+              <Named shown={primary.label} full={`${primary.label}: ${what}`} />
             </Link>
           )}
           <button ref={triggerRef} type="button" data-reject onClick={() => onDecide(row, model.reject)} className={secondaryButtonClass}>
-            <Named shown="Reject" full={`Reject ${what}`} />
+            <Named shown="Reject" full={`Reject: ${what}`} />
           </button>
           {model.menu.length > 0 && (
             <AdminRowMenu
               labelledBy={nameId}
+              bottomEdge={menuBottomEdge}
               items={model.menu.map((m) =>
                 m.href
                   ? { label: m.label, onSelect: () => router.push(m.href!) }
@@ -478,7 +523,7 @@ const SHORTCUTS: [string, string][] = [
   ["Enter or Space", "open or close the details"],
 ];
 
-export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShowAll }: ReviewQueueProps) {
+export default function ReviewQueue({ groups, hasFilters, matches, scrollOnArrival = false, onClearFilters, onShowAll }: ReviewQueueProps) {
   const router = useRouter();
   const { entries, decide, undo, undoLatest } = useReviewOutbox(() => router.refresh());
   const [decided, setDecided] = useState<Decided[]>([]);
@@ -490,18 +535,29 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Where focus goes after the next render: a row key, or "heading".
   const focusAfter = useRef<string | null>(null);
+  // Viewport top of the decided row's buttons, so the next row's land there (no thumb travel).
+  const buttonsTop = useRef<number | null>(null);
+  const barRef = useRef<HTMLElement>(null);
   const headingId = useId();
   const groupIdBase = useId();
 
-  const shown = useMemo(() => withDecided(groups, decided, entries), [groups, decided, entries]);
+  const shown = useMemo(() => withDecided(groups, decided, entries, matches), [groups, decided, entries, matches]);
   const grouped = useMemo<QueueRowData[][]>(
     () => shown.map((group) => group.items.map((item) => ({ group, model: modelOf(item, group) }))),
     [shown],
   );
   const rows = useMemo(() => grouped.flat(), [grouped]);
   const undecided = (key: string) => !entries[key] || entries[key].status === "failed";
-  // Ticks on rows a search or a refresh has hidden do not count: the bar acts on what is shown.
-  const tickedShown = rows.filter((r) => ticked.has(r.model.key)).length;
+  // Only ticks the bar can still act on: shown (not hidden by a search or a
+  // refresh) and not yet decided.
+  const tickedShown = rows.filter((r) => ticked.has(r.model.key) && undecided(r.model.key)).length;
+
+  useEffect(() => {
+    // Instant on purpose: an arrival jump, never an animation.
+    if (scrollOnArrival) headingRef.current?.scrollIntoView?.({ block: "start" });
+    // Once, on arrival only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     const target = focusAfter.current;
@@ -512,8 +568,18 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
       return;
     }
     const li = listRef.current?.querySelector<HTMLElement>(`[data-row-key="${target}"]`);
-    (li?.querySelector<HTMLElement>("[data-primary], [data-reject]") ?? li)?.focus();
+    const button = li?.querySelector<HTMLElement>("[data-primary], [data-reject]");
+    const was = buttonsTop.current;
+    buttonsTop.current = null;
+    if (button && was !== null) {
+      const shift = button.getBoundingClientRect().top - was;
+      if (shift !== 0) window.scrollBy(0, shift);
+    }
+    (button ?? li)?.focus({ preventScroll: was !== null });
   });
+
+  const buttonsTopOf = (key: string) =>
+    listRef.current?.querySelector(`[data-row-key="${key}"]`)?.querySelector("[data-primary], [data-reject]")?.getBoundingClientRect().top ?? null;
 
   function remember(keys: Set<string>) {
     const add: Decided[] = [];
@@ -530,18 +596,21 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
 
   function onDecide(row: QueueRowData, action: BatchAction) {
     const key = row.model.key;
+    // Measured before the row shrinks to a stub.
+    const top = buttonsTopOf(key);
     remember(new Set([key]));
     decide(action);
-    setSaid(`${doneLabel(row.model, action)}: ${lowerFirst(row.model.summary)} for ${row.group.name}.`);
+    setSaid(`${doneLabel(row.model, action)}: ${row.model.summary} for ${row.group.name}.`);
     const at = rows.indexOf(row);
     const next = [...rows.slice(at + 1), ...rows.slice(0, at)].find((r) => r.model.key !== key && undecided(r.model.key));
     focusAfter.current = next ? next.model.key : "heading";
+    buttonsTop.current = next ? top : null;
   }
 
   // Names the row, so two undos in a row are both announced (same text is read once).
   const undoneText = (key: string) => {
     const row = rows.find((r) => r.model.key === key);
-    return row ? `Undone: ${lowerFirst(row.model.summary)} for ${row.group.name}.` : "Undone.";
+    return row ? `Undone: ${row.model.summary} for ${row.group.name}.` : "Undone.";
   };
 
   function onUndo(key: string) {
@@ -555,15 +624,22 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     const actions = picked.flatMap((r) => {
       if (kind === "reject") return [{ key: r.model.key, action: r.model.reject }];
       const p = r.model.primary;
-      return p?.type === "decide" ? [{ key: r.model.key, action: p.action }] : [];
+      // Archive takes a place off the public map: never from a button that reads Approve.
+      return p?.type === "decide" && !p.danger ? [{ key: r.model.key, action: p.action }] : [];
     });
     remember(new Set(actions.map((a) => a.key)));
     for (const a of actions) decide(a.action);
-    setSkipped(picked.length - actions.length);
-    setSaid(`${actions.length} ${kind === "approve" ? "approved" : "rejected"}.`);
+    const skip = picked.length - actions.length;
+    setSkipped(skip);
+    setSaid(`${actions.length} ${kind === "approve" ? "approved" : "rejected"}${skip > 0 ? `, ${skip} skipped` : ""}.`);
   }
 
+  // The three-dot menu opens upward when it would run under the bulk bar or off the screen.
+  const menuBottomEdge = () => barRef.current?.getBoundingClientRect().top ?? window.innerHeight;
+
   function toggleTick(key: string) {
+    // The skipped note is about the last bar action; a new pick starts fresh.
+    setSkipped(0);
     setTicked((t) => {
       const next = new Set(t);
       if (!next.delete(key)) next.add(key);
@@ -648,9 +724,10 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
 
   return (
     // The keyboard helpers listen on the queue only, so typing in the search box never triggers them.
-    <div ref={listRef} onKeyDown={onKeyDown} className={tickedShown > 0 ? "pb-32 sm:pb-24" : undefined}>
+    // max-w-4xl keeps the buttons near the words they act on, on a wide screen.
+    <div ref={listRef} onKeyDown={onKeyDown} className={`max-w-4xl ${tickedShown > 0 ? "pb-32 sm:pb-24" : ""}`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 ref={headingRef} id={headingId} tabIndex={-1} className={`${sectionTitleClass} outline-none`}>
+        <h3 ref={headingRef} id={headingId} tabIndex={-1} className={`${sectionTitleClass} scroll-mt-4 outline-none`}>
           To review
         </h3>
         <label className={checkboxRowClass}>
@@ -694,6 +771,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
                     }
                     onDecide={onDecide}
                     onUndo={onUndo}
+                    menuBottomEdge={menuBottomEdge}
                   />
                 ))}
               </ul>
@@ -702,11 +780,12 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
         })}
       </ul>
 
-      <details className="mt-3 hidden text-sm text-[var(--color-ink-500)] sm:block">
+      <details className="group mt-3 hidden text-sm text-[var(--color-ink-500)] sm:block">
         <summary
-          className={`-mx-2 inline-flex min-h-12 cursor-pointer items-center rounded-[var(--radius-sm)] px-2 transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${focusRingClass}`}
+          className={`-mx-2 inline-flex min-h-12 cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-sm)] px-2 transition-colors duration-150 hover:bg-[var(--color-sage-100)] [&::-webkit-details-marker]:hidden ${focusRingClass}`}
         >
           Keyboard shortcuts
+          <ChevronDown size={18} aria-hidden="true" className="shrink-0 transition-transform duration-150 group-open:rotate-180" />
         </summary>
         <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           {SHORTCUTS.map(([keys, what]) => (
@@ -722,6 +801,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
 
       {tickedShown > 0 && (
         <section
+          ref={barRef}
           aria-label="Selected items"
           className={
             "elevation-2 fixed inset-x-0 bottom-0 z-30 border-t border-[var(--color-bone-200)] bg-white px-4 pt-3 sm:px-6 " +
@@ -732,7 +812,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
             <p className="text-sm text-[var(--color-ink-700)] sm:mr-auto">
               <span className="font-medium tabular-nums">{tickedShown} selected</span>
               {skipped > 0 && (
-                <span className="text-[var(--color-ink-500)]"> · {skipped} skipped: open those one at a time</span>
+                <span className="text-[var(--color-ink-500)]"> · {skipped} skipped: archive or open those one at a time</span>
               )}
             </p>
             <div className="grid grid-cols-3 gap-2 sm:flex">

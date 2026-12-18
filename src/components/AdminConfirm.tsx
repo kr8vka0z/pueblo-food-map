@@ -30,6 +30,8 @@
  *     title         the question, naming the thing ("Remove Eastside Pantry from the map?")
  *     children      optional body: what happens and what does not
  *     confirmLabel  names the action ("Remove from map"), never Yes or OK
+ *     cancelLabel   optional, the safe button's words (default Cancel; Keep editing
+ *                   when the form's own Cancel is the link being asked about)
  *     busyLabel     optional, shown on the action button while busy ("Removing…")
  *     tone          "danger" (red: removals) | "primary" (green: Publish, Approve all)
  *     busy          optional; while the request runs Cancel and Escape are off and the
@@ -202,6 +204,7 @@ type AdminConfirmProps = {
   title: string;
   children?: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   busyLabel?: string;
   tone: "danger" | "primary";
   busy?: boolean;
@@ -214,6 +217,7 @@ export default function AdminConfirm({
   title,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
   busyLabel,
   tone,
   busy = false,
@@ -252,7 +256,7 @@ export default function AdminConfirm({
           wrapped ("Remove from / map"). Full width, Cancel stays on top. */}
       <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <button ref={cancelRef} type="button" disabled={busy} onClick={onCancel} className={secondaryButtonClass}>
-          Cancel
+          {cancelLabel}
         </button>
         {/* The pressed button keeps focus while it works (busyButtonProps); Cancel is simply off. */}
         <button

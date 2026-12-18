@@ -85,7 +85,7 @@ import { t } from "@/lib/i18n";
 import { pluralize } from "@/lib/pluralize";
 import { DASHBOARD_PERIODS, type DashboardPeriod } from "@/lib/cfAnalytics";
 import { readDashboardSnapshot, refreshDashboardSnapshot, snapshotFreshness } from "@/lib/dashboardSnapshot";
-import { countPendingProposals, countPendingSubmissions, type AdminNavCounts } from "@/lib/adminNavCounts";
+import { countPendingEventSubmissions, countPendingProposals, countPendingSubmissions, type AdminNavCounts } from "@/lib/adminNavCounts";
 import type { AdminVenueRow } from "@/types/venue";
 import AdminNav from "@/components/AdminNav";
 import PublishPanel from "@/components/PublishPanel";
@@ -111,6 +111,7 @@ import {
 } from "@/lib/adminCardStyles";
 // The Worker runs in UTC; refresh dates are shown as Pueblo calendar days.
 import { TIME_ZONE } from "@/lib/eventTime";
+import { adminPageMetadata } from "@/lib/site";
 
 const DEFAULT_PERIOD: DashboardPeriod = "30d";
 const PERIOD_LABELS: Record<DashboardPeriod, string> = { "7d": "7 days", "30d": "30 days", "90d": "90 days" };
@@ -130,6 +131,8 @@ async function timed<T>(task: () => Promise<T>): Promise<[T, number]> {
   const result = await task();
   return [result, Date.now() - start];
 }
+
+export const metadata = adminPageMetadata("Dashboard", "/admin");
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const { period: rawPeriod } = await searchParams;
@@ -156,6 +159,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     loadProblemReports(db),
     db.prepare("SELECT run_id, created_at FROM change_proposals ORDER BY created_at DESC LIMIT 1").first<{ run_id: string; created_at: string }>(),
     readDashboardSnapshot(db, period),
+    // The Events tab's pill (#992). Falls back to no pill, like loadAdminNavCounts.
+    countPendingEventSubmissions(db).catch(() => 0),
   ]));
   const [
     venuesResult,
@@ -169,6 +174,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     problemReportRows,
     latestRefreshRow,
     snapshot,
+    eventSubmissionsTotal,
   ] = d1Results;
   const venues = venuesResult.results;
 
@@ -217,6 +223,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     proposals: proposalsTotal,
     photos: photos.length,
     adopters: adopters.length,
+    eventSubmissions: eventSubmissionsTotal,
   };
 
   const publishSummary = summarizePublishChanges(venues);

@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 const mockRouter = { replace: vi.fn(), push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => mockRouter }));
 
+import Link from "next/link";
 import EventForm from "@/components/EventForm";
 
 const VENUES = [{ id: "pantry-1", name: "Eastside Pantry", address: "9 Elm St, Pueblo, CO", lat: 38.3, lng: -104.5 }];
@@ -78,7 +79,7 @@ describe("EventForm validation", () => {
         initialValues={{ name: "Turkey drive", startsLocal: "2026-11-21T10:00", endsLocal: "2026-11-21T14:00", address: "1 Main", lat: "38.2", lng: "-104.6" }}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: /^cancel event$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^mark event cancelled$/i }));
     await userEvent.click(screen.getByRole("button", { name: /confirm cancel/i }));
 
     expect(invalid(screen.getByLabelText(/^Note \(English\)/))).toBe(true);
@@ -98,7 +99,7 @@ describe("EventForm validation", () => {
   // #926: Cancel event is a step with a way back. Keep event, or Escape from
   // anywhere in the step (here the red button, outside the note's own
   // wrapper), sends nothing, drops the half-typed note, and hands focus back
-  // to "Cancel event".
+  // to "Mark event cancelled".
   test.each<[string, () => Promise<void>]>([
     ["Keep event", () => userEvent.click(screen.getByRole("button", { name: /^keep event$/i }))],
     [
@@ -118,7 +119,7 @@ describe("EventForm validation", () => {
         initialValues={{ name: "Turkey drive", startsLocal: "2026-11-21T10:00", endsLocal: "2026-11-21T14:00", address: "1 Main", lat: "38.2", lng: "-104.6" }}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: /^cancel event$/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^mark event cancelled$/i }));
     const note = screen.getByLabelText(/^Note \(English\)/);
     expect(note).toHaveFocus();
     await userEvent.type(note, "Rained out");
@@ -127,7 +128,7 @@ describe("EventForm validation", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.queryByLabelText(/^Note \(English\)/)).toBeNull();
-    const reopen = screen.getByRole("button", { name: /^cancel event$/i });
+    const reopen = screen.getByRole("button", { name: /^mark event cancelled$/i });
     expect(reopen).toHaveFocus();
     await userEvent.click(reopen);
     expect(screen.getByLabelText(/^Note \(English\)/)).toHaveValue("");
@@ -156,7 +157,8 @@ describe("EventForm place and time handling", () => {
       starts_at_local: "2026-03-08T01:30",
       ends_at_local: "2026-03-08T03:30",
     });
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/admin/events/new-1/edit?saved=1"));
+    // #992 D1-11: a new event's Save draft lands at its flyer box.
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith("/admin/events/new-1/edit?saved=1#flyer"));
   });
 
   // #926: a pressed control that goes away hands focus to what replaced it,
@@ -272,5 +274,69 @@ describe("EventForm edit mode", () => {
     await userEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /archive event/i })).toHaveFocus();
+  });
+});
+
+// #992 D1-3 (useUnsavedGuard, shared with AddVenueForm): an in-app link
+// (a header tab here) is held while the form has unsaved changes, and only
+// Leave goes there; a clean form lets the click through.
+describe("EventForm unsaved changes", () => {
+  function renderWithTab() {
+    render(
+      <>
+        <Link href="/admin/boxes">Blessing Boxes</Link>
+        <EventForm venues={VENUES} />
+      </>,
+    );
+    const tab = screen.getByRole("link", { name: "Blessing Boxes" });
+    // Counts the clicks that reach the link itself; jsdom cannot navigate.
+    const reached = vi.fn((e: Event) => e.preventDefault());
+    tab.addEventListener("click", reached);
+    return { tab, reached };
+  }
+
+  // WCAG 2.4.11: Chrome scrolls only a text area's caret line into view, so a tall box
+  // reached by Tab sat half under the stuck save bar.
+  test("with changes, a field taking focus is scrolled clear of the save bar; a clean form leaves scrolling alone", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      render(<EventForm venues={VENUES} />);
+      await userEvent.click(nameInput());
+      expect(scroll).not.toHaveBeenCalled();
+
+      await userEvent.type(nameInput(), "Turkey drive");
+      await userEvent.tab();
+      expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+      expect(scroll.mock.contexts.at(-1)).toBe(document.activeElement);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  test("a clean form lets a link click through", async () => {
+    const { tab, reached } = renderWithTab();
+    await userEvent.click(tab);
+    expect(reached).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("group", { name: /leave without saving/i })).toBeNull();
+  });
+
+  test("with changes a link click is held until Leave; Keep editing stays and refocuses the link", async () => {
+    const { tab, reached } = renderWithTab();
+    await userEvent.type(nameInput(), "Turkey drive");
+
+    await userEvent.click(tab);
+    expect(reached).not.toHaveBeenCalled();
+    expect(screen.getByRole("group", { name: /leave without saving/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("group", { name: /leave without saving/i })).toBeNull();
+    expect(tab).toHaveFocus();
+    expect(nameInput()).toHaveValue("Turkey drive");
+    expect(mockRouter.push).not.toHaveBeenCalled();
+
+    await userEvent.click(tab);
+    await userEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect(mockRouter.push).toHaveBeenCalledWith("/admin/boxes");
+    expect(reached).not.toHaveBeenCalled();
   });
 });

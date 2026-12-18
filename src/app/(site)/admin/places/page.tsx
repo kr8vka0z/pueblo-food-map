@@ -101,6 +101,7 @@ import PublishPanel from "@/components/PublishPanel";
 import AdminNav from "@/components/AdminNav";
 import { clayNoticeClass, pageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
 import type { AdminVenueRow } from "@/types/venue";
+import { adminPageMetadata } from "@/lib/site";
 
 /**
  * Groups every pending review item (a `change_proposals` row OR a
@@ -129,6 +130,8 @@ function groupItemsByTarget(
   }
   return { itemsByVenueId, addItems };
 }
+
+export const metadata = adminPageMetadata("Places", "/admin/places");
 
 export default async function PlacesPage({
   searchParams,

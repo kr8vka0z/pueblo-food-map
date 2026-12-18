@@ -85,6 +85,8 @@ import {
   ADMIN_SECONDARY_BUTTON,
   busyButtonProps,
   cancelLinkProps,
+  formUnderSaveBarClass,
+  revealAboveSaveBar,
   checkboxClass,
   checkboxRowClass,
   errorClass,
@@ -95,6 +97,7 @@ import {
   inputClass,
   labelClass,
   requiredMarkClass,
+  saveBarClass,
   saveRowClass,
 } from "@/components/formClasses";
 import {
@@ -108,6 +111,8 @@ import {
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import { EMAIL_RE } from "@/lib/email";
 import { focusFirstProblem } from "@/lib/focusFirstProblem";
+import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
+import AdminConfirm from "@/components/AdminConfirm";
 import type { IrregularSchedule, VenueCategory, WeeklyHours } from "@/types/venue";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -417,7 +422,7 @@ export default function AddVenueForm({
   const router = useRouter();
   const isEditMode = venueId !== undefined;
   const [values, setValues] = useState<AddVenueFormValues>(() => defaultValues(initialValues, todayYmd));
-  const initialSnapshotRef = useRef<string>(JSON.stringify(values));
+  const [initialSnapshot] = useState(() => JSON.stringify(values));
   const leavingAfterSaveRef = useRef(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [status, setStatus] = useState<"idle" | "submitting" | "error">("idle");
@@ -441,6 +446,9 @@ export default function AddVenueForm({
   // describes this one save, not the venue, so it always starts unticked.
   const [venueToldUs, setVenueToldUs] = useState(false);
   const [venueToldUsNote, setVenueToldUsNote] = useState("");
+  const isDirty = JSON.stringify(values) !== initialSnapshot || venueToldUs || venueToldUsNote.trim() !== "";
+  // #992: a header tab, Add place or Cancel asks first while there are changes (off while saving, like beforeunload).
+  const guard = useUnsavedGuard(isDirty && status !== "submitting");
   const [geocodeStatus, setGeocodeStatus] = useState<GeocodeStatus>("idle");
   const [geocodeMessage, setGeocodeMessage] = useState("");
   const [geocodeCandidates, setGeocodeCandidates] = useState<GeocodeMatch[]>([]);
@@ -491,10 +499,7 @@ export default function AddVenueForm({
 
   // Warn before unloading the tab when the admin has unsaved edits (Vercel WIG).
   useEffect(() => {
-    if (status === "submitting") return;
-    const isDirty =
-      JSON.stringify(values) !== initialSnapshotRef.current || venueToldUs || venueToldUsNote.trim() !== "";
-    if (!isDirty) return;
+    if (status === "submitting" || !isDirty) return;
     function handleBeforeUnload(e: BeforeUnloadEvent) {
       if (leavingAfterSaveRef.current) return;
       e.preventDefault();
@@ -502,7 +507,7 @@ export default function AddVenueForm({
     }
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [values, status, venueToldUs, venueToldUsNote]);
+  }, [isDirty, status]);
 
   function validateFieldOnBlur(field: FieldErrorKey) {
     const all = validateClient(values);
@@ -748,7 +753,7 @@ export default function AddVenueForm({
   );
 
   return (
-    <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-5">
+    <form ref={formRef} onSubmit={handleSubmit} onFocus={isDirty ? revealAboveSaveBar : undefined} noValidate className={`space-y-5 ${formUnderSaveBarClass}`}>
       {status === "error" && (
         <div role="alert" className={failureBoxClass}>
           <p className={`${failureLineClass} font-medium`}>{errorMessage || "The place was not saved. Try again."}</p>
@@ -1537,13 +1542,32 @@ export default function AddVenueForm({
       {/* Cancel, then submit (#926 decision 6). Cancel is a link, so the
           submit stays the form's first submit button and Enter still saves.
           It goes where a save would land, and is off while a save runs. */}
-      <div className={saveRowClass}>
-        <Link href={afterSaveHref} className={ADMIN_SECONDARY_BUTTON} {...cancelLinkProps(status === "submitting")}>
-          Cancel
-        </Link>
-        <button type="submit" {...busyButtonProps(status === "submitting")} className={ADMIN_PRIMARY_BUTTON}>
-          {status === "submitting" ? "Saving…" : isEditMode ? "Save changes" : "Add venue"}
-        </button>
+      <div className={saveBarClass(isDirty)}>
+        {/* Asked here because, while the form has changes, this bar is on screen wherever the link was. */}
+        {/* While it asks, the row's Cancel (itself a way to leave) is hidden so Keep editing is the one
+            safe button; invisible, not removed, so Save does not move. */}
+        {guard.leaving && (
+          <div className="mb-3">
+            <AdminConfirm
+              title="Leave without saving?"
+              cancelLabel="Keep editing"
+              confirmLabel="Leave"
+              tone="danger"
+              onConfirm={guard.leave}
+              onCancel={guard.keepEditing}
+            >
+              The changes on this page are not saved.
+            </AdminConfirm>
+          </div>
+        )}
+        <div className={saveRowClass}>
+          <Link href={afterSaveHref} className={`${ADMIN_SECONDARY_BUTTON} ${guard.leaving ? "invisible" : ""}`} {...cancelLinkProps(status === "submitting")}>
+            Cancel
+          </Link>
+          <button type="submit" {...busyButtonProps(status === "submitting")} className={ADMIN_PRIMARY_BUTTON}>
+            {status === "submitting" ? "Saving…" : isEditMode ? "Save changes" : "Add venue"}
+          </button>
+        </div>
       </div>
     </form>
   );

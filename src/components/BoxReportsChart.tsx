@@ -27,7 +27,8 @@ function formatWeekLabel(weekStart: string): string {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(date);
 }
 
-const CHART_HEIGHT_PX = 128;
+// 128 for the bars plus 16 for the totals above them (#992).
+const CHART_HEIGHT_PX = 144;
 
 export default function BoxReportsChart({ buckets }: BoxReportsChartProps) {
   const totals = buckets.map((b) => b.ok + b.trouble);
@@ -48,16 +49,30 @@ export default function BoxReportsChart({ buckets }: BoxReportsChartProps) {
               // (and the chart) past the card on a phone; it overflows into
               // the 8 px gap instead.
               <div key={bucket.weekStart} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1">
-                <div
-                  className="flex w-full flex-col overflow-hidden rounded-t-[var(--radius-sm)]"
-                  style={{ height: `${barHeightPct}%` }}
-                  role="img"
-                  aria-label={`Week of ${formatWeekLabel(bucket.weekStart)}: ${bucket.ok} OK, ${bucket.trouble} needing attention`}
-                >
-                  {bucket.trouble > 0 && (
-                    <div className="w-full bg-[var(--color-clay-500)]" style={{ flexGrow: bucket.trouble }} />
-                  )}
-                  {bucket.ok > 0 && <div className="w-full bg-[var(--color-sage-500)]" style={{ flexGrow: bucket.ok }} />}
+                {/* #992: the week's total sits above its bar, so a sighted
+                    reader can tell 1 report from 5 without the colours. pt-4
+                    keeps room for it over the tallest bar; the bar's height
+                    is a share of the space under that room. */}
+                <div className="flex min-h-0 w-full flex-1 flex-col justify-end pt-4">
+                  <div
+                    className="relative w-full"
+                    style={{ height: `${barHeightPct}%` }}
+                    role="img"
+                    aria-label={`Week of ${formatWeekLabel(bucket.weekStart)}: ${bucket.ok} OK, ${bucket.trouble} needing attention`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-0 bottom-full mb-0.5 text-center text-xs tabular-nums text-[var(--color-ink-700)]"
+                    >
+                      {total}
+                    </span>
+                    <div className="flex h-full w-full flex-col overflow-hidden rounded-t-[var(--radius-sm)]">
+                      {bucket.trouble > 0 && (
+                        <div className="w-full bg-[var(--color-clay-500)]" style={{ flexGrow: bucket.trouble }} />
+                      )}
+                      {bucket.ok > 0 && <div className="w-full bg-[var(--color-sage-500)]" style={{ flexGrow: bucket.ok }} />}
+                    </div>
+                  </div>
                 </div>
                 {/* One line each, so the label row stays even (#926). */}
                 <span className="whitespace-nowrap text-[10px] text-[var(--color-ink-400)]">

@@ -17,7 +17,8 @@
  *   adminNameClass                 "Pueblo Food Map Admin", the admin's one h1 (menu and sign-in page)
  *   cardNameClass                  the name of the thing a card is about (Public Sans 16 semibold ink 700)
  *   cardClass                      white card, elevation 1, 16 padding (24 from 640)
- *   cardSlimClass                  the same card at 12 by 16 padding (summary boxes)
+ *   cardSlimClass                  the same card at 12 by 16 padding (summary boxes, the Publish bar, folds)
+ *   foldSummaryClass               the 48-tall <summary> of a folded section (Status key, Automatic data updates, Box reports)
  *   tileCardClass                  a Dashboard number tile: the card at 16 padding at every width
  *   tileLabelClass                 the tile's 12 px ink 500 capitals label
  *   signInCardClass                the sign-in box: lifted (elevation 2)
@@ -93,6 +94,16 @@ export const cardClass =
 
 export const cardSlimClass =
   "elevation-1 rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] bg-white px-4 py-3";
+
+// The <summary> of a fold: a `${cardSlimClass} group` <details>, closed by
+// default, its words and a ChevronDown that turns with group-open:rotate-180.
+// -mx-2 px-2: the sage 100 hover reaches past the words without moving them
+// off the card's text edge.
+export const foldSummaryClass =
+  "-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 " +
+  "rounded-[var(--radius-sm)] px-2 text-sm font-medium text-balance text-[var(--color-ink-700)] " +
+  `transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
+  "[&::-webkit-details-marker]:hidden";
 
 // WHY 16 at every width: cardClass steps to 24 from 640, which squeezes four
 // tiles across inside a section card (the design page's .pa-kpi and .pa-need).

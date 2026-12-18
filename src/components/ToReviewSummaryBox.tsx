@@ -26,10 +26,13 @@
  */
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BULK_APPROVE_MAX_IDS, isDateOnlyUpdateProposal } from "@/lib/adminProposals";
 import type { ParsedProposal } from "@/lib/adminProposals";
-import { cardSlimClass, primaryButtonClass, secondaryButtonClass } from "@/lib/adminCardStyles";
+import { pluralize } from "@/lib/pluralize";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
+import { cardSlimClass, secondaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
 
 export interface ToReviewSummaryBoxProps {
@@ -39,8 +42,6 @@ export interface ToReviewSummaryBoxProps {
   proposals: ParsedProposal[];
   /** #675: every pending public_submissions row's own count ("from the public"). */
   submissionCount: number;
-  /** Render the bulk-approve button as a quieter outline action when Publish owns the screen's single filled green button. */
-  secondaryAction?: boolean;
 }
 
 /** Bulk-approve's own local result state — mirrors ProposalsReviewView.tsx's original BulkApproveState exactly (same route, same response shape). */
@@ -54,7 +55,6 @@ export default function ToReviewSummaryBox({
   reviewRowCount,
   proposals,
   submissionCount,
-  secondaryAction = false,
 }: ToReviewSummaryBoxProps) {
   const router = useRouter();
   const [bulkState, setBulkState] = useState<BulkApproveState>({ status: "idle" });
@@ -132,18 +132,27 @@ export default function ToReviewSummaryBox({
           {changes} {changes === 1 ? "change" : "changes"} at {reviewRowCount} {reviewRowCount === 1 ? "place" : "places"} ·{" "}
           {proposals.length} from the data refresh, {submissionCount} from the public
         </p>
-        {dateOnlyIds.length > 0 && (
-          <button
-            ref={triggerRef}
-            type="button"
-            hidden={asking}
-            onClick={ask}
-            disabled={submitting}
-            className={secondaryAction ? secondaryButtonClass : primaryButtonClass}
-          >
-            {`Approve ${allOrCount} date-only ${updatesWord}`}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {/* #992: the same first button as the Boxes summary box. The list
+              turns on To review, scrolls the queue's heading to the top and
+              focuses it (VenueListView); scroll={false} so the framework's own
+              scroll to the top of the page doesn't undo that. */}
+          <Link href={PLACES_REVIEW_HREF} scroll={false} className={secondaryButtonClass}>
+            Review {pluralize(reviewRowCount, "place")}
+          </Link>
+          {dateOnlyIds.length > 0 && (
+            <button
+              ref={triggerRef}
+              type="button"
+              hidden={asking}
+              onClick={ask}
+              disabled={submitting}
+              className={`${tapLinkClass} text-sm`}
+            >
+              {`Approve ${allOrCount} date-only ${updatesWord}`}
+            </button>
+          )}
+        </div>
       </div>
       {asking && dateOnlyIds.length > 0 && (
         <div className="mt-3">

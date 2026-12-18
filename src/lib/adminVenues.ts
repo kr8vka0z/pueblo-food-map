@@ -31,11 +31,18 @@ export const DISPLAY_STATUS_LABELS: Record<AdminDisplayStatus, string> = {
   removed: "Removed",
 };
 
-/** One line per status for the Places tab's status key (#673 pt.2) — exact wording Kyle approved in the issue. */
-export const DISPLAY_STATUS_KEY: ReadonlyArray<{ status: AdminDisplayStatus; description: string }> = [
+/** A tag the Places Status column can show: a status, or "suggested" for a suggested new place, which is not a venue yet. */
+export type StatusColumnTag = AdminDisplayStatus | "suggested";
+
+/**
+ * One line per tag the Places Status column can show, in the status chips'
+ * order (#992; the four status lines are the wording Kyle approved in #673).
+ */
+export const DISPLAY_STATUS_KEY: ReadonlyArray<{ status: StatusColumnTag; description: string }> = [
+  { status: "suggested", description: "Someone suggested this place. It is not on the map until you add it." },
+  { status: "live_edits_waiting", description: "Approved or saved changes the map doesn’t show until Publish." },
   { status: "draft", description: "New, not on the public map yet." },
   { status: "live", description: "On the public map, exactly as shown." },
-  { status: "live_edits_waiting", description: "Approved or saved changes the map doesn’t show until Publish." },
   { status: "removed", description: "Taken off the map, kept for the record." },
 ];
 
@@ -317,4 +324,39 @@ export function formatLastVerified(iso: string): string {
     day: "numeric",
     timeZone: "UTC",
   }).format(date);
+}
+
+// ─── #992 P5: what the Places list is sent ──────────────────────────────────
+
+/** The columns the Places list renders (VenueListView); the rest stay on the server. */
+export type VenueListRow = Pick<
+  AdminVenueRow,
+  "id" | "name" | "category" | "address" | "status" | "accepts_snap" | "accepts_wic" | "last_verified"
+>;
+
+/**
+ * The venues prop for VenueListView: the list's columns for most places,
+ * but the FULL row for a place with pending review items, because the
+ * review queue's detail and public-card preview read every field. WHY: the
+ * page used to send all 26 columns of every row (hours JSON, notes...) into
+ * the browser payload for a list that shows eight.
+ */
+export function toVenueListRows(
+  venues: AdminVenueRow[],
+  itemsByVenueId: Record<string, readonly unknown[]>,
+): (VenueListRow | AdminVenueRow)[] {
+  return venues.map((v) =>
+    itemsByVenueId[v.id]?.length
+      ? v
+      : {
+          id: v.id,
+          name: v.name,
+          category: v.category,
+          address: v.address,
+          status: v.status,
+          accepts_snap: v.accepts_snap,
+          accepts_wic: v.accepts_wic,
+          last_verified: v.last_verified,
+        },
+  );
 }

@@ -10,7 +10,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { AdminVenueRow } from "@/types/venue";
 import type { ChangeProposalRow } from "@/lib/adminProposals";
 
@@ -117,7 +117,8 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
     render(await PlacesPage());
 
     expect(screen.getByText("1 change at 1 place · 1 from the data refresh, 0 from the public")).toBeDefined();
-    expect(screen.queryByText("Suggested new place")).toBeNull();
+    // Scoped to the table: the status key also names the tag (#992 D2-15).
+    expect(within(screen.getByRole("table")).queryByText("Suggested new place")).toBeNull();
   });
 
   test("a proposal with no matching venue renders as its own 'Suggested new place' row", async () => {

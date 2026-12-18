@@ -211,7 +211,7 @@ const toReview = (o: { open?: boolean; busy?: boolean; done?: boolean; cls?: str
   ${o.live ? liveBox(toReviewConfirm({ live: true }), 12) : o.open || o.busy ? `<div style="margin-top:12px">${toReviewConfirm({ busy: o.busy })}</div>` : ""}
   ${o.done ? `<p aria-live="polite" style="margin-top:4px;color:var(--color-ink-500)">Approved 6. Skipped 0.</p>` : ""}</div>`;
 const boxesToReview = (live = false) => `<div class="pa-card sum"><div class="pa-row"><p class="pa-strong">3 to review: 2 photos (1 reported by a visitor) and 1 sponsor request</p>
-  <a class="pa-bp pa-ring" href="#admin-cards"${live ? say("Mockup: this would open Blessing Boxes, filtered to To review.") : ""}>Show them</a></div></div>`;
+  <a class="pa-bp pa-ring" href="#admin-cards"${live ? say("Mockup: this would open Blessing Boxes, filtered to To review.") : ""}>Review 3 boxes</a></div></div>`;
 const waiting = `<div class="pa-wait"><p style="font-weight:600">Waiting to publish</p><p style="margin-top:4px">These changes won&apos;t show on the public map until the next Publish.</p>
   <dl><div><dt>Hours</dt><dd><s>Tue 9am – 1pm</s> → <span style="font-weight:500">Tue 9am – 2pm</span><span class="by">Changed by ${ADMIN}</span></dd></div>
   <div><dt>Phone</dt><dd><s>(719) 555-0142</s> → <span style="font-weight:500">(719) 555-0187</span><span class="by">Changed by the data refresh</span></dd></div></dl></div>`;
@@ -233,7 +233,7 @@ const cardsEntry = entry({
   versions:
     wide("The plain card (cardClass), here holding a public suggestion. 16 pixels of padding on a phone, 24 from 640 wide.", shellCard) +
     wide("Summary on Places (ToReviewSummaryBox): how much is waiting and where it came from, and one button for the safe bulk step. Tap it: it asks in a green box on the page, Cancel first.", toReview({ live: true })) +
-    wide("Summary on Blessing Boxes (BoxesToReviewBox): the count and a Show them button that turns on the To review filter.", boxesToReview(true)) +
+    wide("Summary on Blessing Boxes (BoxesToReviewBox): the count and a Review N boxes button that turns on the To review filter and brings the list to the top.", boxesToReview(true)) +
     wide("Waiting to publish (WaitingToPublishBox), on a place's edit page: the clay warning, with each change crossed out and its new value.", waiting) +
     wide("A group on a place's or box's edit page (SuggestionsBox, BoxReviewBox): a section title (Fraunces 18) with the count over a stack of cards, 16 pixels apart.", `<div class="pa-grp" style="max-width:672px"><h3 class="wm">Suggestions to review (2)</h3><ul><li>${shellCard}</li><li><div class="pa-card"><div class="pa-row atop"><span class="pa-tag t-clay">Public report</span><p class="pa-meta">Nov 2, 2026, 9:40 AM</p></div><div style="margin-top:12px"><p class="pa-name">Northside Free Fridge</p><p><span class="pa-fl">Issue: </span>Wrong hours</p></div></div></li></ul></div>`) +
     wide("When an admin page fails to load (admin/error.tsx): the whole page, menu included, is this. Try again reloads; the error's own text is never shown.", errorPage(true)),
@@ -257,7 +257,7 @@ const cardsEntry = entry({
   sizes: "Corners 14 pixels. Plain card: 16 pixels of padding, 24 from 640 wide. Summary: 12 by 16. Parts of a page sit 24 pixels apart. Shadow: a 1-pixel ink line at 5% plus a 2-pixel blur at 4%. Words 14 pixels; the summary line semi-bold; labels 11-pixel capitals; a group's title Fraunces 18. Every button is 48 pixels tall. The empty box: the card shadow, 48 pixels above and below its words. The error page's title is Fraunces 20.",
   wording: [
     "A summary says the total, then where it came from: 14 to review · 11 from the data refresh, 3 from the public.",
-    "Its button says how many it acts on: Approve all 6 date-only updates. It asks first: Approve all 6 date-only updates? These only update the last-verified date. Real changes are not included. Show them opens the list.",
+    "Its button says how many it acts on: Approve all 6 date-only updates. It asks first: Approve all 6 date-only updates? These only update the last-verified date. Real changes are not included. Review N boxes (Review N places on Places) opens the list.",
     "Waiting to publish names each field, crosses out what's on the map now and says who changed it. The category reads as its own name (Meal Site) and hours as days and times, never the stored code; a row whose two sides read the same is left out. Everywhere else a field is named (change cards, the Places To review column, Activity) it reads as plain words through src/lib/fieldLabels.ts: Accepts SNAP, Website, Hours.",
     "The error page: This page didn't load. Nothing was changed. Try again, or go back to the Dashboard.",
   ],

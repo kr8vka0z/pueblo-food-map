@@ -11,9 +11,10 @@
  */
 
 import { describe, test, expect, vi } from "vitest";
-import { render, screen, fireEvent, within } from "@testing-library/react";
+import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import VenueListView from "@/components/VenueListView";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import type { AdminVenueRow } from "@/types/venue";
 import type { AdminDisplayStatus } from "@/lib/adminVenues";
 import type { ParsedProposal } from "@/lib/adminProposals";
@@ -396,6 +397,30 @@ describe("VenueListView — quick-filter chips (#674)", () => {
     expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
   });
 
+  // #992: PublishPanel keeps its in-flight guard and result in its own state;
+  // a remount on the To review toggle would allow a second publish mid-request.
+  test("'To review' hides the Publish bar without unmounting it", async () => {
+    const venues = [makeVenue({ id: "manual-abc", name: "Eastside Pantry" })];
+    const user = userEvent.setup();
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={{ "manual-abc": [makeUpdateProposal()].map(wrapProposal) }}
+        publishBar={<p data-testid="bar">Publish bar</p>}
+      />,
+    );
+    const bar = screen.getByTestId("bar");
+
+    await user.click(screen.getByRole("button", { name: /To review/ }));
+    expect(bar.isConnected).toBe(true);
+    expect(bar.parentElement!.hidden).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /All places/ }));
+    expect(screen.getByTestId("bar")).toBe(bar);
+    expect(bar.parentElement!.hidden).toBe(false);
+  });
+
   test("?show=review pre-selects the To review chip", () => {
     const venues = [makeVenue({ id: "manual-abc", name: "Eastside Pantry" }), makeVenue({ id: "manual-xyz", name: "Westside Grocery" })];
     render(
@@ -424,6 +449,20 @@ describe("VenueListView — To review column", () => {
     );
 
     expect(screen.getByText(/phone number/i)).toBeDefined();
+  });
+
+  // #992 D2-14: several items read as one line; a public item always needs a human.
+  test("several pending items read as one line counting the ones that need a human", () => {
+    const venues = [makeVenue({ id: "manual-abc" })];
+    const noise = makeUpdateProposal({ row: { ...makeUpdateProposal().row, id: 2, triage_lane: "likely_noise" } as ParsedProposal["row"] });
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={{ "manual-abc": [wrapProposal(makeUpdateProposal()), wrapProposal(noise), makeClosureSubmissionItem()] }}
+      />,
+    );
+    expect(screen.getByText("3 changes · 2 need a human")).toBeDefined();
   });
 
   test("a venue with nothing pending shows plain 'None' instead of a dash", () => {
@@ -466,9 +505,10 @@ describe("VenueListView — 'Suggested new place' rows (#674)", () => {
 
     const link = screen.getByRole("link", { name: "Northside Pantry" });
     expect(link.getAttribute("href")).toBe("/admin/venues/new?proposal=10");
-    // "Suggested new place" appears twice — the status badge AND the To
-    // review column's own summary for an `add` proposal (both correct).
-    expect(screen.getAllByText("Suggested new place").length).toBeGreaterThanOrEqual(1);
+    // #992 D2-14: the tag says it once; the To review line says where it came from.
+    const row = link.closest("tr")!;
+    expect(within(row).getAllByText("Suggested new place")).toHaveLength(1);
+    expect(within(row).getByText("From OpenStreetMap")).toBeDefined();
   });
 
   test("counts toward the total and the 'To review' chip", () => {
@@ -507,6 +547,7 @@ describe("VenueListView — an archived venue's name stays a link when it has a 
   });
 });
 
+// #992 D2-5: Source and Needs are labelled selects now, not chip rows.
 describe("VenueListView — source/lane filters (moved from /admin/flags)", () => {
   test("not shown when only one source/lane is present", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
@@ -517,7 +558,7 @@ describe("VenueListView — source/lane filters (moved from /admin/flags)", () =
         itemsByVenueId={{ "manual-abc": [makeUpdateProposal()].map(wrapProposal) }}
       />,
     );
-    expect(screen.queryByRole("button", { name: "All sources" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
   });
 
   test("filters rows by proposal source when To review is active and more than one source is present", async () => {
@@ -537,11 +578,11 @@ describe("VenueListView — source/lane filters (moved from /admin/flags)", () =
       />,
     );
 
-    // Source chips stay hidden on the default All places view to reduce clutter.
-    expect(screen.queryByRole("button", { name: "OpenStreetMap" })).toBeNull();
+    // The Source select stays hidden on the default All places view to reduce clutter.
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /To review/ }));
-    await user.click(screen.getByRole("button", { name: "OpenStreetMap" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "OpenStreetMap");
 
     expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
@@ -596,7 +637,8 @@ function makeNewVenueSubmissionItem(): ReviewItem {
 }
 
 describe("VenueListView — public submissions in the To review column (#675)", () => {
-  test("a venue with a pending public report shows 'Public: <issue label>' and a Public tag", () => {
+  // #992 D2-14: the To review cell is one line, with no tag beside it.
+  test("a venue with a pending public report shows 'Public: <issue label>'", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
     render(
       <VenueListView
@@ -607,7 +649,6 @@ describe("VenueListView — public submissions in the To review column (#675)", 
     );
 
     expect(screen.getByText(/Public: “Hours are wrong or out of date”/)).toBeDefined();
-    expect(screen.getByText("Public")).toBeDefined();
   });
 
   test("a report against an archived (Removed) venue still shows on that venue's row", () => {
@@ -626,7 +667,8 @@ describe("VenueListView — public submissions in the To review column (#675)", 
 });
 
 describe("VenueListView — a new_venue submission renders its own 'Suggested new place' row, tagged Public (#675)", () => {
-  test("links to the new-venue form via ?submission=<id>, and shows a Public tag alongside 'Suggested new place'", () => {
+  // #992 D2-14: Status holds one tag, so the Public tag beside it is gone.
+  test("links to the new-venue form via ?submission=<id>, tagged 'Suggested new place'", () => {
     const venues = [makeVenue({ id: "manual-abc" })];
     render(
       <VenueListView
@@ -638,11 +680,9 @@ describe("VenueListView — a new_venue submission renders its own 'Suggested ne
 
     const link = screen.getByRole("link", { name: "Northside Pantry" });
     expect(link.getAttribute("href")).toBe("/admin/venues/new?submission=5");
-    expect(screen.getAllByText("Suggested new place").length).toBeGreaterThanOrEqual(1);
-    // "Public" appears twice — the row-status badge AND the To review
-    // column's own item tag (both correct, same reasoning as the
-    // "Suggested new place" double-render above).
-    expect(screen.getAllByText("Public").length).toBeGreaterThanOrEqual(1);
+    const row = link.closest("tr")!;
+    expect(within(row).getAllByText("Suggested new place")).toHaveLength(1);
+    expect(within(row).getByText("From the public")).toBeDefined();
   });
 });
 
@@ -670,7 +710,7 @@ describe("VenueListView — source filter gains 'The public' (#675)", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /To review/ }));
-    await user.click(screen.getByRole("button", { name: "The public" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "The public");
 
     expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
@@ -696,4 +736,180 @@ describe("VenueListView — source filter gains 'The public' (#675)", () => {
     expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
     expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
   });
+});
+
+// ─── #992: filters as selects, kept in the address, and one Reset ──────────
+
+describe("VenueListView — Source and Needs selects, and Reset (#992)", () => {
+  const venues = [
+    makeVenue({ id: "manual-abc", name: "Eastside Pantry", category: "pantry" }),
+    makeVenue({ id: "manual-xyz", name: "Westside Grocery", category: "grocery" }),
+  ];
+  const itemsByVenueId = {
+    // No triage lane: needs a human.
+    "manual-abc": [wrapProposal(makeUpdateProposal({ row: { ...makeUpdateProposal().row, source: "osm" } }))],
+    "manual-xyz": [
+      wrapProposal(
+        makeUpdateProposal({
+          row: { ...makeUpdateProposal().row, id: 2, source: "plentiful", target_venue_id: "manual-xyz", triage_lane: "likely_noise" },
+        } as Partial<ParsedProposal>),
+      ),
+    ],
+  };
+
+  test("an old chip link (?from=&lane=) selects the same filters, and a change goes back into the address", async () => {
+    window.history.replaceState(null, "", "/admin/places?show=review&from=osm&lane=needs_human");
+    const user = userEvent.setup();
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={itemsByVenueId}
+        initialShowReview
+        initialSourceFilter="osm"
+        initialLaneFilter="needs_human"
+      />,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Source" })).toHaveValue("osm");
+    expect(screen.getByRole("combobox", { name: "Needs" })).toHaveValue("needs_human");
+
+    await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "Plentiful");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Needs" }), "Likely noise");
+
+    await waitFor(() => expect(window.location.search).toBe("?show=review&from=plentiful&lane=likely_noise"));
+    expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
+  });
+
+  test("Reset clears the search and every filter, in the list and the address", async () => {
+    window.history.replaceState(null, "", "/admin/places?show=review&from=osm&lane=needs_human&category=pantry&q=East");
+    const user = userEvent.setup();
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={itemsByVenueId}
+        initialShowReview
+        initialSourceFilter="osm"
+        initialLaneFilter="needs_human"
+        initialCategoryFilter="pantry"
+        initialQuery="East"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(screen.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("all");
+    expect(screen.queryByRole("combobox", { name: "Source" })).toBeNull();
+    expect(screen.getByText("Showing 2 of 2 places")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    await waitFor(() => expect(window.location.search).toBe(""));
+  });
+
+  test("the clear x empties the search box and keeps the cursor in it", async () => {
+    const user = userEvent.setup();
+    render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} initialQuery="East" />);
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(screen.getByLabelText("Search")).toHaveFocus();
+    expect(screen.getByText("Showing 2 of 2 places")).toBeDefined();
+  });
+});
+
+// ─── #992 walk: the Needs filter, the Review link's jump, and the arrival jump ─
+
+describe("VenueListView — Needs filter and jumps (#992 walk)", () => {
+  const venues = [
+    makeVenue({ id: "manual-abc", name: "Eastside Pantry" }),
+    makeVenue({ id: "manual-xyz", name: "Westside Grocery" }),
+  ];
+  const noise = (id: number, target: string) =>
+    wrapProposal(
+      makeUpdateProposal({
+        row: { ...makeUpdateProposal().row, id, target_venue_id: target, triage_lane: "likely_noise" },
+      } as Partial<ParsedProposal>),
+    );
+  // Eastside: a public report plus a noise proposal. Westside: noise only.
+  const itemsByVenueId = {
+    "manual-abc": [makeClosureSubmissionItem(), noise(1, "manual-abc")],
+    "manual-xyz": [noise(2, "manual-xyz")],
+  };
+
+  // P6: the line counts a public report as needing a human, so the filter must too.
+  test("Needs a human keeps a place whose only such item is a public report, matching its To review line", () => {
+    const { unmount } = render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} />);
+    expect(screen.getByText("2 changes · 1 needs a human")).toBeDefined();
+    unmount();
+
+    render(
+      <VenueListView
+        venues={venues}
+        statusByVenueId={makeStatusMap(venues)}
+        itemsByVenueId={itemsByVenueId}
+        initialShowReview
+        initialSourceFilter="public"
+        initialLaneFilter="needs_human"
+      />,
+    );
+    expect(screen.getByText("Showing 1 of 2 places")).toBeDefined();
+  });
+
+  function withScrollSpy(run: (scroll: ReturnType<typeof vi.fn>) => Promise<void>) {
+    return async () => {
+      const scroll = vi.fn();
+      Element.prototype.scrollIntoView = scroll;
+      try {
+        await run(scroll);
+      } finally {
+        delete (Element.prototype as Partial<Element>).scrollIntoView;
+      }
+    };
+  }
+
+  // P2: arriving with ?show=review jumps once; a later To review chip press must not.
+  test(
+    "the arrival jump happens once, not again on a later To review chip press",
+    withScrollSpy(async (scroll) => {
+      const user = userEvent.setup();
+      render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />);
+      expect(scroll).toHaveBeenCalledTimes(1);
+
+      await user.click(screen.getByRole("button", { name: /^All places/ }));
+      await user.click(screen.getByRole("button", { name: /^To review/ }));
+
+      expect(screen.getByRole("heading", { name: "To review" })).toBeDefined();
+      expect(scroll).toHaveBeenCalledTimes(1);
+    }),
+  );
+
+  // P1: the summary box's Review link, pressed while To review is already on,
+  // leads to the same address; the list still jumps to and focuses the queue.
+  test(
+    "pressing the Review link while To review is on scrolls the queue's heading to the top and focuses it",
+    withScrollSpy(async (scroll) => {
+      const user = userEvent.setup();
+      render(
+        <>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- stands in for the summary box's Link, which handles its own click */}
+          <a href={PLACES_REVIEW_HREF} onClick={(e) => e.preventDefault()}>
+            Review 2 places
+          </a>
+          <VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />
+        </>,
+      );
+      scroll.mockClear();
+
+      await user.click(screen.getByRole("link", { name: "Review 2 places" }));
+
+      const heading = screen.getByRole("heading", { name: "To review" });
+      expect(heading).toHaveFocus();
+      expect(scroll).toHaveBeenCalledWith({ block: "start" });
+      expect(scroll.mock.contexts).toContain(heading);
+    }),
+  );
 });

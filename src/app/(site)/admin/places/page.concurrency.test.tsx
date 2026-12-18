@@ -1,6 +1,7 @@
 /**
  * Round-trip test for /admin/places: every D1 read on the page (venues,
- * pending proposals, pending submissions, the five nav-count queries) must be
+ * pending proposals, pending submissions, the five nav-count queries, the two
+ * source-switch reads) must be
  * IN FLIGHT at once. Each D1 call from the edge to the primary costs a
  * network round trip, so awaiting them one after another made the page take
  * the sum of them instead of the slowest one. The fake never resolves a query
@@ -23,7 +24,7 @@ vi.mock("@/lib/logger", () => ({ logAdminAuthFailure: vi.fn() }));
 
 import PlacesPage from "@/app/(site)/admin/places/page";
 
-const EXPECTED_QUERIES = 8; // 3 page reads + 5 nav counts
+const EXPECTED_QUERIES = 10; // 3 page reads + 5 nav counts + 2 source-switch reads
 
 describe("PlacesPage — D1 reads overlap", () => {
   test("issues every query before any of them resolves", async () => {

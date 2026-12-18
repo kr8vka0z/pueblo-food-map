@@ -743,6 +743,91 @@ const confirmEntry = entry({
   ],
 });
 
+// ── Review deck (ReviewQueue, ReviewListing, useSwipeCard) ─────────────────────────────────────────────────
+const IX = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+const ICHEV = (up = false) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${up ? ' style="transform:rotate(180deg)"' : ""}><path d="M6 9l6 6 6-6"/></svg>`;
+const ITICK = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
+/** One listing line: label beside the value, or (marked) label over the old value struck and the new one. */
+const dl = (label: string, value: string, old?: string) =>
+  old === undefined
+    ? `<div class="dk-ln"><span class="pa-fl">${label}</span><span>${value}</span></div>`
+    : `<div class="dk-ln dk-mk"><span class="pa-fl">${label}</span><s><span class="dk-sr">was </span>${old}</s><b><span class="dk-sr">changes to </span>${value}</b></div>`;
+type DeckOpt = { left?: number; prog?: number; card?: string; status?: string; yes?: string; danger?: boolean; drag?: "yes" | "quiet"; reason?: boolean; done?: boolean; more?: string };
+const deckCard = (o: DeckOpt) =>
+  `<div class="dk-dcard${o.drag ? ` dk-drag-${o.drag}` : ""}">${o.drag === "yes" ? `<span class="dk-stamp dk-y" aria-hidden="true">${o.yes ?? "Approve"}</span>` : ""}${o.drag === "quiet" ? `<span class="dk-stamp dk-q" aria-hidden="true">Use the button</span>` : ""}
+  <div class="dk-body">${o.card}</div><div class="dk-more"><span>Details ${ICHEV()}</span>${o.more ? `<span class="dk-cue">${o.more} ${ICHEV(o.more === "More above")}</span>` : ""}</div></div>`;
+const deck = (o: DeckOpt) => `<div class="pa-deck">
+  <div class="dk-top"><span class="dk-x">${IX}</span><h3 class="wm">To review</h3><span class="dk-n">${o.done ? 0 : (o.left ?? 12)} left</span></div>
+  <div class="dk-prog"><span style="transform:scaleX(${o.prog ?? 0.25})"></span></div>
+  <div class="dk-stage"><div class="dk-peek dk-p2"></div><div class="dk-peek dk-p1"></div>${o.done ? `<div class="pa-empty dk-dn"><p>Nothing left to review.</p><p>9 approved · 3 rejected</p><button type="button" class="pa-bs">Back to Places</button></div>` : deckCard(o)}</div>
+  <div class="dk-bar">${o.reason
+    ? `<div class="dk-rs"><label class="pa-clab">Reason <span style="font-weight:400;text-transform:none;letter-spacing:normal">(optional, for your own notes)</span></label><textarea class="pa-in" rows="2">Wrong place</textarea><div class="pa-btns" style="margin-top:8px"><button type="button" class="pa-bs">No reason</button><button type="button" class="pa-bp">Save reason</button></div></div>`
+    : `<div class="dk-st">${o.status ?? '<span class="dk-h">Swipe right to approve, left to reject</span>'}</div>
+    ${o.done ? "" : `<div class="dk-bt"><button type="button" class="pa-bs">Reject</button><button type="button" class="pa-tl">Skip</button><button type="button" class="${o.danger ? "pa-bd" : "pa-bp"}">${o.yes ?? "Approve"}</button></div>`}`}</div>
+</div>`;
+const decided = (done: string, what: string, reason = false) =>
+  `<span class="dk-tk">${ITICK}</span><span class="dk-dn">${done}<span class="dk-q${reason ? " dk-nar" : ""}"> · ${what}</span></span><button type="button" class="pa-tl dk-u">Undo</button>${reason ? '<button type="button" class="pa-tl">Add a reason</button>' : ""}`;
+const tags = (a: [string, string][]) => `<div class="dk-tg">${a.map(([t, c]) => `<span class="pa-tag ${c}">${t}</span>`).join("")}</div>`;
+const phoneCard = `${tags([["OpenStreetMap", "t-bone"], ["Needs a human", "t-clay"]])}<p class="pa-name">Eastside Community Pantry</p><p class="dk-cat" style="color:var(--color-cat-pantry)">Food Pantry</p>
+  ${dl("Address", "1420 E 8th St, Pueblo, CO 81001")}<div class="dk-hrs"><span class="pa-fl">Hours</span><div class="dk-dr"><span>Tue</span><span>9am – 12pm</span></div><div class="dk-dr"><span>Sat</span><span>10am – 1pm</span></div></div>
+  ${dl("Phone", "719-555-0199", "719-555-0100")}${dl("Website", "eastsidepantry.example.org")}<p class="dk-ck">Last checked Nov 30, 2026</p>`;
+const hoursCard = `${tags([["Plentiful", "t-sage"], ["Needs a human", "t-clay"]])}<p class="pa-name">Test Community Pantry</p><p class="dk-cat" style="color:var(--color-cat-pantry)">Food Pantry</p>
+  ${dl("Address", "215 W 4th St, Pueblo, CO 81003")}<div class="dk-hrs"><span class="pa-fl">Hours</span><div class="dk-dr dk-mk"><span>Tue</span><span><s>9am – 12pm</s><b>9am – 1pm</b></span></div><div class="dk-dr"><span>Thu</span><span>9am – 12pm</span></div><div class="dk-dr dk-mk"><span>Sat</span><span><s>Not listed</s><b>10am – 12pm</b></span></div></div>
+  ${dl("Phone", "719-555-0102")}`;
+const offCard = `${tags([["Venue website", "t-sage"], ["Likely noise", "t-bone"]])}<p class="dk-nt">The market’s website says it closed for good on Oct 31 (made up).</p><p class="dk-wh dk-off">Comes off the map</p>
+  <div class="dk-mute"><p class="pa-name">Test Fresh Market</p><p class="dk-cat">Grocery / Supermarket</p>${dl("Address", "2400 N Elizabeth St, Pueblo, CO 81003")}${dl("Accepts SNAP", "Yes")}</div>`;
+
+const deckEntry = entry({
+  id: "admin-deck", name: "Review deck (ReviewQueue, ReviewListing, useSwipeCard)", status: "changing",
+  statusNote: "Built, waiting for the owner on dev (#1004): option C of three clickable mockups, “the listing, with the change marked”. It replaces the #992 list on Places → To review, its tick boxes, Select all, the bulk bar and the J, K and X keys. Saving is unchanged: the same outbox and the same batch request.",
+  purpose: "Deciding a run of waiting changes one at a time, with a thumb. Places → To review opens a full-screen deck: one card per item, drawn as the place's listing with the change marked in place. Swipe right or the yes button approves, swipe left or Reject rejects, Skip puts the card at the back, Undo takes back the latest decision before it is sent, X goes back to Places. A run of decisions never reloads the page.",
+  instead: [
+    "The change needs editing before it's right: Details → Edit place or Edit first, or the card's own Fix link or Open form, opens the full form.",
+    "It's a box photo or a sponsor request: the Blessing Boxes review box (Change cards).",
+    "It's an event the public shared: Sent in by the public on Events (Lists and tables).",
+  ],
+  versions:
+    mid("A field change: the phone line marked on a sage 50 block, the old number struck through, the new one under it. Nothing decided yet, so the status line gives the hint.", deck({ card: phoneCard })) +
+    mid("Hours: only the days that change are marked. The last decision sits on the status line with Undo until it is sent; after a Reject, Add a reason too.", deck({ card: hoursCard, left: 11, prog: 0.3, status: decided("Rejected", "New phone number", true), more: "More below" })) +
+    mid("A removal: one line of red words, the listing in ink 500, Archive in the red outline. A right swipe here is refused, and the status line says why.", deck({ card: offCard, left: 10, prog: 0.35, yes: "Archive", danger: true, status: '<span class="dk-h">Archive takes a place off the map. Use the Archive button.</span><button type="button" class="pa-tl dk-u">Undo</button>' })),
+  states:
+    mid("Dragging right: the card tilts and the yes stamp fades in; past a quarter of its width it flies off on release", deck({ card: phoneCard, drag: "yes" })) +
+    mid("Dragging right where only a button may say yes: a third of the finger's speed, the quiet stamp", deck({ card: offCard, drag: "quiet", yes: "Archive", danger: true })) +
+    mid("Add a reason: the reject waits, nothing is sent until Save reason or No reason", deck({ card: hoursCard, left: 11, reason: true })) +
+    mid("Done: the tally, and the way back", deck({ done: true, prog: 1, status: decided("Approved", "New phone number") })),
+  colors:
+    sw("Sage 50", "color-sage-50", `The marked line's block. Ink 900 new value ${r("color-ink-900", "color-sage-50")}; ink 500 old value ${r("color-ink-500", "color-sage-50")}; ink 400 label ${r("color-ink-400", "color-sage-50")}`) +
+    swr("Sage 600", "color-sage-600", "The progress fill, on the bone 200 track (decoration)", "color-bone-200", 3) +
+    swr("Sage 700", "color-sage-700", "The yes stamp's words (on sage 100), the status tick, Details, Undo and Skip", "color-sage-100") +
+    swr("Danger red", "color-danger", "The Reject stamp, Comes off the map, Archive") +
+    swr("Ink 500", "color-ink-500", "The quiet stamp (on bone 100), the count, the hint, the summary after the decision", "color-bone-100"),
+  sizes: "Full screen at every width; the card column at most 480 wide and 640 tall, 16 from the screen's edges; the top bar's row at most 492 from 640. Top bar 48 plus 4 above and below, the X 48 by 48; the progress line 4. Cards: corners 14, 16 padding, level 2; the two behind 8 and 16 lower, at 96% and 92%. Listing lines 14 pixels; a label column 96 wide, an hours day column 80; the marked block 8 by 6 padding, corners 6, no edge stripe; Last checked 12. The Details line 48 tall, pinned under the card's own scroll. Bottom bar: 12 by 16 padding plus the home-bar inset; the status line 48 tall; Reject and the yes button share the row equally around Skip, 8 apart, the yes words on one line at 320 wide (4 apart and 4 side padding under 360); under 300 they stack, yes first. Every tap target 48 by 48. Motion: 250 milliseconds on the ease-out curve for the fly-off, the spring back and the next card growing in; 200 for Skip; reduced motion fades in 150 with no tilt.",
+  wording: [
+    "The yes button says what it does: Approve, Approve rename, Archive, Restore, Add as draft, Same place, Mark checked, Done, Fix link, Open form.",
+    "A refused swipe says why and what to do: Archive takes a place off the map. Use the Archive button. This one opens another page. Use the Fix link button. This one can only be rejected.",
+    "Whole-listing words, one line each: Comes off the map. New place, added as a draft. New place, suggested by a visitor. Goes back on the map. A check-only item: Nothing changes but the checked date.",
+    "The status line reads like the decision: Approved · New phone number, then Undo. Rejected with a reason after Save reason. The hint before the first decision: Swipe right to approve, left to reject.",
+    "Empty and done: Nothing left to review. 9 approved · 3 rejected. No places match your search or filters. Nothing to review. Always Back to Places.",
+  ],
+  everyone: [
+    "The buttons do everything a swipe does (WCAG 2.5.7); nothing needs a drag.",
+    "Keyboard on a computer: → or A the yes button (refused on an Archive card, like the swipe), ← or R Reject, S Skip, U Undo, Enter or Space on the card opens its details; a held key does not repeat. Focus moves to the next card when the card that had it leaves.",
+    "Screen reader: the card is a named group (place: change); the old value is read as “was”, the new one as “changes to”; each decision, Undo and refusal is read out once from one hidden live region; Reject and the yes button carry the full name (“Approve: New phone number for Eastside Community Pantry”).",
+    "A second press within 300 milliseconds of a decision is ignored, 800 when the next card's yes archives or opens a page, so a double tap never acts on a card nobody saw.",
+    "Phones: 16-pixel text in the reason box (no iPhone zoom); a pull down never reloads the page; under 480 tall the whole dialog scrolls and the card keeps 280.",
+  ],
+  dd: dodont(
+    [`<div class="pa" style="width:100%"><div class="pa-deck dk-mini"><div class="dk-dcard"><div class="dk-body">${dl("Phone", "719-555-0199", "719-555-0100")}</div></div></div></div>`, "Mark the change in place, on a sage 50 block, the old value struck through above the new."],
+    [`<div class="pa" style="width:100%"><div class="pa-deck dk-mini"><div class="dk-dcard"><div class="dk-body"><div class="dk-ln dk-mk dk-bar3"><span class="pa-fl">Phone</span><s>719-555-0100</s><b>719-555-0199</b></div></div></div></div></div>`, "A coloured stripe at the block's edge (DESIGN.md Don'ts). The mockup had one; the build leaves it out."],
+  ),
+  code: [
+    "src/components/ReviewQueue.tsx (the dialog, top and bottom bars, deck order deckOrder, Undo, Skip, Add a reason, keys, the done box)",
+    "src/components/ReviewListing.tsx (a card's body: the listing with the change marked)",
+    "src/lib/useSwipeCard.ts (the drag; releaseOutcome and releaseSpeed are the pure, tested parts)",
+    "src/lib/useReviewOutbox.ts (when decisions are sent), src/components/AdminConfirm.tsx (AdminRejectStep for Add a reason)",
+  ],
+});
+
 const all: [string, string, string][] = [
   ["admin-nav", "Admin menu", adminNavEntry],
   ["admin-login", "Sign-in", loginEntry],
@@ -751,13 +836,14 @@ const all: [string, string, string][] = [
   ["admin-change", "Change cards", changeEntry],
   ["admin-forms", "Form fields", formsEntry],
   ["admin-lists", "Lists and tables", listsEntry],
+  ["admin-deck", "Review deck", deckEntry],
   ["admin-dash", "Dashboard numbers", dashEntry],
   ["admin-confirm", "On-page confirm", confirmEntry],
 ];
 
 export const pages: Page[] = [{
   slug: "components-admin", route: "DESIGN.md → Components (admin)", title: "Design system: Components, admin", area: "Design system", nav: "Components",
-  blurb: "The admin's pieces as built: menu, sign-in, cards, publish bar, change cards, form fields, lists, dashboard numbers and the on-page confirm.",
+  blurb: "The admin's pieces as built: menu, sign-in, cards, publish bar, change cards, form fields, lists, the review deck, dashboard numbers and the on-page confirm.",
   changed: [
     "Everything here is now built on the admin (#926), drawn from one set of shared parts so the pages can't drift apart.",
     "The light green tint (sage 100) under the pointer everywhere a grey was: menu tabs, Use a passkey, Reject and Cancel, rows, filter chips, the Needs you cards.",
@@ -765,6 +851,7 @@ export const pages: Page[] = [{
     "Cancel beside Save on every form. Every risky action asks in a box on the page, Cancel first: Remove from map, Archive this venue, Publish, Approve all, Archive event, Remove this flyer.",
     "One three-dot menu per event sent in by the public; sliders for the Dashboard period, SNAP and WIC, an event's place, the Boxes Sponsor filter and a host email's language, each full width on a phone and showing its own legend as its label.",
     "A button that is working keeps the keyboard on it, and one Reject, Remove photo and Decline step is shared by all four change cards.",
+    "Places → To review is now a full-screen review deck, one card at a time (#1004, option C): the place's listing with the change marked, swipe or buttons, Undo, Skip. It replaces the list, its tick boxes and the bulk bar.",
     "Every page has a title at one size, section titles one size smaller. Errors say what did not happen and what to do, with no long dashes; a page that fails to load shows the admin error page.",
   ],
   kept: ["Only staff see these pages, after signing in.", "The admin is English only.", "The phone view is 360 pixels wide.", "Every person, place and number is made up."],

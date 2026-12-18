@@ -180,8 +180,10 @@ html {
 
 /* Reserve scrollbar space on admin pages so filtering/expanding lists never
    jumps horizontally, without adding a right-edge gutter to the full-bleed
-   public map. */
-html:has(#admin-main) {
+   public map. Not while a full-screen dialog (the review deck, #1004) is
+   open: a fixed box stops at the gutter, which left a 15 px strip of the
+   page showing at its right on a computer. */
+html:has(#admin-main):not(:has(dialog:modal)) {
   scrollbar-gutter: stable;
 }
 

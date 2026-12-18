@@ -22,10 +22,6 @@
  *               row goes busy, and a natively disabled button would drop that
  *               focus to the page body. Presses and keys then do nothing and
  *               the menu never shows.
- *   bottomEdge  optional; the viewport y the menu must stay above (a fixed
- *               bar's top, or the screen's bottom). When set, the menu opens
- *               upward if there is less than ROOM_BELOW under the button.
- *               Unset, it always opens downward.
  *
  * Keyboard (the WAI-ARIA menu-button pattern): Enter, Space or ArrowDown on
  * the button opens and focuses the first item; ArrowUp opens on the last;
@@ -60,18 +56,13 @@ type AdminRowMenuProps = {
   labelledBy: string;
   items: AdminRowMenuItem[];
   disabled?: boolean;
-  bottomEdge?: () => number;
 };
 
-// About two 48 items, the edges and the gap, with a little to spare.
-const ROOM_BELOW = 130;
-
-export default function AdminRowMenu({ labelledBy, items, disabled = false, bottomEdge }: AdminRowMenuProps) {
+export default function AdminRowMenu({ labelledBy, items, disabled = false }: AdminRowMenuProps) {
   const baseId = useId();
   const menuId = `${baseId}-menu`;
   const prefixId = `${baseId}-prefix`;
   const [openState, setOpen] = useState(false);
-  const [upward, setUpward] = useState(false);
   // A disabled menu never shows, even if it was open when `disabled` turned on.
   const open = openState && !disabled;
   // Which item to focus once the menu has rendered.
@@ -85,8 +76,6 @@ export default function AdminRowMenu({ labelledBy, items, disabled = false, bott
   function openMenu(where: "first" | "last") {
     if (disabled) return;
     focusOnOpen.current = where;
-    const below = buttonRef.current?.getBoundingClientRect().bottom;
-    setUpward(bottomEdge !== undefined && below !== undefined && bottomEdge() - below < ROOM_BELOW);
     setOpen(true);
   }
 
@@ -196,8 +185,7 @@ export default function AdminRowMenu({ labelledBy, items, disabled = false, bott
           aria-labelledby={`${prefixId} ${labelledBy}`}
           onKeyDown={onMenuKeyDown}
           className={
-            (upward ? "bottom-full mb-1 " : "top-full mt-1 ") +
-            "elevation-2 absolute right-0 z-20 w-max min-w-[200px] max-w-[calc(100vw-32px)] " +
+            "top-full mt-1 elevation-2 absolute right-0 z-20 w-max min-w-[200px] max-w-[calc(100vw-32px)] " +
             "overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-bone-200)] bg-white py-1"
           }
         >

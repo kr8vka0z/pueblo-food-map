@@ -54,9 +54,9 @@
  * would ship its entire contents to the browser for no reason; the page
  * only ever hands this component the small per-id status strings it needs.
  *
- * #992: while To review is on, the table gives way to ReviewQueue.tsx, a
- * list with each item's decision buttons on it (one group per place, built
- * from the same filtered, sorted rows), so approving never leaves this page.
+ * #992, #1004: while To review is on, ReviewQueue.tsx opens over the page: a
+ * full-screen deck, one card per pending item (built from the same filtered,
+ * sorted rows), so approving never leaves this page.
  *
  * The name links to /admin/venues/[id]/edit (src/app/(site)/admin/venues/[id]/edit/page.tsx),
  * where AddVenueForm and ArchiveVenueButton own the actual mutations. An
@@ -70,7 +70,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PLACES_REVIEW_HREF, useReviewLinkJump } from "@/lib/useReviewLinkJump";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import { ChevronDown, X } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import CategoryLabel from "@/components/CategoryLabel";
@@ -390,16 +390,20 @@ export default function VenueListView({
   const prevSearchKey = useRef(searchKey);
   const pendingWrittenSearch = useRef<string | null>(null);
   const didInteract = useRef(false);
-  const queueRef = useRef<HTMLDivElement>(null);
-  // The ?show=review arrival jump happens once per page load: the queue jumps
-  // when it mounts, and a later To review chip press remounts it, so every
-  // filter change turns the jump off for good.
-  const [arrivalJump, setArrivalJump] = useState(initialShowReview);
 
-  // "Review N places" (ToReviewSummaryBox) brings the queue's heading to the top and focuses it.
-  const noteQueueAddress = useReviewLinkJump(PLACES_REVIEW_HREF, quickFilter === "to_review", () =>
-    queueRef.current?.querySelector<HTMLElement>("h3"),
-  );
+  // "Review N places" (ToReviewSummaryBox) opens the deck. WHY a document
+  // listener as well as the address: after the deck's X the address is
+  // rewritten by replaceState, so the link can lead to the address the
+  // router already holds, which changes nothing this list can see. A press
+  // the link handles itself (defaultPrevented) turns To review on directly.
+  useEffect(() => {
+    function onClick(e: MouseEvent) {
+      if (!e.defaultPrevented || !(e.target instanceof Element) || !e.target.closest(`a[href="${PLACES_REVIEW_HREF}"]`)) return;
+      setQuickFilter("to_review");
+    }
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
 
   useEffect(() => {
     if (!searchParams || searchKey === null || prevSearchKey.current === searchKey) return;
@@ -410,17 +414,12 @@ export default function VenueListView({
     }
     pendingWrittenSearch.current = null;
     didInteract.current = false;
-    setArrivalJump(false);
-    const nextQuick = parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
-    // Arriving in To review from a link on this page (the summary box's
-    // Review button): focus goes to the queue's heading once it shows.
-    noteQueueAddress(nextQuick === "to_review", quickFilter === "to_review");
-    setQuickFilter(nextQuick);
+    setQuickFilter(parseQuickFilter(searchParams.get("show") === "review", searchParams.get("status") ?? undefined));
     setSourceFilter(parseSourceFilter(searchParams.get("from") ?? undefined));
     setCategoryFilter(parseCategoryFilter(searchParams.get("category") ?? undefined));
     setLaneFilter(parseLaneFilter(searchParams.get("lane") ?? undefined));
     setQuery(searchParams.get("q") ?? "");
-  }, [searchKey, searchParams, quickFilter, noteQueueAddress]);
+  }, [searchKey, searchParams]);
 
   // Mirror user filter changes into the URL so Back and shared links reproduce
   // the exact view without triggering a server round-trip on every click/keystroke.
@@ -446,7 +445,6 @@ export default function VenueListView({
 
   function resetFilters() {
     didInteract.current = true;
-    setArrivalJump(false);
     setQuery("");
     setQuickFilter("all");
     setCategoryFilter("all");
@@ -470,7 +468,6 @@ export default function VenueListView({
 
   function handleQuickFilter(value: QuickFilter) {
     didInteract.current = true;
-    setArrivalJump(false);
     setQuickFilter(value);
     // Leaving To review clears review-only subfilters so rows aren't hidden by invisible chips.
     if (value !== "to_review") {
@@ -545,8 +542,7 @@ export default function VenueListView({
     return counts;
   }, [rows, statusByVenueId]);
 
-  // One test for the table's rows and the review queue's stubs (#992), so a
-  // decided row obeys search and filters exactly like a live one.
+  // One test for the table's rows and the review deck's places (#992).
   const rowMatches = useCallback(
     (row: Row) => {
       const q = query.trim().toLowerCase();
@@ -567,12 +563,6 @@ export default function VenueListView({
     [quickFilter, categoryFilter, sourceFilter, laneFilter, query, statusByVenueId],
   );
   const filtered = useMemo(() => rows.filter(rowMatches), [rows, rowMatches]);
-  // A queue row passes when its place, holding only that item, would pass.
-  const reviewItemMatches = useCallback(
-    (group: ReviewGroup, item: ReviewItem) =>
-      rowMatches(group.venue ? { kind: "venue", venue: group.venue, items: [item] } : { kind: "new", item }),
-    [rowMatches],
-  );
 
   // Default sort: something-to-review rows first — Array.prototype.sort is
   // stable (guaranteed since ES2019), so this is a partition on top of
@@ -584,17 +574,15 @@ export default function VenueListView({
 
   const showReviewSubfilters = quickFilter === "to_review" || sourceFilter !== "all" || laneFilter !== "all";
 
-  // #992: under To review the list is the review queue, one group per place
-  // holding only the items the source and lane filters let through.
+  // #992: under To review the deck draws from one group per place, holding
+  // only the items the source and lane filters let through.
   const reviewGroups = useMemo<ReviewGroup[]>(
     () =>
       quickFilter !== "to_review"
         ? []
         : sorted.map((row) => ({
-            key: row.kind === "venue" ? row.venue.id : reviewItemKey(row.item),
             name: rowName(row),
             address: rowAddress(row),
-            href: row.kind === "venue" ? `/admin/venues/${row.venue.id}/edit` : newItemHref(row.item),
             // Only places with pending items reach the queue, and the page
             // sends those as full rows (toVenueListRows).
             venue: row.kind === "venue" ? (row.venue as AdminVenueRow) : undefined,
@@ -755,19 +743,15 @@ export default function VenueListView({
       </div>
 
       {quickFilter === "to_review" ? (
-        <div ref={queueRef}>
-          <ReviewQueue
-            groups={reviewGroups}
-            matches={reviewItemMatches}
-            scrollOnArrival={arrivalJump}
-            hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
-            onClearFilters={() => {
-              clearFilters();
-              setQuickFilter("to_review");
-            }}
-            onShowAll={() => handleQuickFilter("all")}
-          />
-        </div>
+        <ReviewQueue
+          groups={reviewGroups}
+          hasFilters={query.trim() !== "" || categoryFilter !== "all" || sourceFilter !== "all" || laneFilter !== "all"}
+          onClearFilters={() => {
+            resetFilters();
+            setQuickFilter("to_review");
+          }}
+          onShowAll={() => handleQuickFilter("all")}
+        />
       ) : sorted.length === 0 ? (
         <div className={emptyStateClass}>
           <p>{hasFilters ? "No places match your search or filters." : "No places yet."}</p>

@@ -46,6 +46,7 @@
  *   bannerLinkClass                linkClass without its colour: takes the banner's own (Publish bot banner)
  *   keepTogetherClass              keeps one short typed value whole when it fits, wraps it when it does not
  *   tapLinkClass                   standalone link with a 48 tall tap area
+ *   iconButtonClass                a 48 by 48 button holding only an icon (give it an aria-label), ink 700, sage 100 under the pointer
  *   tagClass(tone)                 round tag; tone "calm" | "attention" | "quiet" | "neutral" | "caution" | "danger"
  *   chipClass(on)                  48 tall round filter chip; put aria-pressed={on} on the button
  *   formatSubmittedAt(iso)         local date and time for a created_at
@@ -245,6 +246,14 @@ export const linkClass = bannerLinkClass + " text-[var(--color-sage-700)]";
 export const keepTogetherClass = "inline-block max-w-full [overflow-wrap:anywhere]";
 
 export const tapLinkClass = "inline-flex min-h-12 touch-manipulation items-center " + linkClass;
+
+// The review deck's X (Back to Places, #1004). size-12 is 48 here (12 is not remapped).
+export const iconButtonClass =
+  "inline-flex size-12 min-h-12 shrink-0 touch-manipulation items-center justify-center rounded-[var(--radius-md)] " +
+  "text-[var(--color-ink-700)] transition-colors duration-150 hover:bg-[var(--color-sage-100)] " +
+  PRESS_FEEDBACK +
+  " " +
+  focusRingClass;
 
 export type TagTone = "calm" | "attention" | "quiet" | "neutral" | "caution" | "danger";
 

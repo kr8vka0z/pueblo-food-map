@@ -368,8 +368,8 @@ describe("List URL syncing and folded secondary panels", () => {
     });
   });
 
-  // #992 D2-7: the summary box's "Review N places" link lands focus on the queue.
-  test("VenueListView moves focus to the review queue's heading when a link turns on To review", async () => {
+  // #992 D2-7, #1004: the summary box's "Review N places" link opens the review deck, focus inside it.
+  test("VenueListView opens the review deck, with focus in it, when a link turns on To review", async () => {
     const venues = [makeVenue({ id: "v1", name: "Alpha Pantry" })];
     const report: ReviewItem = {
       kind: "submission",
@@ -398,7 +398,7 @@ describe("List URL syncing and folded secondary panels", () => {
     mockSearchParams = new URLSearchParams("show=review");
     rerender(<VenueListView {...props} />);
 
-    await waitFor(() => expect(screen.getByRole("heading", { name: "To review" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "To review" })).toContainElement(document.activeElement as HTMLElement));
   });
 
   test("SourceSwitchList starts folded inside a closed <details>", () => {

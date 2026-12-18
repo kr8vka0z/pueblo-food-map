@@ -61,6 +61,13 @@ function makeStatusMap(venues: AdminVenueRow[], status: AdminDisplayStatus = "dr
   return Object.fromEntries(venues.map((v) => [v.id, status]));
 }
 
+/** Under To review the review deck (#1004) is open: how many cards it holds, and the top card's place. */
+function expectDeck(count: number, topName: string) {
+  const deck = screen.getByRole("dialog", { name: "To review" });
+  expect(within(deck).getByText(new RegExp(`^${count} left`))).toBeDefined();
+  expect(within(deck).getByRole("heading", { level: 3, name: topName })).toBeDefined();
+}
+
 // A four-row table, one per #673 status. last_verified is pinned so the
 // date-format case has a known value.
 const VENUES: AdminVenueRow[] = [
@@ -393,8 +400,7 @@ describe("VenueListView — quick-filter chips (#674)", () => {
 
     await user.click(screen.getByRole("button", { name: /To review/ }));
 
-    expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
+    expectDeck(1, "Eastside Pantry");
   });
 
   // #992: PublishPanel keeps its in-flight guard and result in its own state;
@@ -432,8 +438,7 @@ describe("VenueListView — quick-filter chips (#674)", () => {
       />,
     );
 
-    expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
+    expectDeck(1, "Eastside Pantry");
   });
 });
 
@@ -584,8 +589,7 @@ describe("VenueListView — source/lane filters (moved from /admin/flags)", () =
     await user.click(screen.getByRole("button", { name: /To review/ }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "OpenStreetMap");
 
-    expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Westside Grocery" })).toBeNull();
+    expectDeck(1, "Eastside Pantry");
   });
 });
 
@@ -712,8 +716,7 @@ describe("VenueListView — source filter gains 'The public' (#675)", () => {
     await user.click(screen.getByRole("button", { name: /To review/ }));
     await user.selectOptions(screen.getByRole("combobox", { name: "Source" }), "The public");
 
-    expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
+    expectDeck(1, "Westside Grocery");
   });
 
   test("?from=public pre-selects 'The public' source filter chip", () => {
@@ -778,8 +781,7 @@ describe("VenueListView — Source and Needs selects, and Reset (#992)", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Needs" }), "Likely noise");
 
     await waitFor(() => expect(window.location.search).toBe("?show=review&from=plentiful&lane=likely_noise"));
-    expect(screen.getByRole("link", { name: "Westside Grocery" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Eastside Pantry" })).toBeNull();
+    expectDeck(1, "Westside Grocery");
   });
 
   test("Reset clears the search and every filter, in the list and the address", async () => {
@@ -859,57 +861,26 @@ describe("VenueListView — Needs filter and jumps (#992 walk)", () => {
     expect(screen.getByText("Showing 1 of 2 places")).toBeDefined();
   });
 
-  function withScrollSpy(run: (scroll: ReturnType<typeof vi.fn>) => Promise<void>) {
-    return async () => {
-      const scroll = vi.fn();
-      Element.prototype.scrollIntoView = scroll;
-      try {
-        await run(scroll);
-      } finally {
-        delete (Element.prototype as Partial<Element>).scrollIntoView;
-      }
-    };
-  }
+  // #1004: the deck replaces the arrival jump. The summary box's Review link
+  // still opens it after X, though the address it leads to (?show=review) is
+  // the one the router already holds, which changes nothing the list sees.
+  test("the Review link opens the deck again after X, on the address the router already holds", async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        {/* Stands in for the summary box's Link, which handles its own click. */}
+        <a href={PLACES_REVIEW_HREF} onClick={(e) => e.preventDefault()}>
+          Review 2 places
+        </a>
+        <VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Back to Places" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-  // P2: arriving with ?show=review jumps once; a later To review chip press must not.
-  test(
-    "the arrival jump happens once, not again on a later To review chip press",
-    withScrollSpy(async (scroll) => {
-      const user = userEvent.setup();
-      render(<VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />);
-      expect(scroll).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("link", { name: "Review 2 places" }));
 
-      await user.click(screen.getByRole("button", { name: /^All places/ }));
-      await user.click(screen.getByRole("button", { name: /^To review/ }));
-
-      expect(screen.getByRole("heading", { name: "To review" })).toBeDefined();
-      expect(scroll).toHaveBeenCalledTimes(1);
-    }),
-  );
-
-  // P1: the summary box's Review link, pressed while To review is already on,
-  // leads to the same address; the list still jumps to and focuses the queue.
-  test(
-    "pressing the Review link while To review is on scrolls the queue's heading to the top and focuses it",
-    withScrollSpy(async (scroll) => {
-      const user = userEvent.setup();
-      render(
-        <>
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- stands in for the summary box's Link, which handles its own click */}
-          <a href={PLACES_REVIEW_HREF} onClick={(e) => e.preventDefault()}>
-            Review 2 places
-          </a>
-          <VenueListView venues={venues} statusByVenueId={makeStatusMap(venues)} itemsByVenueId={itemsByVenueId} initialShowReview />
-        </>,
-      );
-      scroll.mockClear();
-
-      await user.click(screen.getByRole("link", { name: "Review 2 places" }));
-
-      const heading = screen.getByRole("heading", { name: "To review" });
-      expect(heading).toHaveFocus();
-      expect(scroll).toHaveBeenCalledWith({ block: "start" });
-      expect(scroll.mock.contexts).toContain(heading);
-    }),
-  );
+    expect(screen.getByRole("dialog", { name: "To review" })).toBeDefined();
+    expect(screen.getByRole("button", { name: /^To review/ })).toHaveAttribute("aria-pressed", "true");
+  });
 });

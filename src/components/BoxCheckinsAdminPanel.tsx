@@ -14,10 +14,10 @@
  * reports are admin-only, never public). Each row gets a Hide/Unhide toggle
  * calling POST /api/admin/box-checkins/[id]/visibility (that route's own
  * atomic db.batch() writes the flip AND its audit_log row together — this
- * component fires the request and, on success, calls router.refresh() so
- * the Server Component page re-fetches the row list, same convention
- * ArchiveVenueButton and SubmissionsReviewView already use rather than
- * holding a local copy of the list to reconcile by hand).
+ * component fires the request and, on success, redraws that one row from
+ * the response's visibility/hidden_by/hidden_at, same as
+ * HostAlertsAdminPanel; a router.refresh() would re-run the whole edit
+ * page's D1 reads to change one badge).
  *
  * No permission levels (Kyle's decision) — any signed-in admin can toggle
  * any row; the audit_log entry IS the accountability record, not a role
@@ -25,7 +25,6 @@
  */
 
 import { useId, useState } from "react";
-import { useRouter } from "next/navigation";
 import { parseAdminNeeds, type AdminCheckinRow } from "@/lib/blessingBoxes";
 import { t } from "@/lib/i18n";
 import { TIME_ZONE } from "@/lib/eventTime";
@@ -50,11 +49,14 @@ export const KIND_LABEL: Record<AdminCheckinRow["kind"], string> = {
 const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: TIME_ZONE });
 const HIDE_WORDS = ["Hide", "Saving…", "Unhide"];
 
+type VisibilityFields = Pick<AdminCheckinRow, "visibility" | "hidden_by" | "hidden_at">;
+
 export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPanelProps) {
-  const router = useRouter();
   const idPrefix = useId();
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [errorId, setErrorId] = useState<number | null>(null);
+  // Per-row result of a successful toggle, laid over the server's rows.
+  const [overrides, setOverrides] = useState<Record<number, VisibilityFields>>({});
 
   async function toggleVisibility(row: AdminCheckinRow) {
     // One check-in at a time: a second row's press would take over pendingId
@@ -70,7 +72,11 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
         body: JSON.stringify({ visibility: nextVisibility }),
       });
       if (res.status === 200) {
-        router.refresh();
+        const data = (await res.json()) as VisibilityFields;
+        setOverrides((prev) => ({
+          ...prev,
+          [row.id]: { visibility: data.visibility, hidden_by: data.hidden_by, hidden_at: data.hidden_at },
+        }));
         return;
       }
       setErrorId(row.id);
@@ -92,7 +98,8 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
 
   return (
     <ul className="divide-y divide-[var(--color-bone-200)]">
-      {checkins.map((row) => {
+      {checkins.map((serverRow) => {
+        const row = { ...serverRow, ...overrides[serverRow.id] };
         // The button's name says which check-in it acts on ("Hide Filled
         // Sep 17, 2026, 12:00 PM") through aria-labelledby pointing at this
         // row's visible kind and date, never an aria-label built from text.

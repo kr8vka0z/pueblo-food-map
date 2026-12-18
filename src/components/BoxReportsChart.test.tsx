@@ -32,6 +32,13 @@ describe("BoxReportsChart", () => {
     expect(bar).toBeDefined();
   });
 
+  // #992 D2-22: the count is on screen, not only in the screen-reader label.
+  test("each bar shows its week's total above it", () => {
+    render(<BoxReportsChart buckets={makeBuckets([{ ok: 3, trouble: 1 }, { ok: 2 }])} />);
+    expect(screen.getByRole("img", { name: /3 OK, 1 needing attention/ })).toHaveTextContent("4");
+    expect(screen.getByRole("img", { name: /2 OK, 0 needing attention/ })).toHaveTextContent("2");
+  });
+
   test("legend always renders both series", () => {
     render(<BoxReportsChart buckets={makeBuckets([{ ok: 1 }])} />);
     expect(screen.getByText("OK")).toBeDefined();

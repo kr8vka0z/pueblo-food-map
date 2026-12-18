@@ -159,18 +159,7 @@ export default function SubmissionCard({ submission }: SubmissionCardProps) {
         </p>
       </div>
 
-      <div className="mt-3">
-        {submission.parseError ? (
-          <p className="text-sm text-[var(--color-clay-700)]">
-            Couldn&apos;t read details for this submission. The stored data may be malformed. You can still
-            reject it below.
-          </p>
-        ) : submission.kind === "new_venue" ? (
-          <NewVenueDetails payload={submission.payload} />
-        ) : (
-          <ClosureDetails payload={submission.payload} />
-        )}
-      </div>
+      <SubmissionDetails submission={submission} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!submission.parseError && submission.kind === "new_venue" && (
@@ -212,6 +201,24 @@ export default function SubmissionCard({ submission }: SubmissionCardProps) {
           onConfirm={handleConfirmReject}
           error={rejectState.status === "error" ? rejectState.message : null}
         />
+      )}
+    </div>
+  );
+}
+
+/** The card's full detail without its tag or buttons. Exported for the Places review queue (ReviewQueue.tsx, #992). */
+export function SubmissionDetails({ submission }: SubmissionCardProps) {
+  return (
+    <div className="mt-3">
+      {submission.parseError ? (
+        <p className="text-sm text-[var(--color-clay-700)]">
+          Couldn&apos;t read details for this submission. The stored data may be malformed. You can still
+          reject it below.
+        </p>
+      ) : submission.kind === "new_venue" ? (
+        <NewVenueDetails payload={submission.payload} />
+      ) : (
+        <ClosureDetails payload={submission.payload} />
       )}
     </div>
   );

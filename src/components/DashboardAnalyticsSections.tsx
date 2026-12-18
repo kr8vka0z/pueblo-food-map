@@ -14,7 +14,8 @@ import type { MapUsageAnalytics } from "@/lib/posthogQuery";
 import { refreshDashboardSnapshot } from "@/lib/dashboardSnapshot";
 import { resolvePlaceUsageRows } from "@/lib/adminDashboard";
 import { pluralize } from "@/lib/pluralize";
-import { cardClass, formatSubmittedAt, groupTitleClass, sectionTitleClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { cardClass, groupTitleClass, sectionTitleClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { TIME_ZONE, sameDenverDay } from "@/lib/eventTime";
 import KpiCard from "@/components/KpiCard";
 import BarList from "@/components/BarList";
 import DailyBars from "@/components/DailyBars";
@@ -22,12 +23,35 @@ import DailyBars from "@/components/DailyBars";
 /** Google's own "good" LCP threshold — issue #680's "with Google's 2.5s 'good' line". */
 const LCP_GOOD_MS = 2500;
 
-/** Acronym filter keys FilterPanel.tsx sends that Title Case would mangle ("Snap", "Wic") — every other filter key (a VenueCategory, or "open_now") reads fine through the generic fallback below it. */
+/** Acronym filter keys FilterPanel.tsx sends that sentence case would mangle ("Snap", "Wic") — every other filter key (a VenueCategory, or "open_now") reads fine through the generic fallback below it. */
 const FILTER_ACRONYM_LABELS: Record<string, string> = { snap: "SNAP", wic: "WIC" };
 
-/** "open_now" -> "Open Now", "meal_site" -> "Meal Site" — a generic fallback rather than an exhaustive VenueCategory map, so a future category needs no Dashboard-side update to show up here. */
+/** "open_now" -> "Open now", "meal_site" -> "Meal site" (sentence case, DESIGN.md Wording) — a generic fallback rather than an exhaustive VenueCategory map, so a future category needs no Dashboard-side update to show up here. */
 function filterLabel(key: string): string {
-  return FILTER_ACRONYM_LABELS[key] ?? key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const words = key.replace(/_/g, " ");
+  return FILTER_ACRONYM_LABELS[key] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * Reserved height per section, the same for the loading shimmer, the filled
+ * section and the "unavailable" line, so nothing below moves when the
+ * numbers arrive (DESIGN.md "Waiting and loading": never jumps). Sized from
+ * the filled layout (the #992 design walk measured 618 and 1382 px at 360,
+ * 442 and 874 at 1280, before this pass's taller tap rows and side-by-side
+ * Visitors lists). ponytail: one floor per breakpoint; a period with many
+ * more list rows than usual still grows past it and pushes the page down.
+ */
+const VISITORS_MIN_HEIGHT = "min-h-[40rem] sm:min-h-[24rem]";
+const MAP_USAGE_MIN_HEIGHT = "min-h-[90rem] sm:min-h-[58rem]";
+
+const UPDATED_TIME_FORMAT = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: TIME_ZONE });
+const UPDATED_DAY_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: TIME_ZONE });
+
+/** "Updated today, 3:59 AM" on the same Pueblo day, else "Updated Dec 17, 3:59 AM": a snapshot is at most a day old, so no year. */
+export function updatedLabel(at: string, nowMs: number): string {
+  const ms = Date.parse(at);
+  const day = sameDenverDay(ms, nowMs) ? "today" : UPDATED_DAY_FORMAT.format(ms);
+  return `Updated ${day}, ${UPDATED_TIME_FORMAT.format(ms)}`;
 }
 
 const NUMBER_FORMAT = new Intl.NumberFormat("en-US");
@@ -46,16 +70,12 @@ function formatPct(pct: number | null): string {
   return pct === null ? "No data" : `${pct}%`;
 }
 
-function UpdatedLine({ at }: { at: string | null }) {
-  return at ? <p className="mt-1 text-xs text-[var(--color-ink-500)]">Updated {formatSubmittedAt(at)}</p> : null;
-}
 
 export interface DashboardAnalyticsProps {
   visitors: VisitorsAnalytics | null;
   mapUsage: MapUsageAnalytics | null;
-  /** Set only when the section came from a snapshot more than 5 minutes old: shows a quiet "Updated <time>". */
-  visitorsUpdatedAt?: string | null;
-  mapUsageUpdatedAt?: string | null;
+  /** Set only when the sections came from a snapshot more than 5 minutes old: one quiet line under Visitors, built by updatedLabel(). */
+  updatedLine?: string | null;
   venues: Parameters<typeof resolvePlaceUsageRows>[1];
   posthogProjectId: string | undefined;
 }
@@ -63,8 +83,7 @@ export interface DashboardAnalyticsProps {
 export default function DashboardAnalyticsSections({
   visitors,
   mapUsage,
-  visitorsUpdatedAt = null,
-  mapUsageUpdatedAt = null,
+  updatedLine = null,
   venues,
   posthogProjectId,
 }: DashboardAnalyticsProps) {
@@ -98,11 +117,11 @@ export default function DashboardAnalyticsSections({
 
   return (
     <>
-      <section aria-labelledby="visitors-heading" className={cardClass}>
+      <section aria-labelledby="visitors-heading" className={`${cardClass} ${VISITORS_MIN_HEIGHT}`}>
         <h3 id="visitors-heading" className={sectionTitleClass}>
           Visitors
         </h3>
-        <UpdatedLine at={visitors ? visitorsUpdatedAt : null} />
+        {updatedLine && <p className="mt-1 text-xs text-[var(--color-ink-500)]">{updatedLine}</p>}
         {visitors ? (
           <div className="mt-3 flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -127,16 +146,18 @@ export default function DashboardAnalyticsSections({
                 {visitors.phoneLcpMs <= LCP_GOOD_MS ? "we’re in that range." : "we’re slower than that right now."}
               </p>
             )}
-            <div>
-              <h4 className={groupTitleClass}>Visitors per day</h4>
-              <DailyBars points={visitors.dailyVisitors.map((d) => ({ date: d.date, value: d.visits }))} emptyMessage="No visitor data yet for this period." />
-            </div>
-            <div>
-              <h4 className={`${groupTitleClass} mb-1`}>How people found the site</h4>
-              <BarList
-                items={visitors.referrers.map((r) => ({ label: r.label, value: r.visits, displayValue: pluralize(r.visits, "visit") }))}
-                emptyMessage="No referrer data yet for this period."
-              />
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <h4 className={`${groupTitleClass} mb-1`}>Visitors per day</h4>
+                <DailyBars points={visitors.dailyVisitors.map((d) => ({ date: d.date, value: d.visits }))} emptyMessage="No visitor data yet for this period." />
+              </div>
+              <div>
+                <h4 className={`${groupTitleClass} mb-1`}>How people found the site</h4>
+                <BarList
+                  items={visitors.referrers.map((r) => ({ label: r.label, value: r.visits, displayValue: pluralize(r.visits, "visit") }))}
+                  emptyMessage="No referrer data yet for this period."
+                />
+              </div>
             </div>
           </div>
         ) : (
@@ -144,7 +165,7 @@ export default function DashboardAnalyticsSections({
         )}
       </section>
 
-      <section aria-labelledby="map-usage-heading" className={cardClass}>
+      <section aria-labelledby="map-usage-heading" className={`${cardClass} ${MAP_USAGE_MIN_HEIGHT}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 id="map-usage-heading" className={sectionTitleClass}>
             What people do on the map
@@ -160,7 +181,6 @@ export default function DashboardAnalyticsSections({
             </a>
           )}
         </div>
-        <UpdatedLine at={mapUsage ? mapUsageUpdatedAt : null} />
         {mapUsage ? (
           <div className="mt-3 flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -194,12 +214,12 @@ export default function DashboardAnalyticsSections({
                   items={mapUsage.topSearches.map((s) => ({
                     label: s.term,
                     value: s.count,
-                    displayValue: s.zeroResults ? `${formatInt(s.count)} · 0 results` : formatInt(s.count),
+                    displayValue: `${formatInt(s.count)} ${s.count === 1 ? "search" : "searches"}${s.zeroResults ? ", nothing found" : ""}`,
                   }))}
                   emptyMessage="Not enough repeated searches yet to say."
                 />
                 <p className="mt-1 text-xs text-[var(--color-ink-500)]">
-                  Terms searched 3+ times only. A &ldquo;0 results&rdquo; tag means every one of those searches found nothing, a hint the map may be missing that place.
+                  Only terms searched 3 or more times.
                 </p>
               </div>
             </div>
@@ -218,6 +238,8 @@ export default function DashboardAnalyticsSections({
                     { label: "Share", value: mapUsage.cardActions.share, displayValue: formatPct(pctOf(mapUsage.cardActions.share, mapUsage.headline.cardsOpened)) },
                     { label: "Report", value: mapUsage.cardActions.report, displayValue: formatPct(pctOf(mapUsage.cardActions.report, mapUsage.headline.cardsOpened)) },
                   ]}
+                  // Each bar is the share of cards opened shown beside it, so a full bar means every card.
+                  max={mapUsage.headline.cardsOpened || undefined}
                   emptyMessage="No card actions yet this period."
                 />
                 <p className="mt-1 text-xs text-[var(--color-ink-500)]">Share of cards opened this period.</p>
@@ -239,8 +261,12 @@ export default function DashboardAnalyticsSections({
                     value: f.count,
                     displayValue: cfVisits === null ? pluralize(f.count, "toggle") : formatPct(pctOf(f.count, cfVisits)),
                   }))}
+                  max={cfVisits ?? undefined}
                   emptyMessage="No filters toggled on yet this period."
                 />
+                {cfVisits !== null && mapUsage.filters.length > 0 && (
+                  <p className="mt-1 text-xs text-[var(--color-ink-500)]">Share of visitors this period.</p>
+                )}
               </div>
             </div>
 
@@ -249,7 +275,7 @@ export default function DashboardAnalyticsSections({
                 <h4 className={`${groupTitleClass} mb-1`}>Location shared?</h4>
                 <BarList
                   items={[
-                    { label: "Granted", value: mapUsage.location.granted, displayValue: formatInt(mapUsage.location.granted) },
+                    { label: "Said yes", value: mapUsage.location.granted, displayValue: formatInt(mapUsage.location.granted) },
                     { label: "Said no", value: mapUsage.location.denied, displayValue: formatInt(mapUsage.location.denied) },
                     { label: "Timed out, no location found", value: mapUsage.location.timeout, displayValue: formatInt(mapUsage.location.timeout) },
                     { label: "Phone couldn’t find its location", value: mapUsage.location.unavailable, displayValue: formatInt(mapUsage.location.unavailable) },
@@ -264,7 +290,7 @@ export default function DashboardAnalyticsSections({
                   items={mapUsage.utmSources.map((u) => ({
                     label: u.campaign ? `${u.source} · ${u.campaign}` : u.source,
                     value: u.sessions,
-                    displayValue: pluralize(u.sessions, "session"),
+                    displayValue: pluralize(u.sessions, "visit"),
                   }))}
                   emptyMessage="No tagged flyer or link visits yet this period."
                 />
@@ -301,7 +327,19 @@ export async function LiveDashboardAnalytics({
   return <DashboardAnalyticsSections visitors={visitors} mapUsage={mapUsage} venues={venues} posthogProjectId={env.POSTHOG_PROJECT_ID} />;
 }
 
-/** Suspense fallback: shimmer blocks (DESIGN.md "Waiting and loading") sized like the two sections so the page doesn't jump when they arrive. */
+/** One shimmer group: a heading line, then bar-list lines (20 px rows, like BarList's). */
+function SkeletonList({ rows }: { rows: number }) {
+  return (
+    <div className="space-y-2">
+      <div className="pfm-skeleton h-4 w-32" />
+      {Array.from({ length: rows }, (_, j) => (
+        <div key={j} className="pfm-skeleton h-5 w-full" />
+      ))}
+    </div>
+  );
+}
+
+/** Suspense fallback: shimmer blocks (DESIGN.md "Waiting and loading") shaped like the two sections (a tile row, then lists two across from 640) and holding their reserved heights, so the page doesn't jump when they arrive. */
 export function DashboardAnalyticsSkeleton() {
   return (
     <>
@@ -309,8 +347,8 @@ export function DashboardAnalyticsSkeleton() {
         Loading visitor and map numbers…
       </p>
       {[
-        { heading: "w-24", rows: 2, minHeight: "min-h-[30rem]" },
-        { heading: "w-56", rows: 6, minHeight: "min-h-[52rem] sm:min-h-[40rem]" },
+        { heading: "w-24", lists: 2, minHeight: VISITORS_MIN_HEIGHT },
+        { heading: "w-56", lists: 6, minHeight: MAP_USAGE_MIN_HEIGHT },
       ].map((s, i) => (
         <div key={i} className={`${cardClass} ${s.minHeight} space-y-4`} aria-hidden="true">
           <div className={`pfm-skeleton h-6 ${s.heading}`} />
@@ -322,9 +360,9 @@ export function DashboardAnalyticsSkeleton() {
               </div>
             ))}
           </div>
-          <div className="space-y-2.5 pt-2">
-            {Array.from({ length: s.rows }, (_, j) => (
-              <div key={j} className="pfm-skeleton h-10 w-full" />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {Array.from({ length: s.lists }, (_, j) => (
+              <SkeletonList key={j} rows={4} />
             ))}
           </div>
         </div>

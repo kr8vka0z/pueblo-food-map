@@ -168,6 +168,12 @@ const BUTTON_LOOKS = {
     "border border-[var(--color-ink-400)] bg-white font-medium text-[var(--color-ink-700)] " +
     "hover:bg-[var(--color-sage-100)] " +
     focusRingClass,
+  // The outline as it was before #992, kept for the sign-in page only: the
+  // owner's ruling leaves sign-in untouched.
+  signIn:
+    "border border-[var(--color-bone-300)] bg-transparent font-medium text-[var(--color-ink-700)] " +
+    "hover:bg-[var(--color-sage-100)] " +
+    focusRingClass,
   danger:
     "border border-[var(--color-danger)] bg-transparent font-medium text-[var(--color-danger)] " +
     "hover:bg-[var(--color-danger)] hover:text-[var(--color-bone-50)] " +

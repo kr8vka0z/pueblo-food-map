@@ -302,16 +302,9 @@ async function resolveWaitingToPublishChanges(
   }
 }
 
-// The tab title names the place (#992). ponytail: a second small read beside
-// the page's own SELECT, same as the public box history page; a failed gate
-// or read only falls back to a plain title (the page itself redirects or 404s).
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const row = await getAdminDb(await headers())
-    .then(({ db }) => db.prepare("SELECT name FROM venues WHERE id = ?").bind(id).first<{ name: string }>())
-    .catch(() => null);
-  return adminPageMetadata(row ? `Edit ${row.name}` : "Edit place", `/admin/venues/${id}/edit`);
-}
+// ponytail: a fixed tab title; naming the place ("Edit <name>") needs a read
+// here, left to the slice that owns this page (#992).
+export const metadata = adminPageMetadata("Edit place", "/admin/places");
 
 export default async function EditVenuePage({
   params,

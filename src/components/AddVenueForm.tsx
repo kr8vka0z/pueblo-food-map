@@ -1011,7 +1011,8 @@ export default function AddVenueForm({
   return (
     // #992 D2-10: six plain sections with one-word headings, 32 apart (space-y-6), no boxes.
     <form ref={formRef} onSubmit={handleSubmit} onFocus={isDirty ? revealAboveSaveBar : undefined} noValidate className={`space-y-6 ${formUnderSaveBarClass}`}>
-      <ReadOnlyFields readOnly={readOnly}>
+      {/* A removed place is read-only: a disabled fieldset turns off every box, select and button inside it at once. */}
+      <fieldset disabled={readOnly} className="min-w-0 space-y-6">
       {status === "error" && (
         // tabIndex -1: focusFirstProblem focuses it after a refused save.
         <div role="alert" tabIndex={-1} className={`${failureBoxClass} focus:outline-none`}>
@@ -1579,7 +1580,7 @@ export default function AddVenueForm({
           </div>
         )}
       </FormSection>
-      </ReadOnlyFields>
+      </fieldset>
 
       {/* Cancel, then submit (#926 decision 6). Cancel is a link, so the
           submit stays the form's first submit button and Enter still saves.
@@ -1614,21 +1615,6 @@ export default function AddVenueForm({
       </div>
       )}
     </form>
-  );
-}
-
-/**
- * A removed place's form: one disabled fieldset turns off every box, select
- * and button inside it at once. Otherwise the sections stay the form's own
- * children, so its spacing and landmarks are unchanged.
- */
-function ReadOnlyFields({ readOnly, children }: { readOnly: boolean; children: ReactNode }) {
-  return readOnly ? (
-    <fieldset disabled className="min-w-0 space-y-6">
-      {children}
-    </fieldset>
-  ) : (
-    <>{children}</>
   );
 }
 

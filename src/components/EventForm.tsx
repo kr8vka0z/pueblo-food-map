@@ -610,7 +610,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
 
       {failure && (
         // tabIndex -1 so focusFirstProblem can focus it, not only scroll to it.
-        <div role="alert" tabIndex={-1} className={failureBoxClass}>
+        <div role="alert" tabIndex={-1} className={`${failureBoxClass} focus:outline-none`}>
           <p className={`${failureLineClass} font-medium`}>{failure.message}</p>
           {failure.code === "conflict" && (
             <button type="button" onClick={() => window.location.reload()} className={`mt-2 ${dangerButtonClass}`}>

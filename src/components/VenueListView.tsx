@@ -960,6 +960,6 @@ function StatusKey() {
   );
 }
 
-function StatusBadge({ status }: { status: StatusColumnTag }) {
+export function StatusBadge({ status }: { status: StatusColumnTag }) {
   return <span className={tagClass(STATUS_TONE[status])}>{STATUS_TAG_LABELS[status]}</span>;
 }

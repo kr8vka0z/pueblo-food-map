@@ -104,6 +104,8 @@ import AddVenueForm from "@/components/AddVenueForm";
 import ArchiveVenueButton from "@/components/ArchiveVenueButton";
 import BoxCheckinsAdminPanel from "@/components/BoxCheckinsAdminPanel";
 import HostAlertsAdminPanel from "@/components/HostAlertsAdminPanel";
+// The Places table's own tag, so a place's status reads the same on both pages.
+import { StatusBadge } from "@/components/VenueListView";
 import WaitingToPublishBox, { type WaitingToPublishChange } from "@/components/WaitingToPublishBox";
 import {
   adminShellWidthClass,
@@ -113,9 +115,7 @@ import {
   pageTitleClass,
   sectionDividerClass,
   sectionTitleClass,
-  tagClass,
   tapLinkClass,
-  type TagTone,
 } from "@/lib/adminCardStyles";
 import SuggestionsBox from "@/components/SuggestionsBox";
 import BoxReviewBox from "@/components/BoxReviewBox";
@@ -129,7 +129,6 @@ import { loadPendingAdopters, type AdminBoxAdopterRow } from "@/lib/boxAdopters"
 import { toVenueLookup } from "@/lib/adminVenueLookup";
 import {
   buildPublishedVenueById,
-  DISPLAY_STATUS_LABELS,
   displayStatusOf,
   diffPublishedFields,
   attributeFieldChange,
@@ -327,14 +326,6 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return adminPageMetadata(venue ? `Edit ${venue.name}` : "Edit place", `/admin/venues/${id}/edit`);
 }
 
-// The Places table's tones (VenueListView), so a place's one tag reads the same on both pages.
-const STATUS_TONE: Record<AdminDisplayStatus, TagTone> = {
-  live: "calm",
-  draft: "caution",
-  live_edits_waiting: "attention",
-  removed: "quiet",
-};
-
 export default async function EditVenuePage({
   params,
   searchParams,
@@ -423,7 +414,7 @@ export default async function EditVenuePage({
           <div className="flex min-w-0 flex-col gap-5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h2 className={pageTitleClass}>Edit {venue.name}</h2>
-              <span className={tagClass(STATUS_TONE[tagStatus])}>{DISPLAY_STATUS_LABELS[tagStatus]}</span>
+              <StatusBadge status={tagStatus} />
               {onMap && (
                 <Link href={`/?venue=${encodeURIComponent(venue.id)}`} className={tapLinkClass}>
                   See it on the map

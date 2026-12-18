@@ -406,6 +406,38 @@ describe("ReviewQueue deck", () => {
     expect(push).toHaveBeenCalledWith("/admin/venues/v1/edit?proposal=2");
     expect(fetchMock.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
   });
+
+  it("a link out while the reason box is open sends the reject with its typed reason before navigating", async () => {
+    renderQueue({ v1: [PHONE], v2: [REPORT] }, []);
+    press("Reject: New phone number for Eastside Pantry");
+    press("Add a reason: New phone number for Eastside Pantry");
+    fireEvent.change(within(deck()).getByLabelText(/Reason/), { target: { value: "Wrong place" } });
+    // The next card is still live above the box: its Details hold Edit place.
+    press("Details");
+    fireEvent.click(within(deck()).getByRole("link", { name: "Edit place" }));
+    await wait(0);
+    expect(sentActions()).toEqual([[{ kind: "proposal", id: 1, action: "reject", reason: "Wrong place" }]]);
+    expect(push).toHaveBeenCalledWith("/admin/venues/v2/edit");
+    expect(fetchMock.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
+  });
+
+  it("Back to Places stays when the send it waited for fails, showing the card and its failure; a second press leaves", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ ok: false }) });
+    renderQueue({ v1: [PHONE] }, []);
+    press("Approve: New phone number for Eastside Pantry");
+    fireEvent.click(within(deck()).getByText("Back to Places"));
+    await wait(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(topCard()).toBe("Eastside Pantry: New phone number");
+    expect(within(deck()).getByRole("alert")).toHaveTextContent("This change was not saved. Try again.");
+    expect(statusLine()).toContain("Not approved");
+    expect(screen.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "false");
+
+    press("Back to Places");
+    await wait(0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: /^All places/ })).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
 describe("deckOrder", () => {
@@ -424,5 +456,10 @@ describe("deckOrder", () => {
   it("brings a failed send back at the front", () => {
     const failed = { c: { action: { kind: "proposal", id: 3, action: "approve" }, status: "failed", seq: 1, message: "x" } } as OutboxState;
     expect(deckOrder(keys, failed, [], [], null)).toEqual(["c", "a", "b", "d"]);
+  });
+
+  it("a failed card that was then skipped goes to the back", () => {
+    const failed = { c: { action: { kind: "proposal", id: 3, action: "approve" }, status: "failed", seq: 1, message: "x" } } as OutboxState;
+    expect(deckOrder(keys, failed, ["c"], [], null)).toEqual(["a", "b", "d", "c"]);
   });
 });

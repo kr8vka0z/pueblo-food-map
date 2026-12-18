@@ -226,6 +226,12 @@ export function useReviewOutbox(onSent: () => void) {
     return latest;
   }, [undo]);
 
+  /** The keys whose last send failed, read from the ref so it is current right after `await settle()`. */
+  const failedKeys = useCallback(
+    (): string[] => Object.keys(stateRef.current).filter((k) => stateRef.current[k].status === "failed"),
+    [],
+  );
+
   useEffect(() => {
     const onPageHide = () => void flush(true);
     const onVisibility = () => {
@@ -241,5 +247,5 @@ export function useReviewOutbox(onSent: () => void) {
     };
   }, [flush]);
 
-  return { entries, decide, undo, undoLatest, settle: flush };
+  return { entries, decide, undo, undoLatest, settle: flush, failedKeys };
 }

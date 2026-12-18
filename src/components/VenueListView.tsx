@@ -581,10 +581,8 @@ export default function VenueListView({
       quickFilter !== "to_review"
         ? []
         : sorted.map((row) => ({
-            key: row.kind === "venue" ? row.venue.id : reviewItemKey(row.item),
             name: rowName(row),
             address: rowAddress(row),
-            href: row.kind === "venue" ? `/admin/venues/${row.venue.id}/edit` : newItemHref(row.item),
             // Only places with pending items reach the queue, and the page
             // sends those as full rows (toVenueListRows).
             venue: row.kind === "venue" ? (row.venue as AdminVenueRow) : undefined,

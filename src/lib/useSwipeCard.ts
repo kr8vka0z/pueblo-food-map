@@ -16,6 +16,7 @@
  */
 
 import { useCallback, useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { prefersReducedMotion } from "@/lib/useMediaQuery";
 
 /** What a right swipe may do on this card: decide, or only be refused (its yes must be pressed). */
 export type RightSwipe = "decide" | "refuse";
@@ -76,10 +77,6 @@ interface Options {
    * false to spring it back.
    */
   onRelease: (outcome: Exclude<SwipeOutcome, "back">, dy: number) => boolean;
-}
-
-function reducedMotion(): boolean {
-  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 function paint(d: Drag, right: RightSwipe) {
@@ -186,7 +183,7 @@ export function useSwipeCard({ enabled, right, onRelease }: Options) {
         window.getSelection?.()?.removeAllRanges();
         d.el.style.transition = "none";
         d.el.style.userSelect = "none";
-        d.still = reducedMotion();
+        d.still = prefersReducedMotion();
         const q = (k: string) => d.el.querySelector<HTMLElement>(`[data-stamp="${k}"]`);
         d.stamps = { yes: q("yes"), no: q("no"), quiet: q("quiet") };
         // The stamps follow the finger exactly; their own fade is for the spring back.

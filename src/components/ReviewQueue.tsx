@@ -45,18 +45,15 @@ import { renameMetaOf, reviewableDiffFields, reviewLaneOf, type ProposalSourceVa
 import { toVenueLookup } from "@/lib/adminVenueLookup";
 import { useOverlayRegistration, useScrollLock } from "@/lib/overlayRegistry";
 import { reviewItemKey, type ReviewItem } from "@/lib/publicSubmissions";
+import { prefersReducedMotion } from "@/lib/useMediaQuery";
 import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import { useReviewOutbox, type BatchAction, type OutboxState } from "@/lib/useReviewOutbox";
 import { useSwipeCard } from "@/lib/useSwipeCard";
 import type { AdminVenueRow } from "@/types/venue";
 
 export interface ReviewGroup {
-  /** The venue id, or the item key for a brand-new suggestion. */
-  key: string;
   name: string;
   address: string;
-  /** Where the place's name links (its edit page, or the prefilled new-place form). */
-  href: string;
   /** Undefined for a brand-new suggestion: there is no venue row yet. */
   venue?: AdminVenueRow;
   items: ReviewItem[];
@@ -82,7 +79,8 @@ interface RowModel {
   summary: string;
   primary: Primary | null;
   reject: BatchAction;
-  menu: { label: string; href?: string; withReason?: true }[];
+  /** Links out of the deck, shown under the details (Edit place, Edit first). */
+  links: { label: string; href: string }[];
 }
 
 interface DeckItem {
@@ -135,12 +133,10 @@ function linkedListingOf(diff: ProposedDiff): string | null {
   return diff.meta?.match ? "Care and Share listing" : null;
 }
 
-/** The card's yes button and menu, per the spec's table (#992). */
+/** The card's yes button and links, per the spec's table (#992). */
 function modelOf(item: ReviewItem, group: ReviewGroup): RowModel {
   const key = reviewItemKey(item);
-  const editPlace = group.venue ? { label: "Edit place", href: `/admin/venues/${group.venue.id}/edit` } : null;
-  const withReason = { label: "Reject with a reason", withReason: true as const };
-  const menu = (...items: (RowModel["menu"][number] | null)[]) => items.filter((i) => i !== null);
+  const editPlace = group.venue ? [{ label: "Edit place", href: `/admin/venues/${group.venue.id}/edit` }] : [];
 
   if (item.kind === "proposal") {
     const p = item.proposal;
@@ -153,51 +149,51 @@ function modelOf(item: ReviewItem, group: ReviewGroup): RowModel {
       danger,
       action: { kind: "proposal", id, action: "approve" },
     });
-    if (p.parseError) return { ...base, primary: null, menu: [] };
+    if (p.parseError) return { ...base, primary: null, links: [] };
     // Fix link opens the edit page: the edit form owns turning a venue row
     // back into a valid PATCH body (box fields, hours), see the PR's notes.
     if (p.row.source === "link_health") {
-      return { ...base, primary: { type: "link", label: "Fix link", href: `/admin/venues/${p.row.target_venue_id}/edit?proposal=${id}` }, menu: [] };
+      return { ...base, primary: { type: "link", label: "Fix link", href: `/admin/venues/${p.row.target_venue_id}/edit?proposal=${id}` }, links: [] };
     }
-    if (p.row.change_type === "remove") return { ...base, primary: approve("Archive", "Archived", true), menu: menu(editPlace, withReason) };
+    if (p.row.change_type === "remove") return { ...base, primary: approve("Archive", "Archived", true), links: editPlace };
     if (p.row.change_type === "add") {
       // Same test as ProposalCard's isRestore: an add aimed at an archived row.
       if (group.venue?.status === "archived") {
-        return { ...base, summary: "Listed again: put it back on the map", primary: approve("Restore", "Restored"), menu: menu(editPlace, withReason) };
+        return { ...base, summary: "Listed again: put it back on the map", primary: approve("Restore", "Restored"), links: editPlace };
       }
       return {
         ...base,
         primary: approve("Add as draft", "Added as draft"),
-        menu: menu({ label: "Edit first", href: `/admin/venues/new?proposal=${id}` }, withReason),
+        links: [{ label: "Edit first", href: `/admin/venues/new?proposal=${id}` }],
       };
     }
     if (renameMetaOf(p.diff) || reviewableDiffFields(p.diff).length > 0) {
-      return { ...base, primary: approve(renameMetaOf(p.diff) ? "Approve rename" : "Approve", "Approved"), menu: menu(editPlace, withReason) };
+      return { ...base, primary: approve(renameMetaOf(p.diff) ? "Approve rename" : "Approve", "Approved"), links: editPlace };
     }
     // No field to change: approving only stamps the check date (and links a
     // listing when the card asks "same place?"). With no date either the
     // server refuses it (nothing_to_apply), so Reject is the only answer.
-    if (!p.diff.fields_changed.includes("last_verified")) return { ...base, primary: null, menu: menu(editPlace, withReason) };
+    if (!p.diff.fields_changed.includes("last_verified")) return { ...base, primary: null, links: editPlace };
     const yes = linkedListingOf(p.diff) ? approve("Same place", "Linked") : approve("Mark checked", "Marked checked");
-    return { ...base, primary: yes, menu: menu(editPlace, withReason) };
+    return { ...base, primary: yes, links: editPlace };
   }
 
   const s = item.submission;
   const base = { key, item, reject: { kind: "submission", id: s.id, action: "reject" } as const };
-  if (s.parseError) return { ...base, summary: summarizeSubmissionForRow(s), primary: null, menu: [] };
+  if (s.parseError) return { ...base, summary: summarizeSubmissionForRow(s), primary: null, links: [] };
   if (s.kind === "new_venue") {
     return {
       ...base,
       summary: "Suggested new place",
       primary: { type: "link", label: "Open form", href: `/admin/venues/new?submission=${s.id}` },
-      menu: [],
+      links: [],
     };
   }
   return {
     ...base,
     summary: `Public report ${summarizeSubmissionForRow(s)}`,
     primary: { type: "decide", label: "Done", done: "Marked done", action: { kind: "submission", id: s.id, action: "done" } },
-    menu: menu(editPlace, withReason),
+    links: editPlace,
   };
 }
 
@@ -224,7 +220,7 @@ function refusalOf(model: RowModel): string | null {
 
 /**
  * The deck's order, as item keys: cards taken back by Undo first (latest
- * first), then failed sends, then the rest in the groups' order with skipped
+ * first), then failed sends not skipped since, then the rest in the groups' order with skipped
  * cards moved behind it in the order they were skipped. Leaves out items the
  * outbox holds (queued, sending, sent) and the one whose reason box is open.
  */
@@ -233,7 +229,8 @@ export function deckOrder(keys: string[], entries: OutboxState, skipped: string[
   const back = new Set(skipped);
   const order = [
     ...front,
-    ...keys.filter((k) => entries[k]?.status === "failed"),
+    // A failed card the user has since skipped goes to the back like any other.
+    ...keys.filter((k) => entries[k]?.status === "failed" && !back.has(k)),
     ...keys.filter((k) => !back.has(k)),
     ...skipped,
   ].filter((k) => live.has(k));
@@ -256,10 +253,6 @@ function Named({ shown, full }: { shown: string; full: string }) {
       <span className="sr-only">{full}</span>
     </>
   );
-}
-
-function reducedMotion(): boolean {
-  return !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 /** Top of `node` inside `box`, which must be its offsetParent chain's end (positioned). */
@@ -382,7 +375,7 @@ function DeckCard({ card, pos, leave, failure, detailsOpen, onToggleDetails, lea
 
   const yesLabel = model.primary?.label ?? "Approve";
   const detailsId = `deck-details-${card.key}`;
-  const links = model.menu.filter((m) => m.href);
+  const { links } = model;
   return (
     <div
       ref={cardRef}
@@ -440,7 +433,7 @@ function DeckCard({ card, pos, leave, failure, detailsOpen, onToggleDetails, lea
               {links.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-x-4">
                   {links.map((m) => (
-                    <Link key={m.label} href={m.href!} onClick={(e) => leaveTo(m.href!, e)} className={tapLinkClass}>
+                    <Link key={m.label} href={m.href} onClick={(e) => leaveTo(m.href, e)} className={tapLinkClass}>
                       {m.label}
                     </Link>
                   ))}
@@ -496,19 +489,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
   useOverlayRegistration(true);
   useScrollLock(true);
   const router = useRouter();
-  const { entries, decide, undo, undoLatest, settle } = useReviewOutbox(() => router.refresh());
-  /**
-   * Leaves the deck for `href` only after the outbox has sent everything and
-   * heard back. WHY: a link fetches the next page before the deck unmounts,
-   * so an edit form would load the place as it was before an approval and
-   * could save the old value over it.
-   */
-  const leaveTo: LeaveTo = (href, e) => {
-    // A new tab or window keeps this page and its outbox alive: leave those to the browser.
-    if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
-    e?.preventDefault();
-    void settle().then(() => router.push(href));
-  };
+  const { entries, decide, undo, undoLatest, settle, failedKeys } = useReviewOutbox(() => router.refresh());
 
   const [skipped, setSkipped] = useState<string[]>([]);
   const [front, setFront] = useState<string[]>([]);
@@ -565,7 +546,6 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     reasonRef.current = reasonFor;
   });
 
-
   function later(fn: () => void, ms: number) {
     const t = setTimeout(() => {
       timers.current.delete(t);
@@ -574,13 +554,9 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     timers.current.add(t);
   }
 
-  function announce(text: string) {
-    setSaid(text);
-  }
-
   function refuse(text: string) {
     setRefusal(text);
-    announce(text);
+    setSaid(text);
     if (refusalTimer.current) clearTimeout(refusalTimer.current);
     refusalTimer.current = setTimeout(() => setRefusal((r) => (r === text ? null : r)), REFUSAL_MS);
   }
@@ -619,7 +595,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     const el = topRef.current;
     // The last card: the button row hides with it, so focus goes to the done box.
     wantFocus.current = !!el?.contains(document.activeElement) || deck.length === 1;
-    const l: Leaving = { card, kind, dy, off: window.innerWidth / 2 + (el?.offsetWidth ?? 0), reduced: reducedMotion() };
+    const l: Leaving = { card, kind, dy, off: window.innerWidth / 2 + (el?.offsetWidth ?? 0), reduced: prefersReducedMotion() };
     setLog((d) => [...d, { key: card.key, kind, done, summary: card.model.summary, what }]);
     if (lostAll.length > 0) setAcked((a) => [...a, ...lostAll.map((d) => d.key)]);
     setFront((f) => f.filter((k) => k !== card.key));
@@ -628,7 +604,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     later(() => setLeaving((ls) => ls.filter((x) => x !== l)), l.reduced ? 180 : 280);
     setOpenKey(null);
     clearRefusal();
-    announce(`${done}: ${what}.`);
+    setSaid(`${done}: ${what}.`);
     return true;
   }
 
@@ -651,7 +627,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     wantFocus.current = !a || a === document.body || !!a.closest("[data-status]") || !!topRef.current?.contains(a);
     setOpenKey(null);
     clearRefusal();
-    announce(`Undone: ${last.what}.`);
+    setSaid(`Undone: ${last.what}.`);
   }
 
   /** Add a reason: the queued reject comes back out of the outbox, its card stays off the deck, and nothing is sent until Save reason or No reason. */
@@ -673,7 +649,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     decide(withReason ? { ...r.action, reason: text } : r.action);
     if (withReason) {
       setLog((d) => d.map((x, i) => (i === d.length - 1 && x.key === r.key ? { ...x, done: "Rejected with a reason", reason: true } : x)));
-      announce(`Rejected with a reason: ${r.what}.`);
+      setSaid(`Rejected with a reason: ${r.what}.`);
     }
     reasonRef.current = null;
     setReasonFor(null);
@@ -685,12 +661,49 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
     finishReason(false);
   }
 
+  /**
+   * Sends what is held and waits for the answer; false when that send failed
+   * an item that had not failed before. WHY: leaving unmounts the deck and its
+   * failure lines, so a refused last decision would look saved. The caller
+   * stays instead; the card is back in front with its failure line, and a
+   * second press (no new failure) leaves.
+   */
+  async function settledClean(): Promise<boolean> {
+    const before = new Set(failedKeys());
+    await settle();
+    return failedKeys().every((k) => before.has(k));
+  }
+
+  /**
+   * Leaves the deck for `href` only after the outbox has sent everything and
+   * heard back. WHY: a link fetches the next page before the deck unmounts,
+   * so an edit form would load the place as it was before an approval and
+   * could save the old value over it.
+   */
+  const leaveTo: LeaveTo = (href, e) => {
+    // A new tab or window keeps this page and its outbox alive: leave those to the browser.
+    if (e && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) return;
+    e?.preventDefault();
+    // An open reason box holds a reject out of the outbox: send it first (the typed reason kept, an empty box a plain reject).
+    if (reasonRef.current) finishReason(true);
+    void settledClean().then((ok) => {
+      if (ok) router.push(href);
+    });
+  };
+
   function close() {
     if (closing.current) return;
     closing.current = true;
-    // An open reason box still holds a reject: send it plain, as Cancel would.
-    if (reasonRef.current) decide(reasonRef.current.action);
-    void settle().then(onShowAll);
+    // An open reason box still holds a reject: send it plain, as Cancel would
+    // (and close the box, so a failed send can bring its card back).
+    if (reasonRef.current) cancelReason();
+    void settledClean().then((ok) => {
+      if (ok) return onShowAll();
+      closing.current = false;
+      // A close the browser made itself (see the dialog's close listener) already hid the dialog: show it again.
+      const dialog = dialogRef.current;
+      if (dialog && !dialog.open) dialog.showModal();
+    });
   }
 
   const closeRef = useRef(close);
@@ -759,7 +772,7 @@ export default function ReviewQueue({ groups, hasFilters, onClearFilters, onShow
       });
       const a = arrival.current;
       arrival.current = null;
-      if (reducedMotion()) {
+      if (prefersReducedMotion()) {
         // Reduced motion: no tilt, no fly-in; the card fades in.
         el.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
       } else if (a && a.key === top?.key) {

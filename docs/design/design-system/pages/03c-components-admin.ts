@@ -761,7 +761,7 @@ const deck = (o: DeckOpt) => `<div class="pa-deck">
   <div class="dk-prog"><span style="transform:scaleX(${o.prog ?? 0.25})"></span></div>
   <div class="dk-stage"><div class="dk-peek dk-p2"></div><div class="dk-peek dk-p1"></div>${o.done ? `<div class="pa-empty dk-dn"><p>Nothing left to review.</p><p>9 approved · 3 rejected</p><button type="button" class="pa-bs">Back to Places</button></div>` : deckCard(o)}</div>
   <div class="dk-bar">${o.reason
-    ? `<div class="dk-rs"><label class="pa-clab">Reason <span style="font-weight:400;text-transform:none;letter-spacing:normal">(optional, for your own notes)</span></label><textarea class="pa-in" rows="2">Wrong place</textarea><div class="pa-btns" style="margin-top:8px"><button type="button" class="pa-bs">Cancel</button><button type="button" class="pa-bd">Save</button></div></div>`
+    ? `<div class="dk-rs"><label class="pa-clab">Reason <span style="font-weight:400;text-transform:none;letter-spacing:normal">(optional, for your own notes)</span></label><textarea class="pa-in" rows="2">Wrong place</textarea><div class="pa-btns" style="margin-top:8px"><button type="button" class="pa-bs">No reason</button><button type="button" class="pa-bp">Save reason</button></div></div>`
     : `<div class="dk-st">${o.status ?? '<span class="dk-h">Swipe right to approve, left to reject</span>'}</div>
     ${o.done ? "" : `<div class="dk-bt"><button type="button" class="pa-bs">Reject</button><button type="button" class="pa-tl">Skip</button><button type="button" class="${o.danger ? "pa-bd" : "pa-bp"}">${o.yes ?? "Approve"}</button></div>`}`}</div>
 </div>`;
@@ -806,7 +806,7 @@ const deckEntry = entry({
     "The yes button says what it does: Approve, Approve rename, Archive, Restore, Add as draft, Same place, Mark checked, Done, Fix link, Open form.",
     "A refused swipe says why and what to do: Archive takes a place off the map. Use the Archive button. This one opens another page. Use the Fix link button. This one can only be rejected.",
     "Whole-listing words, one line each: Comes off the map. New place, added as a draft. New place, suggested by a visitor. Goes back on the map. A check-only item: Nothing changes but the checked date.",
-    "The status line reads like the decision: Approved · New phone number, then Undo. Rejected with a reason after Save. The hint before the first decision: Swipe right to approve, left to reject.",
+    "The status line reads like the decision: Approved · New phone number, then Undo. Rejected with a reason after Save reason. The hint before the first decision: Swipe right to approve, left to reject.",
     "Empty and done: Nothing left to review. 9 approved · 3 rejected. No places match your search or filters. Nothing to review. Always Back to Places.",
   ],
   everyone: [

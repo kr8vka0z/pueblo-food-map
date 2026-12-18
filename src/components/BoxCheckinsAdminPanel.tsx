@@ -107,8 +107,10 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
         const kindId = `${idPrefix}-${row.id}-kind`;
         const dateId = `${idPrefix}-${row.id}-date`;
         return (
-          <li key={row.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
+          // #992 D2-16: the button at the row's right end at every width; a
+          // full-width Hide under each check-in outweighed the check-in on a phone.
+          <li key={row.id} className="flex items-start justify-between gap-3 py-3">
+            <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--color-ink-700)]">
                 <span id={kindId}>{KIND_LABEL[row.kind]}</span>
                 {row.kind === "problem" && <span className={`ml-2 ${tagClass("attention")}`}>Admin only</span>}

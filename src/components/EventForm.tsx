@@ -319,13 +319,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
   const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => {
     setValues((p) => ({ ...p, [key]: value }));
     const errKey = EVENT_FIELD_ERROR_KEY[key];
-    if (errKey) {
-      setErrors((p) => {
-        const clearEnds = key === "startsLocal" && p.ends_at !== undefined;
-        if (!p[errKey] && !clearEnds) return p;
-        return { ...p, [errKey]: undefined, ...(clearEnds ? { ends_at: undefined } : {}) };
-      });
-    }
+    if (errKey) setErrors((p) => ({ ...p, [errKey]: undefined, ...(key === "startsLocal" && { ends_at: undefined }) }));
   };
   const showCancelNote = cancelling || status === "cancelled";
   const pickedVenue = venues.find((x) => x.id === values.venueId);
@@ -781,7 +775,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
                 // Dropping lat/lng on edit: old coordinates must not outlive the address they belonged to.
                 onChange={(e) => {
                   setValues((p) => ({ ...p, address: e.target.value, lat: "", lng: "" }));
-                  setErrors((prev) => (prev.place ? { ...prev, place: undefined } : prev));
+                  setErrors((p) => ({ ...p, place: undefined }));
                   setGeo({ state: "idle", message: "", options: [] });
                 }}
                 maxLength={FIELD_LIMITS.SUGGEST_ADDRESS}

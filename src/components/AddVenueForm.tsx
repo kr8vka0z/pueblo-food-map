@@ -560,13 +560,7 @@ export default function AddVenueForm({
   }
 
   function clearFieldError(field: FieldErrorKey | undefined) {
-    if (!field) return;
-    setErrors((prev) => {
-      if (!prev[field]) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
+    if (field) setErrors((p) => ({ ...p, [field]: undefined }));
   }
 
   function setField<K extends keyof AddVenueFormValues>(key: K, value: AddVenueFormValues[K]) {

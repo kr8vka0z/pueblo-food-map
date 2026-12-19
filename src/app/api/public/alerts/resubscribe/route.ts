@@ -13,6 +13,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCloudflareContext } from "@/lib/cloudflareContext";
 import { resubscribeByToken } from "@/lib/boxAlerts";
+import { parseJsonObjectBody } from "@/lib/publicRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -21,17 +22,8 @@ interface ResubscribePayload {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const ct = req.headers.get("content-type") ?? "";
-  if (!ct.includes("application/json")) {
-    return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
-  }
-
-  let body: ResubscribePayload;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
-  }
+  const body = await parseJsonObjectBody<ResubscribePayload>(req);
+  if (body instanceof NextResponse) return body;
 
   const token = typeof body.token === "string" ? body.token.trim() : "";
   if (!token) {

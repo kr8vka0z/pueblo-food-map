@@ -18,6 +18,8 @@
 
 // ─── D1 row shapes ──────────────────────────────────────────────────────────
 
+import { chunkArray, D1_MAX_BOUND_PARAMS } from "@/lib/d1";
+
 /** Mirrors migrations/0009_box_photos.sql's `box_photos` table exactly. */
 export interface BoxPhotoRow {
   id: number;
@@ -64,17 +66,12 @@ export const MAX_HISTORY_PHOTOS = 24;
 // ─── SQL ────────────────────────────────────────────────────────────────────
 
 /**
- * One APPROVED photo per venue — the MOST RECENT one — for N venues in a
- * single query, not N+1 (same "batched IN(...) query" convention
- * blessingBoxes.ts's loadVisibleCheckinsForVenues already established for
- * check-ins). ROW_NUMBER() OVER (PARTITION BY venue_id ...) picks exactly
- * one row per venue; `id DESC` breaks a same-millisecond tie deterministically,
- * same reasoning box_checkins' own queries use `created_at DESC, id DESC`.
- *
- * ponytail: unchunked, so this hits D1's ~100-bound-param ceiling
- * (src/lib/d1.ts, D1_MAX_BOUND_PARAMS) past 100 boxes — fine at Pueblo's real
- * box count, and loadLatestPhotosBestEffort catches the failure; chunk with
- * chunkArray if the box count gets there.
+ * One APPROVED photo per venue — the MOST RECENT one — per chunk of up to
+ * D1_MAX_BOUND_PARAMS venues, not N+1 (same "batched IN(...) query" convention
+ * blessingBoxes.ts's loadVisibleCheckinsForVenues uses for check-ins).
+ * ROW_NUMBER() OVER (PARTITION BY venue_id ...) picks exactly one row per
+ * venue; `id DESC` breaks a same-millisecond tie deterministically, same
+ * reasoning box_checkins' own queries use `created_at DESC, id DESC`.
  */
 function selectLatestApprovedPhotosForVenuesSql(count: number): string {
   const placeholders = Array(count).fill("?").join(", ");
@@ -130,7 +127,12 @@ interface LatestPhotoRow {
   created_at: string;
 }
 
-/** Batched "most recent approved photo per box" for the public list endpoint — one query for every box, not N+1. Empty input returns an empty map without touching D1. */
+/**
+ * Batched "most recent approved photo per box" for the public list endpoint —
+ * chunked at D1_MAX_BOUND_PARAMS so passing 100 live boxes does not trip D1's
+ * bound-parameter ceiling and silently drop every photo. Empty input returns
+ * an empty map without touching D1.
+ */
 export async function loadLatestApprovedPhotosForVenues(
   db: D1Database,
   venueIds: string[],
@@ -138,13 +140,15 @@ export async function loadLatestApprovedPhotosForVenues(
   const byVenue = new Map<string, PublicBoxPhoto>();
   if (venueIds.length === 0) return byVenue;
 
-  const result = await db
-    .prepare(selectLatestApprovedPhotosForVenuesSql(venueIds.length))
-    .bind(...venueIds)
-    .all<LatestPhotoRow>();
+  for (const batch of chunkArray(venueIds, D1_MAX_BOUND_PARAMS)) {
+    const result = await db
+      .prepare(selectLatestApprovedPhotosForVenuesSql(batch.length))
+      .bind(...batch)
+      .all<LatestPhotoRow>();
 
-  for (const row of result.results ?? []) {
-    byVenue.set(row.venue_id, { id: row.id, createdAt: row.created_at });
+    for (const row of result.results ?? []) {
+      byVenue.set(row.venue_id, { id: row.id, createdAt: row.created_at });
+    }
   }
   return byVenue;
 }

@@ -37,6 +37,7 @@ import {
 } from "@/lib/boxAdopters";
 import { confirmSubscription, findSubscriptionByConfirmToken, isSubscriptionConfirmTokenValid } from "@/lib/boxAlerts";
 import { logFormFailure } from "@/lib/logger";
+import { parseJsonObjectBody } from "@/lib/publicRequest";
 
 export const dynamic = "force-dynamic";
 
@@ -45,17 +46,8 @@ interface ConfirmPayload {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const ct = req.headers.get("content-type") ?? "";
-  if (!ct.includes("application/json")) {
-    return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
-  }
-
-  let body: ConfirmPayload;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
-  }
+  const body = await parseJsonObjectBody<ConfirmPayload>(req);
+  if (body instanceof NextResponse) return body;
 
   const token = typeof body.token === "string" ? body.token.trim() : "";
   if (!token) {

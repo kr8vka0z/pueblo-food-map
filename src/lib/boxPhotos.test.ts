@@ -14,6 +14,7 @@ import {
   loadLatestApprovedPhotosForVenues,
   loadReviewQueue,
 } from "@/lib/boxPhotos";
+import { D1_MAX_BOUND_PARAMS } from "@/lib/d1";
 
 describe("loadLatestApprovedPhotosForVenues", () => {
   test("empty id list short-circuits to an empty map without querying", async () => {
@@ -38,6 +39,41 @@ describe("loadLatestApprovedPhotosForVenues", () => {
     const map = await loadLatestApprovedPhotosForVenues(db, ["a", "b"]);
     expect(map.get("a")).toEqual({ id: 1, createdAt: "2026-09-18T10:00:00.000Z" });
     expect(map.get("b")).toEqual({ id: 2, createdAt: "2026-09-18T11:00:00.000Z" });
+  });
+
+  test("chunks more than 100 venue ids into D1-sized batches so every box's photo loads", async () => {
+    const venueIds = Array.from({ length: D1_MAX_BOUND_PARAMS + 5 }, (_, i) => `box-${i}`);
+    const boundArgsPerCall: string[][] = [];
+    const db = {
+      prepare: () => ({
+        bind: (...args: string[]) => {
+          if (args.length > D1_MAX_BOUND_PARAMS) throw new Error("D1_ERROR: too many SQL variables");
+          boundArgsPerCall.push(args);
+          return {
+            all: async () => ({
+              results: args.map((venueId) => {
+                const idx = Number(venueId.slice(4));
+                return { id: idx + 1, venue_id: venueId, created_at: "2026-11-01T00:00:00.000Z" };
+              }),
+            }),
+          };
+        },
+      }),
+    } as unknown as D1Database;
+
+    const map = await loadLatestApprovedPhotosForVenues(db, venueIds);
+
+    expect(boundArgsPerCall.map((a) => a.length)).toEqual([D1_MAX_BOUND_PARAMS, 5]);
+    expect(map.size).toBe(venueIds.length);
+    expect(map.get("box-0")).toEqual({ id: 1, createdAt: "2026-11-01T00:00:00.000Z" });
+    expect(map.get(`box-${D1_MAX_BOUND_PARAMS}`)).toEqual({
+      id: D1_MAX_BOUND_PARAMS + 1,
+      createdAt: "2026-11-01T00:00:00.000Z",
+    });
+    expect(map.get(`box-${venueIds.length - 1}`)).toEqual({
+      id: venueIds.length,
+      createdAt: "2026-11-01T00:00:00.000Z",
+    });
   });
 });
 

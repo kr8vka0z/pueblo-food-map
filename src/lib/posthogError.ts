@@ -197,8 +197,3 @@ export function installConsoleErrorCapture(): void {
     reportError(errorFromConsoleArgs(args), { source: "console" });
   };
 }
-
-/** Test-only reset of per-isolate counter. */
-export function _resetPostHogErrorCounterForTest(): void {
-  sentThisIsolate = 0;
-}

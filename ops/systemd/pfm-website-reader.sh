@@ -37,7 +37,7 @@ case "${1:-}" in
     ;;
   run)
     cd "$checkout"
-    exec ./node_modules/.bin/tsx scripts/refresh-ingest.ts --db-mode remote --only website
+    exec bun scripts/refresh-ingest.ts --db-mode remote --only website
     ;;
   *)
     echo "usage: $0 prepare|run" >&2

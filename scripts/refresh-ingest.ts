@@ -50,7 +50,7 @@
  * same way, under actor `refresh-pipeline-ai` (proposalSql.ts).
  *
  * WHY shell out to `wrangler d1 execute` instead of a D1Database binding:
- * this runs as a plain Node process (GitHub Actions runner or a local
+ * this runs as a plain CLI process (GitHub Actions runner or a local
  * terminal), not inside a Cloudflare Worker — there's no binding to inject.
  * wrangler reads the CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID env vars.
  * In the workflow, refresh-proposals.yml fills CLOUDFLARE_API_TOKEN from the
@@ -58,9 +58,9 @@
  * token (AGENTS.md "Secrets").
  *
  * Usage:
- *   npx tsx scripts/refresh-ingest.ts --db-mode local    # local D1 (npm run preview's Miniflare SQLite)
- *   npx tsx scripts/refresh-ingest.ts --db-mode staging  # pueblo-food-map-admin-staging (dev.pueblofoodmap.com's database)
- *   npx tsx scripts/refresh-ingest.ts --db-mode remote   # PRODUCTION D1 — only ever run by the real workflow
+ *   bun scripts/refresh-ingest.ts --db-mode local    # local D1 (bun run preview's Miniflare SQLite)
+ *   bun scripts/refresh-ingest.ts --db-mode staging  # pueblo-food-map-admin-staging (dev.pueblofoodmap.com's database)
+ *   bun scripts/refresh-ingest.ts --db-mode remote   # PRODUCTION D1 — only ever run by the real workflow
  *   ... --only website   # the venue website reader alone (server timer only, ops/systemd/; see parseFlags)
  *   ... --only snap_wic  # the monthly SNAP + WIC list check alone (refresh-snap-wic.yml)
  *
@@ -147,8 +147,8 @@ const WRANGLER_SECRETS: Record<string, string> = process.env.PFM_SECRETS_FILE ? 
 const WRANGLER_ENV: NodeJS.ProcessEnv = { ...process.env, ...WRANGLER_SECRETS };
 import { createTriageSession, runTriagePass, USD_PER_INPUT_TOKEN } from "./refresh/triage";
 
-// WHY import.meta.url: package.json is `"type": "module"` (vinext), so tsx runs this as ESM, where `__dirname` is
-// undefined. Same pattern as the other seed/load scripts.
+// WHY import.meta.url: package.json is `"type": "module"` (vinext), so ESM has no bare `__dirname`
+// (incident-2026-10-26-refresh-esm-dirname.test.ts enforces explicit declaration).
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..");
 // wrangler.jsonc's two D1 bindings, keyed by --db-mode. `local` and `remote`
@@ -172,13 +172,13 @@ const DATABASE_NAMES = {
 } as const;
 const LINK_HEALTH_DELAY_MS = 500; // politeness — same order of magnitude as scrape-plentiful.py's DETAIL_SLEEP
 
-// Invoke wrangler's own JS entrypoint via `node`, not `npx wrangler` —
+// Invoke wrangler's own JS entrypoint via `process.execPath`, not `npx wrangler` —
 // execFileSync resolves a bare command against PATH with no shell, which
 // breaks on Windows for `npx` (a `.cmd` shim); the `shell: true` escape
 // hatch was tried and reverted (Node's own docs: shell:true does NOT escape
 // array args, it just concatenates them, which silently tore this file's
 // quoted SQL strings apart word-by-word). `process.execPath` is the exact
-// node binary already running this script — resolving wrangler's real bin
+// runtime binary already running this script — resolving wrangler's real bin
 // file directly sidesteps PATH/shell/.cmd entirely, identically on Windows
 // and Linux.
 const WRANGLER_BIN = join(REPO_ROOT, "node_modules", "wrangler", "bin", "wrangler.js");
@@ -220,7 +220,7 @@ function parseDbMode(argv: string[]): DbMode {
   const idx = argv.indexOf("--db-mode");
   const value = idx >= 0 ? argv[idx + 1] : undefined;
   if (value !== "local" && value !== "remote" && value !== "staging") {
-    console.error('FATAL: --db-mode <local|remote|staging> is required (e.g. "npx tsx scripts/refresh-ingest.ts --db-mode local").');
+    console.error('FATAL: --db-mode <local|remote|staging> is required (e.g. "bun scripts/refresh-ingest.ts --db-mode local").');
     process.exit(1);
   }
   return value;

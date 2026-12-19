@@ -42,7 +42,7 @@ Run locally the same way CI does (targets Miniflare's local D1, not
 production):
 
 ```
-bunx tsx scripts/refresh-ingest.ts --db-mode local
+bun scripts/refresh-ingest.ts --db-mode local
 ```
 
 Watch only the Care and Share reader, writing nothing (reads the live API
@@ -50,7 +50,7 @@ at its slow pace, diffs against the chosen database, prints every match and
 change):
 
 ```
-bunx tsx scripts/refresh-ingest.ts --db-mode local --only care_and_share --dry-run
+bun scripts/refresh-ingest.ts --db-mode local --only care_and_share --dry-run
 ```
 
 ## SNAP and WIC list check — monthly (`refresh-snap-wic.yml`)
@@ -63,7 +63,7 @@ KML (two requests), and writes `usda_snap` / `cdphe_wic` review cards. Watch
 it without writing (live lists, your chosen database):
 
 ```
-bunx tsx scripts/refresh-ingest.ts --db-mode local --only snap_wic --dry-run
+bun scripts/refresh-ingest.ts --db-mode local --only snap_wic --dry-run
 ```
 
 A local database needs migrations and venue rows first:
@@ -81,7 +81,7 @@ Food Project gardens page (live HTTP, public addresses only, one site every
 target database. Watch it without writing (real pages, real Gemini):
 
 ```
-bunx tsx scripts/refresh-ingest.ts --db-mode local --only website --dry-run
+bun scripts/refresh-ingest.ts --db-mode local --only website --dry-run
 ```
 
 `PFM_GEMINI_MODEL` overrides the model (default `gemini-3.8-flash-medium`: Argon's quota is small and shared with other work);
@@ -100,7 +100,7 @@ header, and AGENTS.md's "Automated venue-refresh pipeline" bullet on
   No `requirements.txt` for this one dependency (ponytail rung 2/3, per
   `scrape-plentiful.py`'s own note) — install it by hand before running
   `scrape-plentiful.py` or the ingest pair locally.
-- **Bun / Node:** `bunx tsx` (a pinned devDependency — `bun install --frozen-lockfile` first; Node 22 is still required for `wrangler`).
+- **Bun / Node:** `bun` (1.4.4, runs TypeScript scripts directly; `bun install --frozen-lockfile` first; Node 22 is still required for `wrangler`).
 
 ### Self-checks (no network, run after touching the parsers)
 

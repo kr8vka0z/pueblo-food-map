@@ -129,8 +129,3 @@ export function installConsoleLogCopy(): void {
     };
   }
 }
-
-/** Test-only reset of per-isolate counter. */
-export function _resetPostHogLogCounterForTest(): void {
-  sentThisIsolate = 0;
-}

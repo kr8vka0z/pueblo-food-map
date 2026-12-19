@@ -101,7 +101,7 @@ This is `.github/workflows/refresh-proposals.yml` (weekly). The mechanism is des
 ## Code gotchas
 
 - **Lockfile writes use Bun 1.4.4:** `bun.lock` (`lockfileVersion: 3` due to nested `overrides`) is managed by Bun 1.4.4, pinned in `package.json`'s `packageManager` and every workflow's `oven-sh/setup-bun` step. CI runs `bun install --frozen-lockfile`. Bumping an exact-pinned package by hand: `bun add --exact --lockfile-only --ignore-scripts <package>@<version>` (without `--exact`, Bun rewrites the pin as a caret range).
-- **Tests & preflight:** run `bun run preflight` before pushing (`oxlint` + `check-banned`, `tsgo`, `design:drift`, and `vitest run --changed origin/dev`; `lint:eslint` and `typecheck:tsc` remain available). Mock `react-map-gl/mapbox`, because jsdom has no WebGL. Vitest runs `.test.tsx` (except files with a `// @vitest-environment node` docblock) and `JSDOM_TS_TESTS` in `vitest.config.mts` under `jsdom`, and all other `.test.ts`/`.test.mjs` files under `node`.
+- **Tests & preflight:** run `bun run preflight` before pushing (`oxlint` + `check-banned`, `tsgo`, `design:drift`, and `vitest run --changed origin/dev`; `typecheck:tsc` remains available). Mock `react-map-gl/mapbox`, because jsdom has no WebGL. Vitest runs `.test.tsx` (except files with a `// @vitest-environment node` docblock) and `JSDOM_TS_TESTS` in `vitest.config.mts` under `jsdom`, and all other `.test.ts`/`.test.mjs` files under `node`.
 - **Page metadata:** use `buildPageMetadata` (`src/lib/site.ts`), never a raw per-page `metadata` literal, which drops the inherited OG image.
 - **JSON-LD:** always go through `serializeJsonLd`, which escapes `<`; a raw `JSON.stringify` lets `</script>` break out of the tag.
 - **Blessing Boxes:**

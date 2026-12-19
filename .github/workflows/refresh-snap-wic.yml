@@ -46,9 +46,9 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      # --db-mode remote is PRODUCTION. Local binary directly: never fetch tsx
-      # from the registry inside a job holding a D1-write token (refresh-proposals.yml's note).
-      - run: ./node_modules/.bin/tsx scripts/refresh-ingest.ts --db-mode remote --only snap_wic
+      # --db-mode remote is PRODUCTION. Pinned Bun directly — no registry fetch
+      # inside a job holding a D1-write token (refresh-proposals.yml's note).
+      - run: bun scripts/refresh-ingest.ts --db-mode remote --only snap_wic
         timeout-minutes: 10
       # Same alert as the weekly refresh (refresh-proposals.yml has the WHY):
       # the n8n webhook sends one fixed "refresh failed" message with this

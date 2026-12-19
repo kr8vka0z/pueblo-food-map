@@ -2,6 +2,7 @@
   "name": "pueblo-food-map",
   "version": "1.5.2",
   "private": true,
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -9,12 +10,12 @@
     "lint:eslint": "eslint && node scripts/check-banned.mjs",
     "typecheck": "tsgo --noEmit",
     "typecheck:tsc": "tsc --noEmit",
-    "preflight": "npm run lint && npm run typecheck && npm run design:drift && vitest run --changed origin/dev --passWithNoTests",
+    "preflight": "bun run lint && bun run typecheck && bun run design:drift && vitest run --changed origin/dev --passWithNoTests",
     "test": "vitest",
     "test:ci": "vitest run",
     "test:coverage": "vitest run --coverage",
     "preview": "vite build && vite preview --port 8788 --strictPort",
-    "design:lint": "npx designmd lint DESIGN.md",
+    "design:lint": "designmd lint DESIGN.md",
     "design:drift": "node scripts/check-design-drift.mjs"
   },
   "dependencies": {

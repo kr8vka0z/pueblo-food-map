@@ -1,40 +1,40 @@
 #!/usr/bin/env bash
-# audit-fix.sh — the work of .github/workflows/security-fix.yml (daily): patch what `npm audit` can patch
-# in package-lock.json, ship it as an auto-merging PR into dev, and keep ONE open issue while dev's own
-# lockfile fails the required "Dependency CVE Audit" check. Tests: audit-fix.test.mjs.
+# audit-fix.sh — the work of .github/workflows/security-fix.yml (daily): when dev's production
+# dependencies fail the required "Dependency CVE Audit" check, patch what `bun audit fix` can patch
+# in bun.lock, ship it as an auto-merging PR into dev, and keep ONE open issue while dev's own
+# lockfile stays red. Tests: audit-fix.test.mjs.
 # Env: GH_TOKEN (App token: push, PR, auto-merge), ISSUE_TOKEN (issues only), GITHUB_REPOSITORY.
 #
-# WHY every lockfile WRITE uses npm 11: Node 22's bundled npm 10 flags ~150 production-reachable packages
-# `"dev": true`, which hides them from `npm audit --omit=dev` (#752, repaired in #753). READS
-# (`npm audit`) use the bundled npm, exactly as CI does.
-#
-# State machine ("gate" = `npm audit --audit-level=high --omit=dev`, the required check):
-#   fix changes a version AND gate passes on the fixed lockfile -> ship a PR, arm auto-merge
-#   fix changes a version but gate still fails                  -> ship NOTHING (see below)
-#   nothing changes                                             -> nothing to ship
+# State machine ("gate" = scripts/security/audit-prod.mjs, the required check):
+#   dev passes gate                                             -> nothing to ship; close stale PR/issue
+#   dev fails gate, fix changes bun.lock AND gate now passes    -> ship a PR, arm auto-merge
+#   dev fails gate, fix changes bun.lock but gate still fails   -> ship NOTHING (see below)
+#   dev fails gate, nothing changes                             -> nothing to ship; open/update issue
 # Whatever was open and is no longer wanted gets closed. The issue follows dev's OWN lockfile.
 set -euo pipefail
 : "${GH_TOKEN:?}" "${ISSUE_TOKEN:?}" "${GITHUB_REPOSITORY:?}"
 
-# Exact pin on purpose: registry-fetched code runs here beside a repo-write token, and a published version
-# is immutable. Bump by hand (also in the issue recipe below): Dependabot cannot see a version in a script.
-NPM=npm@11.21.0
+MIN_RELEASE_AGE=259200 # 3 days in seconds (publish-then-yank / hijacked release buffer)
 BRANCH=fix/security-advisories
 TITLE='fix(deps): patch security advisories (automated)'
 ISSUE_TITLE='Security check is failing and cannot be fixed automatically'
 tmp=$(mktemp -d)
-cp package-lock.json "$tmp/before.json"
+trap 'rm -rf "$tmp"' EXIT
 
-# --omit=dev: repair what the required check audits (production dependencies). A build-tool bump bundled
-#   into the same PR could break lint/build and block the production fix; the weekly Dependabot version
-#   updates handle build tools.
-# --min-release-age=3: never lock a version published in the last 3 days (publish-then-yank, hijacked
-#   releases). `audit fix` otherwise takes the newest in-range version and this PR merges with no human.
-#   npm warns on stderr when it holds a fix back; those lines go into the issue.
-# Exits 1 while any advisory stays unfixed (dev-only ones always do), so its exit code means nothing.
-npx -y "$NPM" audit fix --package-lock-only --ignore-scripts --omit=dev --min-release-age=3 2> "$tmp/fix.err" || true
-cat "$tmp/fix.err" >&2
-held=$(grep -i 'release-age' "$tmp/fix.err" || true)
+# Both dev and post-fix checks go through audit-prod.mjs, the same gate CI runs (its ignore list of
+# build-only advisories included), so this job never disagrees with the required check.
+# Exit 0 = clean, 1 = high/critical prod advisories printed on stdout, 2 = audit error (red run).
+audit_prod="$(cd "$(dirname "$0")" && pwd)/audit-prod.mjs"
+run_gate() {
+  local __var=$1 out rc=0
+  out=$(node "$audit_prod") || rc=$?
+  if [ "$rc" -eq 2 ] || { [ "$rc" -ne 0 ] && [ -z "$out" ]; }; then
+    echo "bun audit failed without naming a high or critical package" >&2
+    exit 1
+  fi
+  printf -v "$__var" '%s' "$out"
+  return "$rc"
+}
 
 # Only a same-repo PR may ever be reused: `--head` matches the branch NAME, so a fork PR from a branch called
 # like ours would otherwise be adopted and have auto-merge armed on it by the App token.
@@ -45,61 +45,81 @@ pr=${open% *}
 armed=${open#* }
 pr_at_start=$pr
 
-# One table row per package whose version differs.
-jq -rn --slurpfile a "$tmp/before.json" --slurpfile b package-lock.json '
-  $a[0].packages as $x | $b[0].packages as $y
-  | ([$x, $y] | map(keys) | add | unique)[]
-  | select($x[.].version != $y[.].version)
-  | "| \(sub("^.*node_modules/"; "")) | \($x[.].version // "-") | \($y[.].version // "-") |"' > "$tmp/rows.md"
-cp package-lock.json "$tmp/after.json"
-
-# Booleans are the strings true/false, run as commands. `named` exits non-zero when npm audit fails
-# without naming a high or critical package (registry down?): a red run, not a finding.
-# Both go through audit-prod.mjs, the same gate CI runs (its ignore list of build-only advisories included),
-# so this job never disagrees with the required check.
-audit_prod="$(cd "$(dirname "$0")" && pwd)/audit-prod.mjs"
-gate() { node "$audit_prod" > /dev/null; }
-named() {
-  local l
-  l=$(node "$audit_prod") || true
-  [ -n "$l" ] || { echo "npm audit failed without naming a high or critical package" >&2; exit 1; }
-  printf '%s' "$l"
-}
-changed=false; [ ! -s "$tmp/rows.md" ] || changed=true
-gate_fixed=false; ! gate || gate_fixed=true
-still=
-if $changed; then
-  $gate_fixed || still=$(named)
-  cp "$tmp/before.json" package-lock.json # audit dev's own lockfile
-  gate_dev=false; ! gate || gate_dev=true
+dev_list=
+if run_gate dev_list; then
+  gate_dev=true
 else
-  gate_dev=$gate_fixed # nothing changed: the same lockfile, the same answer
+  gate_dev=false
 fi
-dev_list=; $gate_dev || dev_list=$(named)
+
+changed=false
+gate_fixed=$gate_dev
+still=
+held=
+
+# Run `bun audit fix` only when dev's production gate is red: unlike npm's `--omit=dev`, Bun's
+# `audit fix` also upgrades dev-only packages, so skipping it while prod is clean keeps build-tool
+# updates in Monday's Dependabot PRs instead of churning them daily.
+if ! $gate_dev; then
+  cp bun.lock "$tmp/before.lock"
+  # --lockfile-only --ignore-scripts: never install packages or run postinstall scripts beside a
+  #   repo-write token.
+  # --minimum-release-age=259200: never lock a version published in the last 3 days, because this
+  #   PR merges with no human. Bun notes held-back packages on stdout/stderr; those lines go into
+  #   the issue.
+  # Exits 1 while any advisory stays unfixed (dev-only ones often do), so its exit code means nothing.
+  bun audit fix --lockfile-only --ignore-scripts --minimum-release-age="$MIN_RELEASE_AGE" > "$tmp/fix.out" 2>&1 || true
+  cat "$tmp/fix.out" >&2
+  held=$(grep -i 'release-age' "$tmp/fix.out" || true)
+
+  # One table row per lockfile package whose resolved version differs. bun.lock is JSONC (trailing
+  # commas), so strip trailing commas outside string literals before JSON.parse.
+  node -e '
+    const fs = require("node:fs");
+    const parse = (p) => JSON.parse(fs.readFileSync(p, "utf8").replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (m, c) => c ?? m)).packages ?? {};
+    const ver = (entry) => {
+      const s = Array.isArray(entry) ? String(entry[0] ?? "") : "";
+      const i = s.lastIndexOf("@");
+      return i > 0 ? s.slice(i + 1) : "";
+    };
+    const a = parse(process.argv[1]), b = parse(process.argv[2]);
+    for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+      const va = ver(a[k]), vb = ver(b[k]);
+      if (va !== vb) console.log(`| ${k} | ${va || "-"} | ${vb || "-"} |`);
+    }
+  ' "$tmp/before.lock" bun.lock > "$tmp/rows.md"
+
+  [ ! -s "$tmp/rows.md" ] || changed=true
+  if $changed; then
+    if run_gate still; then
+      gate_fixed=true
+    else
+      gate_fixed=false
+    fi
+  fi
+fi
 
 created=false stuck_pr=
 if $changed && $gate_fixed; then
-  cp "$tmp/after.json" package-lock.json
-  [ "$(git status --porcelain)" = " M package-lock.json" ] || {
-    echo "Expected only package-lock.json to change; got:" >&2; git status --porcelain >&2; exit 1; }
-  # No "dev": true guard here (the #752 regression): a repo-wide CI check covers it.
+  [ "$(git status --porcelain)" = " M bun.lock" ] || {
+    echo "Expected only bun.lock to change; got:" >&2; git status --porcelain >&2; exit 1; }
   # The push below carries a repo-write token, so prove it still goes to this repo.
   bash scripts/release/check-push-target.sh "$GITHUB_REPOSITORY"
 
   git config user.name "pueblo-release-bot"
   git config user.email "pueblo-release-bot@users.noreply.github.com"
   git switch -C "$BRANCH"
-  git add package-lock.json
+  git add bun.lock
   git commit -q -m "$TITLE"
   # One fixed branch, recreated from current dev each run: a stale or conflicted PR heals itself next run.
   git push -q --force origin "$BRANCH"
 
   if [ -z "$pr" ]; then
     {
-      echo "Automated fix for known security advisories in production dependencies. Only \`package-lock.json\` changed; \`package.json\` is unchanged."
+      echo "Automated fix for known security advisories in production dependencies. Only \`bun.lock\` changed; \`package.json\` is unchanged."
       printf '\n| package | before | after |\n|---|---|---|\n'
       cat "$tmp/rows.md"
-      printf '\nMade with `npx -y %s audit fix --package-lock-only --ignore-scripts --omit=dev --min-release-age=3`.\n' "$NPM"
+      printf '\nMade with `bun audit fix --lockfile-only --ignore-scripts --minimum-release-age=%s`.\n' "$MIN_RELEASE_AGE"
     } > "$tmp/body.md"
     pr=$(gh pr create --base dev --head "$BRANCH" --title "$TITLE" --body-file "$tmp/body.md")
     created=true armed=false
@@ -113,7 +133,7 @@ else
   # A fix that cannot turn the gate green is not shipped. While the check is red on dev, nothing can merge
   # unless that one PR makes it green, so a partial fix PR could never land, and a hand-made bump PR would
   # stay red on the in-range advisory: a deadlock.
-  cp "$tmp/before.json" package-lock.json # also drops metadata-only churn
+  [ ! -f "$tmp/before.lock" ] || cp "$tmp/before.lock" bun.lock # also drops metadata-only churn
   reason='dev needs no automatic fix any more.'
   ! $changed || reason='this fix alone would not make the security check pass, so it could never merge (see the open issue).'
   [ -z "$pr" ] || gh pr close "$pr" --delete-branch --comment "Closing automatically: $reason"
@@ -133,10 +153,10 @@ else
     if $changed && ! $gate_fixed; then
       printf '\nThe automatic fixer can update these packages, but the job did not open a pull request because the check would still fail afterwards:\n\n| package | before | after |\n|---|---|---|\n%s\n\nStill failing after those updates:\n\n%s\n' "$(cat "$tmp/rows.md")" "$still"
     fi
-    [ -z "$held" ] || printf '\nSome fixes were held back because the fixed version is less than 3 days old (a safety delay against hijacked releases). The job picks them up by itself once they are 3 days old. For an urgent hand fix, add `--min-release-age-exclude=<package>` to the commands below.\n\n```\n%s\n```\n' "$held"
+    [ -z "$held" ] || printf '\nSome fixes were held back because the fixed version is less than 3 days old (a safety delay against hijacked releases). The job picks them up by itself once they are 3 days old. For an urgent hand fix, add `--minimum-release-age-excludes=<package>` to the commands below.\n\n```\n%s\n```\n' "$held"
     # Not said when a fix PR is merely stuck: then the cause is that PR's failing checks, not a pin.
     [ -n "$stuck_pr" ] || printf '\n%s\n' "The usual cause is a package pinned to an exact version in package.json, which the automatic fixer cannot touch. Monday's Dependabot version update normally bumps it."
-    printf '\nTo fix it by hand, make both changes in ONE pull request into `dev`, from a new branch (never push to `%s`: the job owns it and overwrites it every run). `--save-exact` matters: without it npm turns an exact pin into a range.\n\n```\nnpx -y %s install --save-exact --package-lock-only --ignore-scripts <package>@<fixed version>\nnpx -y %s audit fix --package-lock-only --ignore-scripts --omit=dev\n```\n' "$BRANCH" "$NPM" "$NPM"
+    printf '\nTo fix it by hand, make both changes in ONE pull request into `dev`, from a new branch (never push to `%s`: the job owns it and overwrites it every run). `--exact` matters: without it Bun turns an exact pin into a range.\n\n```\nbun add --exact --lockfile-only --ignore-scripts <package>@<fixed version>\nbun audit fix --lockfile-only --ignore-scripts\n```\n' "$BRANCH"
     printf '\nLast checked: %s. This issue closes itself when the check passes again.\n' "$(date -u +%F)"
   } > "$tmp/issue.md"
   # Exit 0 on purpose: the issue is the signal; a red scheduled run every day would only spam failure emails.

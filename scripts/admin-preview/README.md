@@ -8,7 +8,7 @@ Agents: read [docs/agents/admin-preview.md](../../docs/agents/admin-preview.md) 
 
 ## Start
 
-From the repo root, after `npm ci`, with [Bun](https://bun.sh) and, for the public link,
+From the repo root, after `bun install --frozen-lockfile`, with [Bun](https://bun.sh) and, for the public link,
 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
 installed:
 
@@ -85,8 +85,8 @@ Logs and the made-up data stay in `.wrangler/admin-preview/` (gitignored) until 
 - Signing in is part of the made-up data (a session row in the local database). Nothing asks for or reads an
   emailed sign-in code.
 - **Its own storage.** The preview's database and file storage live in `.wrangler/admin-preview/state`, deleted
-  and recreated empty on every start. It never reads or writes the ordinary `.wrangler/state` that `npm run dev`
-  and `npm run preview` use, so nothing you have there shows through the public link. (`vite.config.ts` points
+  and recreated empty on every start. It never reads or writes the ordinary `.wrangler/state` that `bun run dev`
+  and `bun run preview` use, so nothing you have there shows through the public link. (`vite.config.ts` points
   the app at that folder only when the tool sets `PFM_ADMIN_PREVIEW_PERSIST`.)
 - **Its own secrets.** Your `.dev.vars` and `.env` files are never used by the preview's app and are never
   changed. Each start writes a fresh secrets file with exactly three entries (a random `BETTER_AUTH_SECRET`, and

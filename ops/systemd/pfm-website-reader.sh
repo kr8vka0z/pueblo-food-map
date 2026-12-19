@@ -33,11 +33,11 @@ case "${1:-}" in
     git reset --quiet --hard origin/main
     git clean -fdxq -e node_modules
     echo "pfm-website-reader: prepared $(git rev-parse --short HEAD) from origin/main"
-    npm ci --no-audit --no-fund --loglevel=error
+    bun install --frozen-lockfile
     ;;
   run)
     cd "$checkout"
-    exec npx --no-install tsx scripts/refresh-ingest.ts --db-mode remote --only website
+    exec ./node_modules/.bin/tsx scripts/refresh-ingest.ts --db-mode remote --only website
     ;;
   *)
     echo "usage: $0 prepare|run" >&2

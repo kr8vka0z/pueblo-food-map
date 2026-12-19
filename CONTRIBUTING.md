@@ -22,9 +22,9 @@ performance).
 
 1. Fork the repository and create a feature branch from `dev`.
 2. Make your change with focused commits — see [Commit messages](#commit-messages).
-3. Run `npm run lint`, `npm run typecheck`, `npm run test:ci`, and `npm run build`
+3. Run `bun run lint`, `bun run typecheck`, `bun run test:ci`, and `bun run build`
    locally before opening a pull request. If your change touches UI or design
-   tokens, also run `npm run design:drift` — `globals.css @theme` is the
+   tokens, also run `bun run design:drift` — `globals.css @theme` is the
    canonical token source; keep DESIGN.md in sync with any token changes.
 4. **Weak-phone test loop** — any visible change gets checked against a low-end
    phone before it ships (see DESIGN.md "Low-end device guardrails" for the full
@@ -50,13 +50,13 @@ not apply.
 
 ## Development setup
 
-Requirements: Node.js 22 (see `.node-version`) and npm.
+Requirements: Bun 1.4.4 (`packageManager` in `package.json`) and Node.js 22 (see `.node-version`).
 
 ```bash
 git clone https://github.com/kr8vka0z/pueblo-food-map.git
 cd pueblo-food-map
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 The dev server runs at <http://localhost:3000>.

@@ -1027,7 +1027,7 @@ re-run cost ~3 min per deploy and let flaky tests block green changes).
 **One scoped exception:** a `publish-bot` PR whose merge-base diff touches
 *exactly* `src/data/published-venues.ts` skips lint, design:lint,
 design:drift, the full test suite (replaced by a published-data/venue-shape
-subset), the Python scraper self-tests, and the blocking production `npm audit`
+subset), the Python scraper self-tests, and the blocking production `bun audit`
 in "Dependency CVE Audit"; typecheck and build always run. The diff check, not
 the branch name, is the safety property — see the comment in
 `.github/actions/detect-data-only/action.yml`, the step both workflows share.
@@ -1044,7 +1044,8 @@ version — plus the PR list), has Claude write the plain-language CHANGELOG.md
 section (the run fails unless that is the only file changed, and unless
 `scripts/release/check-push-target.sh` confirms `origin` still pushes to this
 repo — the model step shares the checkout that holds the write token), then bumps
-`package.json`/lock itself and opens `Release vX.Y.Z` from `release/vX.Y.Z`
+`package.json` itself (`bun.lock` does not store the root version) and opens
+`Release vX.Y.Z` from `release/vX.Y.Z`
 into `main`. `main` requires linear history, so it is squash-merged; that
 triggers `deploy-prod.yml`. Once the smoke checks pass, two independent jobs
 run: `release` tags `vX.Y.Z` and publishes the GitHub Release from that
@@ -1077,10 +1078,15 @@ infra-kb "PFM ARCHITECTURE History — 2026-09-24 Trim".
 **Security fixes.** Dependabot *security* updates always target `main` (they
 ignore `target-branch`), so they are off in repo settings and `security-fix.yml`
 replaces them: daily it runs `scripts/security/audit-fix.sh` on `dev`, which
-applies `npm audit fix --package-lock-only --omit=dev --min-release-age=3` with a
-pinned npm 11 (npm 10 hides production packages from the audit, #752/#753;
-build tools are left to Dependabot; a version under 3 days old is never locked,
-since the PR merges with no human). If the required "Dependency CVE Audit"
+checks the required production gate (`scripts/security/audit-prod.mjs`, running
+`bun audit --prod`) first and, only when prod fails, applies
+`bun audit fix --lockfile-only --ignore-scripts --minimum-release-age=259200`
+(build-tool-only advisories are skipped while production is clean and left to
+weekly Dependabot; when production is red, Bun's `audit fix` upgrades vulnerable
+dev-only packages in `bun.lock` in the same PR, so a bundled dev-tool bump that
+breaks lint or build falls back to a hand fix using the issue's recipe; a version
+under 3 days old is never locked, since the PR merges with no human). If the
+required "Dependency CVE Audit"
 command passes on the fixed lockfile it opens an auto-merging
 `fix/security-advisories` PR into `dev` with an App token, reusing only a
 same-repo PR (`--head` matches by branch name, so a fork PR could otherwise be

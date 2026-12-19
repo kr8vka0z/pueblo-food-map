@@ -1,17 +1,17 @@
 # Daily security fix, about 17:00 UTC (10-11am Mountain; GitHub starts this repo's
 # schedules several hours late), still after Monday's 9am Dependabot run and
 # before the Saturday-night release cut. All logic is in
-# scripts/security/audit-fix.sh (tested in audit-fix.test.mjs): it patches what
-# `npm audit` can patch in package-lock.json, opens an auto-merging PR into `dev`,
-# and keeps one open issue while dev's own lockfile fails the required
-# "Dependency CVE Audit" check.
+# scripts/security/audit-fix.sh (tested in audit-fix.test.mjs): when dev's
+# production dependencies fail the required "Dependency CVE Audit" check, it
+# patches what `bun audit fix` can patch in bun.lock, opens an auto-merging PR
+# into `dev`, and keeps one open issue while dev's own lockfile stays red.
 #
 # WHY this exists instead of Dependabot security updates: those always open
 # against the default branch (`main`) and ignore `target-branch`, so they could
 # never satisfy main-source-guard and their fixes never reached `dev` (#737,
 # #746). They are switched off in repo settings; alerts and the weekly version
 # updates stay on. Dependabot also never raised an alert for the advisory that
-# turned the audit check red on 2026-10-06, so this job is driven by `npm audit`
+# turned the audit check red on 2026-10-06, so this job is driven by `bun audit`
 # itself, not by Dependabot alerts. A fix reaches production with the next
 # weekly release (AGENTS.md "Release schedule").
 #
@@ -27,16 +27,11 @@
 # always checks out `dev` on purpose — a scheduled run's default checkout would
 # be `main`.
 #
-# WHY the lockfile is written with npm 11 (inside the script, not set up here):
-# Node 22's bundled npm 10 flags production-reachable packages `"dev": true` and
-# blinds `npm audit --omit=dev` (#752/#753). The version is pinned exactly
-# (npm@11.21.0): registry-fetched code runs beside a repo-write token and a
-# published version is immutable; bump it by hand in the script, since Dependabot
-# cannot see it. `--omit=dev` repairs only what the required check audits, so a
-# build-tool bump cannot break lint/build and block the production fix.
-# `--min-release-age=3` never locks a version published in the last 3 days, because
-# this PR merges with no human. No `npm ci` is needed: audit and audit fix work
-# from the lockfile alone.
+# WHY `--minimum-release-age=259200` (3 days) and `--lockfile-only --ignore-scripts`:
+# never lock a version published in the last 3 days because this PR merges with
+# no human, and never install packages or run postinstall scripts beside a
+# repo-write token. No `bun install` is needed: audit and audit fix work from
+# `bun.lock` alone.
 name: Security fixes
 
 on:
@@ -76,6 +71,10 @@ jobs:
         with:
           ref: dev
           token: ${{ steps.app-token.outputs.token }}
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

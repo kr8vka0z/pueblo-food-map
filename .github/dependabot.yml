@@ -31,8 +31,13 @@ version: 2
 # turn auto-merge into merge-on-open.
 
 updates:
-  # npm packages (Next.js, React, Mapbox GL, ESLint, TypeScript, etc.)
-  - package-ecosystem: npm
+  # Bun-managed packages (Next.js, React, Mapbox GL, ESLint, TypeScript, etc.)
+  # WHY bun, not npm: the npm ecosystem updater edits package.json without
+  # regenerating bun.lock, so CI's `bun install --frozen-lockfile` fails on
+  # every PR. Dependabot's bun ecosystem runs Bun 1.4.x and updates bun.lock
+  # in the same commit; this repo pins bun@1.4.4 so CI reads it cleanly.
+  # Security updates remain disabled by design (handled by security-fix.yml).
+  - package-ecosystem: bun
     directory: "/"
     target-branch: dev
     schedule:
@@ -76,7 +81,7 @@ updates:
           - version-update:semver-major
       # better-sqlite3 majors are capped by better-auth, which declares
       # `peerOptional better-sqlite3@^12.0.0`. The 12 -> 13 bump (PR #363) failed
-      # `npm ci` outright with ERESOLVE against better-auth@1.7.1. It is a
+      # install with a peer conflict against better-auth@1.7.1. It is a
       # dev-only dependency here (prod persistence is Cloudflare D1), so there is
       # nothing to gain from forcing it. Drop this entry once better-auth widens
       # that peer range.

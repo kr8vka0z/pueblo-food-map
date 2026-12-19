@@ -112,8 +112,8 @@ function main() {
   }
   writeFileSync(out, md.join("\n"));
 
-  // `npm version` rewrites package.json AND package-lock.json's version fields together.
-  if (!dry) execFileSync("npm", ["version", version, "--no-git-tag-version", "--allow-same-version"], { stdio: "inherit" });
+  // `bun pm pkg set` updates package.json's version; bun.lock does not store the root version.
+  if (!dry) execFileSync("bun", ["pm", "pkg", "set", `version=${version}`], { stdio: "inherit" });
   console.error(`v${version}: ${items.length} PR(s) -> ${out}${dry ? " (dry run, nothing bumped)" : ""}`);
   console.log(version);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nprs_file=${out}\n`);

@@ -172,15 +172,12 @@ const DATABASE_NAMES = {
 } as const;
 const LINK_HEALTH_DELAY_MS = 500; // politeness — same order of magnitude as scrape-plentiful.py's DETAIL_SLEEP
 
-// Invoke wrangler's own JS entrypoint via `process.execPath`, not `npx wrangler` —
-// execFileSync resolves a bare command against PATH with no shell, which
-// breaks on Windows for `npx` (a `.cmd` shim); the `shell: true` escape
-// hatch was tried and reverted (Node's own docs: shell:true does NOT escape
-// array args, it just concatenates them, which silently tore this file's
-// quoted SQL strings apart word-by-word). `process.execPath` is the exact
-// runtime binary already running this script — resolving wrangler's real bin
-// file directly sidesteps PATH/shell/.cmd entirely, identically on Windows
-// and Linux.
+// Invoke wrangler's own JS entrypoint via `"node"`, not `npx wrangler` or
+// `process.execPath` (which is Bun when this script runs under `bun`, and
+// Wrangler requires Node.js 22). `execFileSync` resolves `"node"` against PATH
+// with no shell on both Linux and Windows (a real executable, avoiding the
+// Windows `.cmd` shim issue with `npx`; `shell: true` was tried and reverted
+// because it concatenates array args and tears quoted SQL strings apart).
 const WRANGLER_BIN = join(REPO_ROOT, "node_modules", "wrangler", "bin", "wrangler.js");
 const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
 
@@ -245,7 +242,7 @@ interface WranglerD1Result<T> {
 /** Runs a read-only query via `wrangler d1 execute --json` and returns its rows. */
 function d1Query<T>(dbMode: DbMode, sql: string): T[] {
   const args = [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], wranglerLocationFlag(dbMode), "--json", "--command", sql];
-  const stdout = execFileSync(process.execPath, args, { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024, env: WRANGLER_ENV });
+  const stdout = execFileSync("node", args, { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024, env: WRANGLER_ENV });
   // wrangler prints npm-notice/update-check noise on stdout ahead of the
   // JSON in some installs — find the JSON array by its opening bracket
   // rather than assuming stdout is pure JSON.
@@ -305,14 +302,14 @@ function d1ApplyFile(dbMode: DbMode, filePath: string): void {
     chunks.forEach((chunk, i) => {
       console.log(`  applying chunk ${i + 1}/${chunks.length}...`);
       execFileSync(
-        process.execPath,
+        "node",
         [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--remote", "--command", chunk],
         { cwd: REPO_ROOT, stdio: "inherit", env: WRANGLER_ENV },
       );
     });
     return;
   }
-  execFileSync(process.execPath, [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--local", "--file", filePath], {
+  execFileSync("node", [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--local", "--file", filePath], {
     cwd: REPO_ROOT,
     env: WRANGLER_ENV,
     stdio: "inherit",

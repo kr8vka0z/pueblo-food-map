@@ -1,61 +1,10 @@
 /**
- * POST /api/public/blessing-boxes/[id]/needs — the "What would help you
- * next time?" follow-up write path (migration 0012). Owner-approved mockup
- * v3, Part 2: a visitor taps "I used this box" (unchanged, one tap, saved
- * immediately by the checkins route), and ONLY after that succeeds is this
- * second, optional request offered — attaching a set of need keys (and/or a
- * short typed note) to that exact check-in row.
+ * POST /api/public/blessing-boxes/[id]/needs — attaches optional need keys/note to a `'took'` check-in.
  *
- * Guard ORDER (reviewer fix pass, 2026-09-19): Content-Type check ->
- * Turnstile (shared box/fallback key logic, src/lib/boxTurnstile.ts —
- * reused, not copied, same "Turnstile via the same box/fallback key logic
- * already in the check-in route" instruction slice 5's photo route already
- * followed) -> honeypot -> field validation -> ownership proof (HMAC) ->
- * rate limit -> write. Field validation and the HMAC check moved AHEAD of
- * rate limiting (they used to sit after it, matching the checkins/photos
- * routes' own order) because both are pure in-memory compute with no D1
- * write of their own — checking them first means a malformed or
- * ownership-failing request can never burn a box's shared 300/hr needs
- * budget (or cost the D1 read+write `checkAndIncrement` itself does) before
- * being rejected. Turnstile/honeypot keep their original position ahead of
- * everything else, same as every sibling public route in this app.
- *
- * Rate limiting mirrors the checkins route's own two-scope, visitor-first
- * shape (src/lib/checkinRateLimit.ts's shared D1 counter, new scope names
- * so this budget is independent of check-ins/photos) — needs is 1:1 with a
- * 'took' check-in (replace-on-repeat, not a new action per tap), so it uses
- * the SAME caps as a check-in itself (6/hr per visitor-per-box, 300/hr per
- * box), not the tighter photo-upload caps.
- *
- * Ownership proof — NOT a stored client-token hash (see
- * src/lib/boxNeedsToken.ts's own header for why): the checkins route mints
- * `needsToken`, an HMAC over (checkinId, clientToken), into its OWN success
- * response; this route recomputes the same HMAC from the client-submitted
- * checkinId + clientToken and compares in constant time. A mismatch is a
- * 403 (wrong device, or a tampered/guessed checkinId), not a 422 — this is
- * an auth failure, not a malformed request.
- *
- * The write is ONE guarded UPDATE, not a SELECT-then-UPDATE: `WHERE id = ?
- * AND venue_id = ? AND kind = 'took' AND created_at >= ?` encodes every
- * constraint the task asks for in a single atomic statement — box-scoping
- * (a checkinId can't be reused across boxes), kind (only 'took' ever gets
- * asked), and the 15-minute attach window (NEEDS_ATTACH_WINDOW_MS) — and
- * `meta.changes === 1` is the one check that tells the caller whether it
- * matched. `SET needs = ?, note = ?` (not `note = COALESCE(?, note)`) is
- * deliberate replace-on-repeat: re-sending the ask for the same checkinId
- * (e.g. a retried request) always overwrites rather than accumulates.
- *
- * `note` reuses 0007's existing box_checkins.note column, its existing
- * length cap (FIELD_LIMITS.BOX_CHECKIN_NOTE), and its existing admin-only
- * visibility (every public read names its columns explicitly and never
- * selects `note` — see migrations/0012's own header for why this widens,
- * not breaks, 0007's original "note is filled/problem only" claim: that
- * claim is about the CHECKINS route's own initial POST, unchanged here).
- *
- * Cache freshness: a successful attach busts GET /api/public/blessing-boxes'
- * edge cache for the current colo, same helper/reasoning the checkins route
- * already uses (bustEdgeCache, src/lib/edgeCache.ts) — the list response
- * embeds `neededFromVisitors`, which this write can change.
+ * Guard order: Turnstile/honeypot -> in-memory field validation + HMAC ownership proof ->
+ * visitor-first rate limit -> single atomic guarded UPDATE (`visibility = 'visible'`, 15m window,
+ * replace-on-repeat). Validation and HMAC run ahead of D1 rate limiting so bad/forged requests
+ * never consume the shared box budget or touch D1.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -71,11 +20,8 @@ import { parsePublicPost } from "@/lib/publicRequest";
 
 export const dynamic = "force-dynamic";
 
-/** Same caps as a check-in itself (checkins/route.ts) — the needs ask is 1:1 with a 'took' check-in (replace-on-repeat), not a distinct per-tap action, so it shares that route's own order-of-magnitude reasoning rather than photos' tighter per-upload caps. */
 const MAX_PER_BOX_PER_HOUR = 300;
 const MAX_PER_VISITOR_PER_BOX_PER_HOUR = 6;
-
-/** How long after a 'took' check-in its needs ask can still be attached — the task's own fallback ("reuse whatever window photo-attach uses, else 15 minutes"); photo-attach (src/app/api/public/blessing-boxes/[id]/photos/route.ts) turned out to have NO time window at all (only a box-match check), so this is a genuinely new constraint, not a mirrored one. */
 const NEEDS_ATTACH_WINDOW_MS = 15 * 60 * 1000;
 
 interface NeedsPayload {
@@ -83,11 +29,9 @@ interface NeedsPayload {
   needsToken?: string;
   needs?: unknown;
   note?: string;
-  /** Honeypot — must be empty string or absent, same convention as every other public form route. */
   website?: string;
   turnstileToken?: string;
   turnstileKey?: string;
-  /** Same opaque, non-identifying per-browser token the checkins route reads — used both for the per-visitor rate cap AND, via boxNeedsToken.ts, to recompute/verify needsToken. */
   clientToken?: string;
 }
 
@@ -97,15 +41,10 @@ export async function POST(
 ): Promise<NextResponse> {
   const { id: boxId } = await params;
 
-  // Content-Type, JSON, Turnstile (box key or its fallback), honeypot and
-  // the rate-limit secret — shared with the form routes (src/lib/publicRequest.ts).
   const pre = await parsePublicPost<NeedsPayload>(req, "checkin_needs", "box", false);
   if (pre instanceof NextResponse) return pre;
   const { body, rateLimitSecret: checkinRateLimitSecret } = pre;
 
-  // Field validation (reviewer fix pass, 2026-09-19: moved ahead of rate
-  // limiting — see this file's own header for why) — shape only, no D1
-  // involved yet.
   const checkinId = positiveInt(body.checkinId);
   if (checkinId === null) {
     return NextResponse.json({ ok: false, error: "Invalid checkinId" }, { status: 422 });
@@ -132,11 +71,7 @@ export async function POST(
     note = trimmed;
   }
 
-  // Ownership proof — recompute the SAME HMAC the checkins route minted and
-  // compare in constant time. See boxNeedsToken.ts's own header for why
-  // this is a stateless capability rather than a stored correlator. Pure
-  // compute, no D1 — runs before rate limiting/the write for the same
-  // reason field validation above does.
+  // Stateless HMAC ownership proof; runs before rate limiting so forged requests never burn D1 budget.
   const clientToken = typeof body.clientToken === "string" ? body.clientToken.slice(0, 200) : null;
   const expectedToken = await computeNeedsToken(checkinRateLimitSecret, checkinId, clientToken);
   if (!timingSafeEqualHex(expectedToken, body.needsToken)) {
@@ -145,10 +80,7 @@ export async function POST(
 
   const { env: { ADMIN_DB: db } } = getCloudflareContext();
 
-  // Visitor cap first, box cap second — same reasoning as the checkins
-  // route's own header ("WHY the visitor cap is checked BEFORE the box
-  // cap"): an over-tapping visitor must never burn the shared box-wide
-  // budget on their own rejected attempts.
+  // Visitor cap runs before box cap so one spammer can't exhaust the shared box cap.
   if (clientToken) {
     const visitorCap = await checkAndIncrement(
       db,
@@ -176,21 +108,12 @@ export async function POST(
   try {
     const result = await db
       .prepare(
-        // Reviewer fix pass (2026-09-19) — `visibility = 'visible'` closes a
-        // gap: an admin can hide a 'took' row (BoxCheckinsAdminPanel) for
-        // any reason, and without this guard the SAME device could still
-        // rewrite that hidden row's needs/note within the 15-minute window
-        // — an admin moderation action the visitor's own follow-up request
-        // would silently undo. Once hidden, a checkin is done accepting a
-        // needs answer, same as if the window had already expired.
+        // `visibility = 'visible'` prevents a visitor's follow-up from overwriting an admin-hidden row.
         "UPDATE box_checkins SET needs = ?, note = ? WHERE id = ? AND venue_id = ? AND kind = 'took' AND visibility = 'visible' AND created_at >= ?",
       )
       .bind(needsJson, note, checkinId, boxId, cutoff)
       .run();
     if (result.meta?.changes !== 1) {
-      // Not found, wrong box, wrong kind, hidden by an admin, or the
-      // 15-minute window has passed — every one of those reads identically
-      // to the client (this check-in can no longer accept a needs answer).
       return NextResponse.json({ ok: false, error: "not_found_or_expired" }, { status: 404 });
     }
   } catch (err) {

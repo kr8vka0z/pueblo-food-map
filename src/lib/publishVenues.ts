@@ -1,18 +1,7 @@
 /**
- * publishVenues.ts — the domain logic behind POST /api/admin/publish
- * (#237 checkpoint d; docs/admin/cloudflare-native-admin-spec.md §3.5
- * "PUBLISH PATH", §5 step 5, §8 NB1).
- *
- * Kept separate from src/app/api/admin/publish/route.ts (same pattern as
- * adminOrigin.ts/adminDb.ts vs. the admin route handlers that call them) so
- * the validation, D1, and
- * GitHub-commit logic are unit-testable with plain fixtures and mocked
- * fetch/D1, without needing a live D1 binding or a real GitHub token.
- *
- * WHAT THIS FILE DOES NOT DO: decide the NB1 ordering. That's the route
- * handler's job (call commitPublishedVenues() and only call
- * promotePublishedDrafts() if it resolves) — this file just provides the
- * pieces. See src/app/api/admin/publish/route.ts for the sequencing.
+ * Domain logic for `POST /api/admin/publish` (validation, snapshot serialization, D1 promotion,
+ * and GitHub PR commit). Sequencing (GitHub PR must succeed before `promotePublishedDrafts()`)
+ * lives in `src/app/api/admin/publish/route.ts`.
  */
 
 import { validateHoursWeekly, validateIrregularSchedule } from "@/lib/adminVenueValidation";
@@ -53,13 +42,7 @@ export interface VenueRow {
   published_by: string | null;
 }
 
-// Deliberately does NOT include "blessing_box": fetchPublishSnapshot's own
-// SQL already excludes every blessing_box row from the rows this validator
-// ever sees (boxes are live, not published — Build Plan architecture call
-// #1), so a box row reaching here at all would mean that exclusion broke.
-// Leaving it out of the enum turns that regression into a loud, named
-// validation error ("invalid category") instead of a box silently
-// publishing to the static map.
+// Deliberately omits "blessing_box": boxes are live (excluded in fetchPublishSnapshot SQL), so a box row reaching here fails loudly.
 const VALID_CATEGORIES: ReadonlySet<string> = new Set<VenueCategory>([
   "pantry",
   "grocery",
@@ -70,8 +53,6 @@ const VALID_CATEGORIES: ReadonlySet<string> = new Set<VenueCategory>([
   "meal_site",
 ]);
 
-// ─── Validate + strip: one D1 row -> one public Venue, or a named error ────
-
 export interface RowValidationError {
   id: string;
   reason: string;
@@ -81,15 +62,7 @@ export type RowValidationResult =
   | { ok: true; venue: Venue }
   | { ok: false; error: RowValidationError };
 
-/**
- * Validates a single D1 `venues` row against the public Venue shape and
- * strips the admin-only columns (status, source_type, outside_county, and
- * every audit column) — none of those are part of Venue, so simply never
- * copying them onto the output object IS the strip step.
- *
- * Tri-state mapping (schema §4 comment, spec §7 step 1 "NB4"): NULL ->
- * key omitted (Venue.accepts_snap/wic is `undefined`), 0 -> false, 1 -> true.
- */
+/** Validates a D1 `venues` row into a public `Venue`, stripping admin-only columns and mapping tri-state SNAP/WIC (NULL -> omitted, 0/1 -> boolean). */
 export function validateAndMapRow(row: VenueRow): RowValidationResult {
   const idForError = typeof row?.id === "string" && row.id.length > 0 ? row.id : "(missing id)";
 
@@ -102,12 +75,6 @@ export function validateAndMapRow(row: VenueRow): RowValidationResult {
   if (!VALID_CATEGORIES.has(row.category)) {
     return { ok: false, error: { id: row.id, reason: `invalid category "${row.category}"` } };
   }
-  // Number.isFinite (not isNaN) so Infinity/-Infinity are also rejected here
-  // (#267) — isNaN alone let a non-real coordinate slip past this row
-  // validator into the public data file. Unlike adminVenueValidation.ts's
-  // own lat/lng check, this file has no real-world -90..90 / -180..180
-  // range bound today — Number.isFinite closes the reported Infinity gap
-  // without adding a range check that wasn't already here.
   if (typeof row.lat !== "number" || !Number.isFinite(row.lat)) {
     return { ok: false, error: { id: row.id, reason: "invalid lat" } };
   }
@@ -138,14 +105,6 @@ export function validateAndMapRow(row: VenueRow): RowValidationResult {
     } catch {
       return { ok: false, error: { id: row.id, reason: "hours_weekly is not valid JSON" } };
     }
-    // Shape check, not just "is this valid JSON" (#267) — a bare JSON.parse
-    // cast let ANY parseable JSON (a string, an array, an object with
-    // unknown day keys or non-string-array slot values) through as a
-    // WeeklyHours with no runtime backstop. Reuses adminVenueValidation.ts's
-    // own day-key/slot-shape rules rather than a second copy of them — this
-    // path only had none before because every existing row got here via
-    // that admin form's own POST validation first; a later automated data
-    // feeder writing rows directly has no such guarantee.
     const shapeErrors: Record<string, string> = {};
     const cleanedHoursJson = validateHoursWeekly(parsed, shapeErrors);
     if (shapeErrors.hours_weekly) {
@@ -156,10 +115,6 @@ export function validateAndMapRow(row: VenueRow): RowValidationResult {
       : undefined;
   }
 
-  // Same JSON-parse + shape-check + omit-when-empty pattern as hours_weekly
-  // above, reusing validateIrregularSchedule (adminVenueValidation.ts) so
-  // this validator and the admin form's own POST validation can never drift
-  // apart on what a valid IrregularSchedule[] looks like (#400).
   let hoursIrregular: IrregularSchedule[] | undefined;
   if (row.hours_irregular !== null && row.hours_irregular !== undefined) {
     let parsedIrregular: unknown;
@@ -201,27 +156,12 @@ export function validateAndMapRow(row: VenueRow): RowValidationResult {
   return { ok: true, venue };
 }
 
-// ─── Dead-link suppression (#234) ───────────────────────────────────────────
-// "Hide known-dead links": while link-health has flagged a venue's url as
-// dead and the finding is still open (a pending `change_proposals` row,
-// source='link_health'), the public snapshot must not carry that url —
-// see stripDeadLinkUrls below for the actual suppression and route.ts for
-// where it's wired between fetchPublishSnapshot and validateSnapshot.
-
 export interface PendingDeadLink {
   targetVenueId: string;
-  /** The exact url the finding flagged — buildLinkHealthProposal (scripts/refresh/diffEngine.ts) always writes `before.url` as the checked, now-dead url. */
   url: string;
 }
 
-/**
- * Reads every OPEN (still 'pending') link_health finding. Kept separate
- * from fetchPublishSnapshot's own venues query — a malformed
- * `proposed_diff` here degrades to "this one venue's url stays visible"
- * (same per-row-degrades posture src/lib/adminProposals.ts's
- * parseProposalRow uses), rather than risking the whole venue snapshot
- * read if this query's shape is ever wrong.
- */
+/** Loads pending `link_health` findings; malformed JSON rows are skipped rather than failing publish. */
 export async function fetchPendingDeadLinks(db: D1Database): Promise<PendingDeadLink[]> {
   const result = await db
     .prepare("SELECT target_venue_id, proposed_diff FROM change_proposals WHERE source = 'link_health' AND status = 'pending'")

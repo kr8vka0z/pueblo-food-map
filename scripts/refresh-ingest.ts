@@ -50,7 +50,7 @@
  * same way, under actor `refresh-pipeline-ai` (proposalSql.ts).
  *
  * WHY shell out to `wrangler d1 execute` instead of a D1Database binding:
- * this runs as a plain Node process (GitHub Actions runner or a local
+ * this runs as a plain CLI process (GitHub Actions runner or a local
  * terminal), not inside a Cloudflare Worker — there's no binding to inject.
  * wrangler reads the CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID env vars.
  * In the workflow, refresh-proposals.yml fills CLOUDFLARE_API_TOKEN from the
@@ -58,9 +58,9 @@
  * token (AGENTS.md "Secrets").
  *
  * Usage:
- *   npx tsx scripts/refresh-ingest.ts --db-mode local    # local D1 (npm run preview's Miniflare SQLite)
- *   npx tsx scripts/refresh-ingest.ts --db-mode staging  # pueblo-food-map-admin-staging (dev.pueblofoodmap.com's database)
- *   npx tsx scripts/refresh-ingest.ts --db-mode remote   # PRODUCTION D1 — only ever run by the real workflow
+ *   bun scripts/refresh-ingest.ts --db-mode local    # local D1 (bun run preview's Miniflare SQLite)
+ *   bun scripts/refresh-ingest.ts --db-mode staging  # pueblo-food-map-admin-staging (dev.pueblofoodmap.com's database)
+ *   bun scripts/refresh-ingest.ts --db-mode remote   # PRODUCTION D1 — only ever run by the real workflow
  *   ... --only website   # the venue website reader alone (server timer only, ops/systemd/; see parseFlags)
  *   ... --only snap_wic  # the monthly SNAP + WIC list check alone (refresh-snap-wic.yml)
  *
@@ -147,8 +147,8 @@ const WRANGLER_SECRETS: Record<string, string> = process.env.PFM_SECRETS_FILE ? 
 const WRANGLER_ENV: NodeJS.ProcessEnv = { ...process.env, ...WRANGLER_SECRETS };
 import { createTriageSession, runTriagePass, USD_PER_INPUT_TOKEN } from "./refresh/triage";
 
-// WHY import.meta.url: package.json is `"type": "module"` (vinext), so tsx runs this as ESM, where `__dirname` is
-// undefined. Same pattern as the other seed/load scripts.
+// WHY import.meta.url: package.json is `"type": "module"` (vinext), so ESM has no bare `__dirname`
+// (incident-2026-10-26-refresh-esm-dirname.test.ts enforces explicit declaration).
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..");
 // wrangler.jsonc's two D1 bindings, keyed by --db-mode. `local` and `remote`
@@ -172,15 +172,12 @@ const DATABASE_NAMES = {
 } as const;
 const LINK_HEALTH_DELAY_MS = 500; // politeness — same order of magnitude as scrape-plentiful.py's DETAIL_SLEEP
 
-// Invoke wrangler's own JS entrypoint via `node`, not `npx wrangler` —
-// execFileSync resolves a bare command against PATH with no shell, which
-// breaks on Windows for `npx` (a `.cmd` shim); the `shell: true` escape
-// hatch was tried and reverted (Node's own docs: shell:true does NOT escape
-// array args, it just concatenates them, which silently tore this file's
-// quoted SQL strings apart word-by-word). `process.execPath` is the exact
-// node binary already running this script — resolving wrangler's real bin
-// file directly sidesteps PATH/shell/.cmd entirely, identically on Windows
-// and Linux.
+// Invoke wrangler's own JS entrypoint via `"node"`, not `npx wrangler` or
+// `process.execPath` (which is Bun when this script runs under `bun`, and
+// Wrangler requires Node.js 22). `execFileSync` resolves `"node"` against PATH
+// with no shell on both Linux and Windows (a real executable, avoiding the
+// Windows `.cmd` shim issue with `npx`; `shell: true` was tried and reverted
+// because it concatenates array args and tears quoted SQL strings apart).
 const WRANGLER_BIN = join(REPO_ROOT, "node_modules", "wrangler", "bin", "wrangler.js");
 const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
 
@@ -220,7 +217,7 @@ function parseDbMode(argv: string[]): DbMode {
   const idx = argv.indexOf("--db-mode");
   const value = idx >= 0 ? argv[idx + 1] : undefined;
   if (value !== "local" && value !== "remote" && value !== "staging") {
-    console.error('FATAL: --db-mode <local|remote|staging> is required (e.g. "npx tsx scripts/refresh-ingest.ts --db-mode local").');
+    console.error('FATAL: --db-mode <local|remote|staging> is required (e.g. "bun scripts/refresh-ingest.ts --db-mode local").');
     process.exit(1);
   }
   return value;
@@ -245,7 +242,7 @@ interface WranglerD1Result<T> {
 /** Runs a read-only query via `wrangler d1 execute --json` and returns its rows. */
 function d1Query<T>(dbMode: DbMode, sql: string): T[] {
   const args = [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], wranglerLocationFlag(dbMode), "--json", "--command", sql];
-  const stdout = execFileSync(process.execPath, args, { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024, env: WRANGLER_ENV });
+  const stdout = execFileSync("node", args, { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024, env: WRANGLER_ENV });
   // wrangler prints npm-notice/update-check noise on stdout ahead of the
   // JSON in some installs — find the JSON array by its opening bracket
   // rather than assuming stdout is pure JSON.
@@ -305,14 +302,14 @@ function d1ApplyFile(dbMode: DbMode, filePath: string): void {
     chunks.forEach((chunk, i) => {
       console.log(`  applying chunk ${i + 1}/${chunks.length}...`);
       execFileSync(
-        process.execPath,
+        "node",
         [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--remote", "--command", chunk],
         { cwd: REPO_ROOT, stdio: "inherit", env: WRANGLER_ENV },
       );
     });
     return;
   }
-  execFileSync(process.execPath, [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--local", "--file", filePath], {
+  execFileSync("node", [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--local", "--file", filePath], {
     cwd: REPO_ROOT,
     env: WRANGLER_ENV,
     stdio: "inherit",

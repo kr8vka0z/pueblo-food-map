@@ -29,7 +29,6 @@
  *
  * RUN — one-time, human-reviewed:
  *   bun run scripts/load-real-blessing-boxes.ts
- * (or: bunx tsx scripts/load-real-blessing-boxes.ts)
  * This only WRITES the files below; review them, then apply with wrangler
  * yourself (staging or prod — your call, not this script's). Remote writes
  * go as chunked `--command` calls, never `--file`, which routes through D1's

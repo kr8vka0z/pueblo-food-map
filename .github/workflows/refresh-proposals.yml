@@ -113,14 +113,10 @@ jobs:
       # dev.pueblofoodmap.com binds (see scripts/refresh-ingest.ts's file
       # header and DATABASE_NAMES). Never swap either one in here.
       #
-      # `./node_modules/.bin/tsx`, not `bunx tsx`: `tsx` is a pinned
-      # devDependency (package.json) already installed by `bun install
-      # --frozen-lockfile` above. Calling the local binary directly makes a
-      # missing install a hard error instead of a silent registry fetch — this
-      # job holds a live Cloudflare D1-write credential, so "run whatever's
-      # newest from the registry" is never an acceptable fallback here, only a
-      # loud failure is.
-      - run: ./node_modules/.bin/tsx scripts/refresh-ingest.ts --db-mode remote
+      # Run directly under Bun (pinned to 1.4.4 by setup-bun above) — no
+      # registry fetch or separate TypeScript runner needed inside a job
+      # holding a live Cloudflare D1-write credential.
+      - run: bun scripts/refresh-ingest.ts --db-mode remote
         # A step timeout counts as a failure, so the alert below fires; a
         # job-level timeout alone would only mark the run cancelled.
         timeout-minutes: 25

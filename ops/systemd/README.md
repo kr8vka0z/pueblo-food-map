@@ -39,7 +39,7 @@ Nothing sources the file, so the token is in no process environment (a
 same-user process can read another's `/proc/<pid>/environ`), and agy is started with every `CLOUDFLARE_*`/`OP_*` variable removed.
 
 A run by hand with the token exported in your shell (e.g. the staging run)
-puts it in node's starting environment. To keep that path closed too, write
+puts it in the reader's starting environment. To keep that path closed too, write
 the two values to a 0600 file in the same `NAME='value'` form and pass
 `PFM_SECRETS_FILE=<file>` instead of exporting them; the reader deletes it.
 

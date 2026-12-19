@@ -40,7 +40,6 @@ Open <http://localhost:3000>. Hot-reloads on save (`vite dev`, vinext).
 | `bun run dev` | Dev server with hot reload |
 | `bun run build` | Production build (`vite build` via vinext → `dist/`) |
 | `bun run lint` | Fast lint (`oxlint`) + banned-string guard (`scripts/check-banned.mjs`) |
-| `bun run lint:eslint` | Full ESLint check + banned-string guard |
 | `bun run typecheck` | Fast TypeScript check (`tsgo --noEmit`) |
 | `bun run typecheck:tsc` | TypeScript 6 compiler check (`tsc --noEmit`) |
 | `bun run preflight` | Local pre-PR check (`lint`, `typecheck`, `design:drift`, changed Vitest tests) |

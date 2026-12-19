@@ -55,6 +55,9 @@ function listFiles(relDir: string): string[] {
   const absDir = join(process.cwd(), relDir);
   const out: string[] = [];
   for (const entry of readdirSync(absDir)) {
+    // Skip ephemeral probe files written/unlinked by scripts/check-design-drift.test.mjs
+    // and scripts/check-banned.test.mjs so concurrent Vitest runs don't race on ENOENT.
+    if (/^__\w+Probe\./.test(entry)) continue;
     const relPath = join(relDir, entry);
     const absPath = join(process.cwd(), relPath);
     if (statSync(absPath).isDirectory()) {

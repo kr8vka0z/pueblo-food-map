@@ -44,7 +44,7 @@ describe("mobile viewport + form field zoom", () => {
     const componentsDir = join(process.cwd(), "src", "components");
     const offenders: string[] = [];
     for (const file of readdirSync(componentsDir)) {
-      if (!file.endsWith(".tsx")) continue;
+      if (!file.endsWith(".tsx") || /^__\w+Probe\.tsx?$/.test(file)) continue;
       const source = readFileSync(join(componentsDir, file), "utf-8");
       if (/px-3\s+py-2\s+text-sm\b/.test(source)) {
         offenders.push(file);

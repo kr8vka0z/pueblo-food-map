@@ -82,4 +82,15 @@ describe("AlertsConfirmContent", () => {
     await waitFor(() => expect(screen.getByText(t("alerts.confirm.success", "en"))).toBeDefined());
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
+
+  test.each([
+    ["a 502 db_unavailable answer", { ok: false, status: 502, json: async () => ({ ok: false, error: "db_unavailable" }) }, "alerts.confirm.error"],
+    ["a 5xx with no JSON body", { ok: false, status: 503, json: async () => { throw new SyntaxError("not json"); } }, "alerts.confirm.error"],
+    ["an invalid_token answer", { ok: true, status: 200, json: async () => ({ ok: false, error: "invalid_token" }) }, "alerts.confirm.invalid"],
+  ])("%s shows the matching message (#894 item 6)", async (_label, response, key) => {
+    mockFetch.mockResolvedValue(response);
+    render(<AlertsConfirmContent />);
+    await userEvent.setup().click(screen.getByRole("button", { name: t("alerts.confirm.button", "en") }));
+    await waitFor(() => expect(screen.getByText(t(key, "en"))).toBeDefined());
+  });
 });

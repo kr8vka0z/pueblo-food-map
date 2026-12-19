@@ -975,4 +975,49 @@ describe("AddVenueForm — monthly schedule fieldset", () => {
 
     expect(await screen.findByText(/needs a valid weekday/i)).toBeDefined();
   });
+
+  test("removing a middle monthly schedule row keeps the following row's DOM element instead of reusing the removed row's (#928)", async () => {
+    const user = userEvent.setup();
+    render(
+      <AddVenueForm
+        venueId="manual-abc"
+        initialValues={{
+          hoursIrregular: [
+            { recurrence: "other", ordinal: "", weekday: "", dayOfMonth: "", slots: "", note: "First schedule" },
+            { recurrence: "other", ordinal: "", weekday: "", dayOfMonth: "", slots: "", note: "Second schedule" },
+          ],
+        }}
+      />,
+    );
+    const secondNoteEl = screen.getByDisplayValue("Second schedule");
+
+    await user.click(screen.getByRole("button", { name: /Remove Schedule 1/i }));
+
+    expect(screen.getByDisplayValue("Second schedule")).toBe(secondNoteEl);
+  });
+
+  test("a 422 response with no errors map shows the generic failure alert instead of crashing (#928)", async () => {
+    mockFetch.mockResolvedValueOnce({
+      status: 422,
+      json: async () => ({ ok: false }),
+    });
+    const user = userEvent.setup();
+    render(<AddVenueForm />);
+    fillRequiredFields();
+
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not saved/i);
+  });
+
+  test("editing a field with an active error clears its error line before the next save (#928)", async () => {
+    const user = userEvent.setup();
+    render(<AddVenueForm />);
+
+    await user.click(screen.getByRole("button", { name: /Add place/i }));
+    expect(screen.getByText("Name is required.")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/^Name/i), "E");
+    expect(screen.queryByText("Name is required.")).toBeNull();
+  });
 });

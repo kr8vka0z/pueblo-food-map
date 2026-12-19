@@ -63,6 +63,7 @@ import { loadBoxHealthEntries } from "@/lib/adminBoxes";
 import { countStalePlaces } from "@/lib/adminDashboard";
 import { loadReviewQueue, type AdminBoxPhotoRow } from "@/lib/boxPhotos";
 import { loadPendingAdopters, type AdminBoxAdopterRow } from "@/lib/boxAdopters";
+import { countActiveAlertSubscribers } from "@/lib/boxAlerts";
 import { isProductionWorker } from "@/lib/publishVenues";
 import {
   filterByPeriod,
@@ -161,6 +162,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     readDashboardSnapshot(db, period),
     // The Events tab's pill (#992). Falls back to no pill, like loadAdminNavCounts.
     countPendingEventSubmissions(db).catch(() => 0),
+    countActiveAlertSubscribers(db).catch(() => 0),
   ]));
   const [
     venuesResult,
@@ -175,6 +177,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     latestRefreshRow,
     snapshot,
     eventSubmissionsTotal,
+    activeAlertSubscribers,
   ] = d1Results;
   const venues = venuesResult.results;
 
@@ -358,7 +361,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <KpiCard label="Boxes in service" displayValue={formatInt(networkOverview.boxCount)} value={networkOverview.boxCount} />
             <KpiCard label="Sponsors per box" displayValue={networkOverview.avgSponsorsPerBox} value={networkStats.approvedSponsorCount ?? 0} />
             <KpiCard label="Photos shared" displayValue={formatInt(periodPhotos.length)} value={periodPhotos.length} />
-            <KpiCard label="Getting empty-box emails" displayValue={formatInt(adopters.length)} value={adopters.length} />
+            <KpiCard label="Getting empty-box emails" displayValue={formatInt(activeAlertSubscribers)} value={activeAlertSubscribers} />
           </div>
           {milestones.length > 0 && (
             <p className="mt-3 text-sm text-[var(--color-ink-700)]">
@@ -370,6 +373,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <h4 className={`${groupTitleClass} mb-1`}>Longest since last filled</h4>
               <BarList
                 items={longestSinceFill.map((b) => ({
+                  id: b.id,
                   label: b.name,
                   value: b.lastFilledAt ? now.getTime() - new Date(b.lastFilledAt).getTime() : neverFilledBarValue,
                   displayValue: b.lastFilledAt ? formatDurationLabel(now.getTime() - new Date(b.lastFilledAt).getTime(), "en") : "never",
@@ -380,7 +384,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <div>
               <h4 className={`${groupTitleClass} mb-1`}>Most-needed items</h4>
               <BarList
-                items={mostNeeded.map((n) => ({ label: t(`box.needs.${n.key}`, "en"), value: n.count, displayValue: pluralize(n.count, "ask") }))}
+                items={mostNeeded.map((n) => ({ id: n.key, label: t(`box.needs.${n.key}`, "en"), value: n.count, displayValue: pluralize(n.count, "ask") }))}
                 emptyMessage="Not enough check-ins yet to say."
               />
             </div>

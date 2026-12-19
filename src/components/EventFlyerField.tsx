@@ -43,6 +43,12 @@ const WRONG_TYPE = "That file isn't a JPEG, PNG or WebP image. Choose a differen
 
 type Busy = null | "uploading" | "saving" | "removing";
 
+const FAILED_ACTION: Record<Exclude<Busy, null>, string> = {
+  uploading: "The upload failed",
+  saving: "The description was not saved",
+  removing: "The flyer was not removed",
+};
+
 export default function EventFlyerField({ eventId, version, onVersion, initialFlyer = null }: EventFlyerFieldProps) {
   const [flyer, setFlyer] = useState<PublicFlyer | null>(initialFlyer);
   const [alt, setAlt] = useState(initialFlyer?.alt ?? "");
@@ -105,9 +111,9 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
         setNotice(done);
         return true;
       }
-      setError(data?.errors?.flyer ?? data?.errors?.flyer_alt ?? data?.errors?.flyer_alt_es ?? data?.message ?? "The upload failed. Try again.");
+      setError(data?.errors?.flyer ?? data?.errors?.flyer_alt ?? data?.errors?.flyer_alt_es ?? data?.message ?? `${FAILED_ACTION[busyState]}. Try again.`);
     } catch {
-      setError("The upload failed. Check your connection and try again.");
+      setError(`${FAILED_ACTION[busyState]}. Check your connection and try again.`);
     } finally {
       setBusy(null);
     }
@@ -171,7 +177,7 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
         // eslint-disable-next-line @next/next/no-img-element -- admin preview of a just-uploaded file; the key in ?v busts the cache on replace
         <img
           src={`${endpoint}?v=${encodeURIComponent(flyer.src)}`}
-          alt="Current flyer preview"
+          alt={alt.trim() || flyer.alt || "Current flyer preview"}
           width={flyer.width}
           height={flyer.height}
           className="max-h-72 w-auto max-w-full rounded-[var(--radius-md)] border border-[var(--color-bone-200)] bg-[var(--color-bone-100)] object-contain"

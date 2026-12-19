@@ -203,6 +203,7 @@ export default function DashboardAnalyticsSections({
                 <h4 className={`${groupTitleClass} mb-1`}>Most opened places</h4>
                 <BarList
                   items={placeUsage.slice(0, LIST_ROWS).map((p) => ({
+                    id: p.venueId,
                     label: p.name ?? "Removed place",
                     value: p.count,
                     displayValue: pluralize(p.count, "open"),

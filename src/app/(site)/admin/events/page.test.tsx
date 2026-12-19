@@ -87,10 +87,12 @@ describe("/admin/events", () => {
 });
 
 describe("/admin/events/[id]/edit", () => {
-  test("FAIL SOFT: no events table -> retry state, not a crash", async () => {
+  test("FAIL SOFT: no events table -> retry state with singular message, not 'events' (#928)", async () => {
     useDb(db(false));
     render(await EditEventPage(editProps("e1")));
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(screen.getByText(/couldn’t load this event\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn’t load events\./i)).toBeNull();
   });
 
   test("unknown id -> 404", async () => {

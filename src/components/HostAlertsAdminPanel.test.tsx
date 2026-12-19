@@ -87,7 +87,7 @@ describe("HostAlertsAdminPanel", () => {
     expect(box).toHaveFocus();
   });
 
-  test("picking Spanish on the language slider sends lang 'es'", async () => {
+  test("picking Spanish on the language slider sends lang 'es' and resets back to English after adding (#928)", async () => {
     const user = userEvent.setup();
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ ok: true, result: "added", hosts: [{ id: 1, email: "new@example.com" }] }), {
@@ -103,6 +103,7 @@ describe("HostAlertsAdminPanel", () => {
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse((mockFetch.mock.calls[0][1] as RequestInit).body as string).lang).toBe("es");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "English" })).toBeChecked());
   });
 
   test("a 409 (previously unsubscribed) shows the specific inline message", async () => {

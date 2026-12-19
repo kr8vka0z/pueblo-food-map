@@ -159,7 +159,7 @@ export default function SubmissionCard({ submission }: SubmissionCardProps) {
         </p>
       </div>
 
-      <SubmissionDetails submission={submission} />
+      <SubmissionDetails submission={submission} shownEmail={submission.submitterEmail} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!submission.parseError && submission.kind === "new_venue" && (
@@ -208,7 +208,11 @@ export default function SubmissionCard({ submission }: SubmissionCardProps) {
 
 /** The card's full detail without its tag or buttons. Exported for the Places review queue (ReviewQueue.tsx, #992). */
 /** hidePlace: leave out the place's name and address (the review queue's card heading already shows them). */
-export function SubmissionDetails({ submission, hidePlace = false }: SubmissionCardProps & { hidePlace?: boolean }) {
+export function SubmissionDetails({
+  submission,
+  hidePlace = false,
+  shownEmail,
+}: SubmissionCardProps & { hidePlace?: boolean; shownEmail?: string | null }) {
   return (
     <div className="mt-3">
       {submission.parseError ? (
@@ -219,7 +223,7 @@ export function SubmissionDetails({ submission, hidePlace = false }: SubmissionC
       ) : submission.kind === "new_venue" ? (
         <NewVenueDetails payload={submission.payload} hidePlace={hidePlace} />
       ) : (
-        <ClosureDetails payload={submission.payload} hidePlace={hidePlace} />
+        <ClosureDetails payload={submission.payload} hidePlace={hidePlace} shownEmail={shownEmail} />
       )}
     </div>
   );
@@ -258,8 +262,19 @@ function NewVenueDetails({ payload, hidePlace }: { payload: NewVenuePayload; hid
   );
 }
 
-function ClosureDetails({ payload, hidePlace }: { payload: ClosurePayload; hidePlace: boolean }) {
+function ClosureDetails({
+  payload,
+  hidePlace,
+  shownEmail,
+}: {
+  payload: ClosurePayload;
+  hidePlace: boolean;
+  shownEmail?: string | null;
+}) {
   const issueLabel = ISSUE_TYPES[payload.issueType as IssueTypeKey] ?? payload.issueType;
+  const contactAlreadyShown =
+    Boolean(payload.contactEmail && shownEmail) &&
+    payload.contactEmail!.trim().toLowerCase() === shownEmail!.trim().toLowerCase();
   return (
     <div className="space-y-1">
       {!hidePlace && (
@@ -270,7 +285,7 @@ function ClosureDetails({ payload, hidePlace }: { payload: ClosurePayload; hideP
       )}
       <DetailRow label="Issue" value={issueLabel} />
       <DetailRow label="Description" value={payload.description} />
-      {payload.contactEmail && <DetailRow label="Reporter contact" value={payload.contactEmail} />}
+      {payload.contactEmail && !contactAlreadyShown && <DetailRow label="Reporter contact" value={payload.contactEmail} />}
     </div>
   );
 }

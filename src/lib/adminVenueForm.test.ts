@@ -161,12 +161,13 @@ describe("mapSubmissionPayloadToFormValues", () => {
     expect(mapSubmissionPayloadToFormValues(makePayload({ acceptsSnap: false, acceptsWic: true })).acceptsWic).toBe("1");
   });
 
-  test("notes prefill carries the submitter's notes plus hours/contact/submitterEmail so nothing submitted is lost", () => {
+  test("notes prefill carries the submitter's notes plus hours/contact/submitterEmail with no em-dashes (#928)", () => {
     const values = mapSubmissionPayloadToFormValues(makePayload());
     expect(values.notes).toContain("Enter through the side door.");
     expect(values.notes).toContain("Mon-Fri 9-5");
     expect(values.notes).toContain("719-555-0100");
     expect(values.notes).toContain("suggester@example.com");
+    expect(values.notes).not.toContain("—");
   });
 
   test("notes prefill still includes hours/contact/submitterEmail even when the submitter left notes blank", () => {

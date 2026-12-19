@@ -539,7 +539,7 @@ describe("VenueListView — an archived venue's name stays a link when it has a 
     expect(screen.getByText("Eastside Pantry")).toBeDefined();
   });
 
-  test("archived + a pending restore proposal -> stays a real link (its edit page's Suggestions box is a real action)", () => {
+  test("archived + a pending restore proposal -> stays a real link and reads as a restore, not 'Suggested new place' (#928)", () => {
     const venues = [makeVenue({ id: "manual-abc", status: "archived" })];
     render(
       <VenueListView
@@ -548,7 +548,11 @@ describe("VenueListView — an archived venue's name stays a link when it has a 
         itemsByVenueId={{ "manual-abc": [makeAddProposal({ row: { ...makeAddProposal().row, target_venue_id: "manual-abc" } })].map(wrapProposal) }}
       />,
     );
-    expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
+    const link = screen.getByRole("link", { name: "Eastside Pantry" });
+    expect(link).toBeDefined();
+    const row = link.closest("tr")!;
+    expect(within(row).getByText("Listed again: put it back on the map")).toBeDefined();
+    expect(within(row).queryByText("Suggested new place")).toBeNull();
   });
 });
 

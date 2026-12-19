@@ -141,4 +141,26 @@ describe("EventSubmissionsList", () => {
 
     await waitFor(() => expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/admin/event-submissions/s2/dismiss"));
   });
+
+  test("after Dismiss succeeds, busy state clears so the menu is usable if the card stays mounted (#928)", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    render(<EventSubmissionsList items={[item("s1", soupNight)]} />);
+    const menuButton = () => screen.getByRole("button", { name: /more actions for community soup night/i });
+
+    await user.click(menuButton());
+    await user.click(screen.getByRole("menuitem", { name: "Dismiss" }));
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    await waitFor(() => expect(mockRouter.refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(menuButton()).not.toHaveAttribute("aria-disabled", "true"));
+  });
+
+  test("submission flyer alt text does not interpolate the public-submitted event name (#928)", () => {
+    render(<EventSubmissionsList items={[{ ...item("s1", soupNight), hasFlyer: true }]} />);
+
+    const img = screen.getByRole("img");
+    expect(img).toHaveAttribute("alt", "Submitted event flyer");
+    expect(img.getAttribute("alt")).not.toContain("Community Soup Night");
+  });
 });

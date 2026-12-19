@@ -1035,28 +1035,12 @@ describe("BoxCheckinPanel — status taps disabled while a photo uploads (#894 i
   let finishUpload!: (v: unknown) => void;
 
   beforeEach(() => {
-    mockShrinkImageToJpeg.mockResolvedValue(new Blob(["shrunk"], { type: "image/jpeg" }));
-    let callback: ((tok: string) => void) | undefined;
-    let n = 0;
-    vi.stubGlobal("turnstile", {
-      render: vi.fn((_c: HTMLElement, opts: { callback?: (tok: string) => void }) => {
-        callback = opts.callback;
-        callback?.("token-1");
-        return "widget-id";
-      }),
-      reset: vi.fn(() => setTimeout(() => callback?.(`token-${(n += 1) + 1}`), 0)),
-      remove: vi.fn(),
-    });
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:fake"), revokeObjectURL: vi.fn() }));
+    stubTurnstileReExecutingOnReset();
   });
 
   async function startUpload(user: ReturnType<typeof userEvent.setup>) {
     mockFetch.mockImplementationOnce(() => new Promise((r) => (finishUpload = r)));
-    render(
-      <LocaleProvider initialLocale="en">
-        <BoxCheckinPanel boxId="box-1" onCheckinSuccess={vi.fn()} />
-      </LocaleProvider>,
-    );
+    renderPanel();
     await user.click(await screen.findByRole("button", { name: "Add a photo" }));
     await user.upload(
       document.getElementById("box-photo-standalone-input") as HTMLInputElement,
@@ -1093,6 +1077,6 @@ describe("BoxCheckinPanel — status taps disabled while a photo uploads (#894 i
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
     const [url, init] = mockFetch.mock.calls[1] as [string, RequestInit];
     expect(url).toBe("/api/public/blessing-boxes/box-1/checkins");
-    expect(JSON.parse(init.body as string)).toMatchObject({ kind: "low", turnstileToken: "token-2" });
+    expect(JSON.parse(init.body as string)).toMatchObject({ kind: "low", turnstileToken: "test-turnstile-token-2" });
   });
 });

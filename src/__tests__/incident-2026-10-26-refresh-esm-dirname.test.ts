@@ -38,12 +38,12 @@ describe("incident-2026-10-26-refresh-esm-dirname: no bare __dirname/__filename 
   test("every file that uses __dirname or __filename declares it", () => {
     const files = globSync(["scripts/**/*.{ts,tsx,mts,mjs,js}", "src/**/*.{ts,tsx,mts,mjs,js}"], {
       cwd: ROOT,
-      // Exclude the ephemeral probe written/unlinked by scripts/check-design-drift.test.mjs
-      // so concurrent Vitest runs don't race on ENOENT.
+      // Exclude ephemeral probe files written/unlinked by scripts/check-design-drift.test.mjs
+      // and scripts/check-banned.test.mjs so concurrent Vitest runs don't race on ENOENT.
       exclude: (f) =>
         f.includes("node_modules") ||
         f.includes("/generated/") ||
-        f.endsWith("__driftGrandfatherProbe.tsx") ||
+        /__\w+Probe\.tsx?$/.test(f) ||
         /\.test\.tsx?$/.test(f),
     });
     const offenders = files.filter((f) => undeclaredUses(f).length > 0);

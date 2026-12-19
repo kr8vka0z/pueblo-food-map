@@ -7,9 +7,6 @@
  * grep for computeOpenStatus consumers confirms these three plus
  * useMapFilters.ts (covered separately in useMapFilters.test.ts) are the
  * only ones — VenueMarker.tsx / Map.tsx render no open/closed text at all.
- *
- * Mock strategy for BottomSheet/DesktopVenueWindow matches
- * osm-guard.test.tsx (vaul portal mock + minimal mapboxgl.Map stub).
  */
 
 import { describe, test, expect, vi } from "vitest";

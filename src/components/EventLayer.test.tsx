@@ -130,14 +130,7 @@ describe("EventLayer selection", () => {
 
 describe("EventLayer allUpcoming", () => {
   test("a 10-day-out event is pinned only when the Events filter lifts the 7-day window", () => {
-    const DAY = 86_400_000;
-    const farOut = {
-      id: "far", name: "Far event", name_es: null, host: null, host_es: null, description: null,
-      description_es: null, what_to_bring: null, what_to_bring_es: null,
-      starts_at: new Date(Date.now() + 10 * DAY).toISOString(),
-      ends_at: new Date(Date.now() + 10 * DAY + 3_600_000).toISOString(),
-      lat: 38.26, lng: -104.61, address: "1 Main St", venue_id: null, link_url: null,
-    };
+    const farOut = ev("far", 10 * 24 * 60, 10 * 24 * 60 + 60);
     const { rerender } = render(<EventLayer events={[farOut]} selectedEventId={null} onSelectEvent={vi.fn()} locale="en" />);
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     rerender(<EventLayer events={[farOut]} selectedEventId={null} onSelectEvent={vi.fn()} locale="en" allUpcoming />);

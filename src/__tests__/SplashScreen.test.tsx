@@ -35,12 +35,8 @@ beforeEach(() => {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function renderSplash(locale: "en" | "es" = "en") {
-  // tree: "en" — SplashScreen actually mounts on BOTH trees (shared
-  // HomePageClient, /es too), but this file only exercises the EN-tree
-  // scenario; `locale` is the switchable client toggle these tests exist to
-  // cover. The ES-tree cross-tree-navigation behavior (#689 PR 2 review
-  // fix, SplashScreen.tsx's handleCtaClick) has its own coverage in
-  // SplashScreen.esTree.test.tsx.
+  // Default EN-tree helper; cross-tree /es navigation is covered in
+  // "SplashScreen cross-tree CTA navigation" below.
   vi.spyOn(LocaleContext, "useLocale").mockReturnValue({
     locale,
     setLocale: vi.fn(),
@@ -324,6 +320,8 @@ describe("SplashScreen cross-tree CTA navigation", () => {
     expect(markSplashSeenSpy).toHaveBeenCalledTimes(1);
     expect(writeLocaleCookieSpy).toHaveBeenCalledWith("en");
     expect(assign).toHaveBeenCalledWith("/?near=1");
+    // The gate MUST be marked before navigating away, or a later visit
+    // with no ?near=1 in the URL re-shows the EN splash — fails if order regresses.
     expect(callOrder).toEqual(["markSplashSeen", "assign"]);
   });
 
@@ -354,6 +352,9 @@ describe("SplashScreen cross-tree CTA navigation", () => {
   });
 });
 
+// Baseline className pinned byte-for-byte for #600 (English CTA unaffected by
+// ES wrap fix), updated in #917 (no hover brightness on orange buttons) and
+// #957 (focus-visible outline switched from brand-orange to brand-navy).
 const EN_BASELINE_CLASSNAME =
   "w-full rounded-[var(--radius-md)] px-6 py-4 md:py-5 text-lg md:text-xl font-semibold leading-none bg-[var(--color-brand-orange)] text-[var(--color-brand-navy)] active:brightness-95 transition-[filter] duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-navy)]";
 

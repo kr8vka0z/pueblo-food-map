@@ -46,7 +46,7 @@ afterEach(() => {
 
 // Use fireEvent.change for boilerplate required-field setup instead of typing
 // ~40 keystrokes per test (individual interactions under test still use userEvent).
-function fillRequiredFields(_user?: ReturnType<typeof userEvent.setup>) {
+function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText(/^Name/i), { target: { value: "Eastside Pantry" } });
   fireEvent.change(screen.getByLabelText(/^Category/i), { target: { value: "pantry" } });
   fireEvent.change(screen.getByLabelText(/^Address/i), { target: { value: "123 Test St, Pueblo, CO" } });
@@ -118,7 +118,7 @@ describe("AddVenueForm — submit", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -146,7 +146,7 @@ describe("AddVenueForm — submit", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
     for (const group of [/^Accepts SNAP/i, /^Accepts WIC/i]) {
       await user.click(within(screen.getByRole("group", { name: group })).getByRole("radio", { name: label }));
     }
@@ -163,7 +163,7 @@ describe("AddVenueForm — submit", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.type(screen.getByLabelText(/^Source/i), "{Enter}");
 
@@ -180,7 +180,7 @@ describe("AddVenueForm — submit", () => {
     const cancel = screen.getByRole("link", { name: "Cancel" });
     expect(cancel.getAttribute("href")).toBe("/admin/places?show=review");
     expect(cancel).not.toHaveAttribute("aria-disabled");
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -197,7 +197,7 @@ describe("AddVenueForm — submit", () => {
     });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -209,7 +209,7 @@ describe("AddVenueForm — submit", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -221,7 +221,7 @@ describe("AddVenueForm — submit", () => {
     mockFetch.mockRejectedValueOnce(new Error("network down"));
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -241,7 +241,7 @@ describe("AddVenueForm — edit mode (#255)", () => {
     mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -255,7 +255,7 @@ describe("AddVenueForm — edit mode (#255)", () => {
     mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -270,7 +270,7 @@ describe("AddVenueForm — edit mode (#255)", () => {
     });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -282,7 +282,7 @@ describe("AddVenueForm — edit mode (#255)", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -296,7 +296,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm submissionId={42} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -310,7 +310,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -324,7 +324,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm submissionId={42} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -336,7 +336,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -347,7 +347,7 @@ describe("AddVenueForm — submissionId threading (#259)", () => {
     mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" submissionId={42} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -364,7 +364,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" proposalId={748} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -378,7 +378,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -398,7 +398,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ ok: true, id: "osm-node-new" }) });
     const user = userEvent.setup();
     render(<AddVenueForm proposalId={748} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -415,7 +415,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ ok: true, id: "manual-abc" }) });
     const user = userEvent.setup();
     render(<AddVenueForm venueId="manual-abc" proposalId={748} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Save changes/i }));
 
@@ -426,7 +426,7 @@ describe("AddVenueForm — proposalId threading (#390 edit / #674 create)", () =
     mockFetch.mockResolvedValueOnce({ status: 201, json: async () => ({ ok: true, id: "osm-node-new" }) });
     const user = userEvent.setup();
     render(<AddVenueForm proposalId={748} />);
-    await fillRequiredFields(user);
+    fillRequiredFields();
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 
@@ -938,7 +938,7 @@ describe("AddVenueForm — monthly schedule fieldset", () => {
 
     await user.click(screen.getByRole("button", { name: /Add monthly schedule/i }));
     await user.selectOptions(screen.getByRole("combobox", { name: /^Schedule 1$/i }), "other");
-    fireEvent.change(screen.getByLabelText(/Schedule 1 note/i), { target: { value: "3rd weekend, call ahead" } });
+    await user.type(screen.getByLabelText(/Schedule 1 note/i), "3rd weekend, call ahead");
 
     await user.click(screen.getByRole("button", { name: /Add place/i }));
 

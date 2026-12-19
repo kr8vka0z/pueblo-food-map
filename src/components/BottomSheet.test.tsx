@@ -4,7 +4,7 @@
  * Snap/detent layout geometry tests live in BottomSheet.snap.test.tsx.
  */
 
-import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import BottomSheet from "@/components/BottomSheet";
@@ -13,12 +13,6 @@ import type { PublicBlessingBox } from "@/lib/blessingBoxes";
 import type { PublicEventDetail } from "@/lib/events";
 import { waitForBoxCard } from "@/lib/testing/waitForBoxCard.testutil";
 import { makeWalk } from "@/__tests__/helpers/walkTestHelpers";
-
-beforeAll(() => {
-  if (!Element.prototype.setPointerCapture) Element.prototype.setPointerCapture = vi.fn();
-  if (!Element.prototype.releasePointerCapture) Element.prototype.releasePointerCapture = vi.fn();
-  if (!Element.prototype.hasPointerCapture) Element.prototype.hasPointerCapture = vi.fn().mockReturnValue(false);
-});
 
 const mockTurnstile = {
   render: vi.fn((_container: HTMLElement, opts: { callback?: (t: string) => void }) => {
@@ -273,9 +267,20 @@ describe("BottomSheet forceExpanded", () => {
   });
 });
 
+const elmBoxVenue = makeBoxVenue({
+  id: "box-1",
+  name: "Elm Street Blessing Box",
+  address: "300 Example Ln, Pueblo, CO 81001",
+});
+const elmBox = (mostNeeded: string): PublicBlessingBox => ({
+  ...makeBox({ mostNeeded }),
+  id: "box-1",
+  name: "Elm Street Blessing Box",
+  address: "300 Example Ln, Pueblo, CO 81001",
+});
+
 describe("BottomSheet box card focus", () => {
-  const boxVenue = makeBoxVenue({ id: "box-1", name: "Elm Street Blessing Box", address: "300 Example Ln, Pueblo, CO 81001" });
-  const box = { ...makeBox({ mostNeeded: "Canned food" }), id: "box-1", name: "Elm Street Blessing Box", address: "300 Example Ln, Pueblo, CO 81001" };
+  const box = elmBox("Canned food");
 
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn());
@@ -295,7 +300,7 @@ describe("BottomSheet box card focus", () => {
         <button type="button" data-testid="search">
           search
         </button>
-        <BottomSheet venue={boxVenueShown ? boxVenue : null} box={boxRecord} onClose={() => {}} />
+        <BottomSheet venue={boxVenueShown ? elmBoxVenue : null} box={boxRecord} onClose={() => {}} />
       </>
     );
   }
@@ -334,13 +339,7 @@ describe("BottomSheet box card focus", () => {
 });
 
 describe("BottomSheet box card grab bar", () => {
-  const boxVenue = makeBoxVenue({ id: "box-1", name: "Elm Street Blessing Box", address: "300 Example Ln, Pueblo, CO 81001" });
-  const box = {
-    ...makeBox({ mostNeeded: "Canned food, Diapers" }),
-    id: "box-1",
-    name: "Elm Street Blessing Box",
-    address: "300 Example Ln, Pueblo, CO 81001",
-  };
+  const box = elmBox("Canned food, Diapers");
 
   function rectOf(el: HTMLElement): { top: number; bottom: number } {
     if (el.hasAttribute("data-scroll-sheet")) return { top: 100, bottom: 740 };
@@ -374,7 +373,7 @@ describe("BottomSheet box card grab bar", () => {
   });
 
   test("a box card whose first view fills the sheet still draws the grab bar", async () => {
-    render(<BottomSheet venue={boxVenue} box={box} onClose={() => {}} />);
+    render(<BottomSheet venue={elmBoxVenue} box={box} onClose={() => {}} />);
     await waitForBoxCard();
 
     expect(document.querySelectorAll("[data-snap]").length).toBe(2);

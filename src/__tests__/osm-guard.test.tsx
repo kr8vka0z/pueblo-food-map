@@ -6,9 +6,6 @@
  *   2. The literal "Address not in OpenStreetMap" in the address line.
  *
  * Also verifies positive case: clean notes and normal addresses DO render.
- *
- * BottomSheet uses vaul's Drawer which requires portal rendering.
- * We mock vaul to render children directly so jsdom can render the sheet.
  */
 
 import { describe, test, expect, vi } from "vitest";
@@ -99,8 +96,6 @@ describe("BottomSheet — OSM notes guard", () => {
     render(
       <BottomSheet venue={venue} onClose={vi.fn()} />
     );
-    // The vaul mock renders all children regardless of snap state, so the
-    // quick-snap notes are in the DOM.
     expect(screen.getByText("surcharge for using cards")).toBeDefined();
   });
 });
@@ -123,8 +118,6 @@ describe("BottomSheet — address placeholder guard (full snap)", () => {
     render(
       <BottomSheet venue={venue} onClose={vi.fn()} />
     );
-    // The vaul mock renders all children regardless of snap state, so the
-    // full-snap address is in the DOM.
     expect(screen.getByText("601 West US Highway 50, Pueblo, CO 81008")).toBeDefined();
   });
 });

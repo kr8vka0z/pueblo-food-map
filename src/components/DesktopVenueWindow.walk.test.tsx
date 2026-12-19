@@ -10,7 +10,7 @@
  * object into BoxCardBody, which calls `walk.onWalk` with the box (not the
  * plain Venue) as its target.
  * BoxCardBody's own render logic (button vs link, the readout) is covered
- * by BoxCardBody.walk.test.tsx.
+ * by BoxCardBody.test.tsx.
  */
 
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";

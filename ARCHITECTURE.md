@@ -1824,7 +1824,12 @@ it a draft and publishes it.
   `EVENT_FLYERS`; the dot in that prefix fails the public flyer route's id
   pattern, so a pending flyer has no public URL. The admin sees it through
   `GET /api/admin/event-submissions/[id]/flyer` (session only, `no-store`). An
-  upload never followed by a submit stays in the bucket (no cleanup yet).
+  R2 lifecycle rule (`expire-pending-submissions`, #885) on both
+  `pfm-event-flyers` and `pfm-event-flyers-staging` expires objects under
+  `pending.submissions/` after 30 days, cleaning up abandoned uploads and
+  dismissed rows while leaving normal review queues intact (converting a
+  submission copies its flyer to the event's own key and deletes the pending
+  object).
 - **Admin.** The Events tab lists pending submissions under "Sent in by the
   public" (`EventSubmissionsList`), each with one three-dot menu
   (`AdminRowMenu`) holding its two actions. **"Make it a draft event"**

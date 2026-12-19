@@ -96,7 +96,9 @@ function SubmissionCard({ item, onDismissed }: { item: PendingEventSubmission; o
       }
       if (data?.ok) {
         if (path === "dismiss") {
-          cancel();
+          // Only close the confirm on readable cards (triggerRef isn't attached there);
+          // on unreadable cards triggerRef points at the dismissed button, so cancel() would steal focus back.
+          if (p) cancel();
           if (cardRef.current) onDismissed(cardRef.current, name);
         }
         router.refresh();

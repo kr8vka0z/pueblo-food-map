@@ -24,8 +24,6 @@ import { linkClass } from "@/lib/adminCardStyles";
 const LIST_GRID = "grid grid-cols-[7rem_minmax(0,1fr)_max-content] sm:grid-cols-[max(7rem,40%)_minmax(0,1fr)_max-content] gap-x-2 gap-y-2";
 
 export interface BarListItem {
-  /** Stable key when two rows can share a label (e.g. duplicate box names or multiple "Removed place" entries). */
-  id?: string;
   label: string;
   value: number;
   /** Pre-formatted for display (e.g. "12 visits") — falls back to the raw value when omitted. */
@@ -55,7 +53,7 @@ export default function BarList({ items, emptyMessage, max }: BarListProps) {
   return (
     <ul className={LIST_GRID}>
       {items.map((item, index) => (
-        <li key={item.id ?? `${item.label}-${index}`} className="col-span-3 grid grid-cols-subgrid items-center">
+        <li key={`${item.label}-${index}`} className="col-span-3 grid grid-cols-subgrid items-center">
           {item.href ? (
             item.href.startsWith("/") ? (
               <Link href={item.href} className={linkCellClass} title={item.label}>

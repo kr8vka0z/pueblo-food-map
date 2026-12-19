@@ -114,6 +114,7 @@ import {
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import { EMAIL_RE } from "@/lib/email";
 import { focusFirstProblem } from "@/lib/focusFirstProblem";
+import { parseFieldErrors } from "@/lib/parseFieldErrors";
 import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
 import AdminConfirm from "@/components/AdminConfirm";
 import type { IrregularSchedule, VenueCategory, WeeklyHours } from "@/types/venue";
@@ -296,11 +297,6 @@ const VENUE_FIELD_ERROR_KEY: Partial<Record<keyof AddVenueFormValues, FieldError
   installedOn: "installed_on",
   removedOn: "removed_on",
 };
-
-function parseFieldErrors(data: unknown): FieldErrors | null {
-  const raw = data && typeof data === "object" ? (data as { errors?: unknown }).errors : null;
-  return raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).length > 0 ? (raw as FieldErrors) : null;
-}
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -791,7 +787,7 @@ export default function AddVenueForm({
 
       if (res.status === 422) {
         const data = (await res.json().catch(() => null)) as { errors?: unknown; message?: string } | null;
-        const fieldErrors = parseFieldErrors(data);
+        const fieldErrors = parseFieldErrors<FieldErrors>(data);
         if (fieldErrors) {
           setErrors(fieldErrors);
           setStatus("idle");
@@ -906,7 +902,7 @@ export default function AddVenueForm({
             For a schedule the weekly hours above can&rsquo;t show, e.g. &ldquo;4th Tuesday of each month.&rdquo;
           </p>
           {values.hoursIrregular.map((row, i) => (
-            <div key={irregularKeys.keys[i] ?? i} className={`space-y-2 ${fieldGroupClass}`}>
+            <div key={irregularKeys.keys[i]} className={`space-y-2 ${fieldGroupClass}`}>
               <div className="flex items-center justify-between gap-2">
                 <label
                   id={`irregular-label-${i}`}

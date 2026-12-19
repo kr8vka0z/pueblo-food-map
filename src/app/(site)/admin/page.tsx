@@ -373,7 +373,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <h4 className={`${groupTitleClass} mb-1`}>Longest since last filled</h4>
               <BarList
                 items={longestSinceFill.map((b) => ({
-                  id: b.id,
                   label: b.name,
                   value: b.lastFilledAt ? now.getTime() - new Date(b.lastFilledAt).getTime() : neverFilledBarValue,
                   displayValue: b.lastFilledAt ? formatDurationLabel(now.getTime() - new Date(b.lastFilledAt).getTime(), "en") : "never",
@@ -384,7 +383,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <div>
               <h4 className={`${groupTitleClass} mb-1`}>Most-needed items</h4>
               <BarList
-                items={mostNeeded.map((n) => ({ id: n.key, label: t(`box.needs.${n.key}`, "en"), value: n.count, displayValue: pluralize(n.count, "ask") }))}
+                items={mostNeeded.map((n) => ({ label: t(`box.needs.${n.key}`, "en"), value: n.count, displayValue: pluralize(n.count, "ask") }))}
                 emptyMessage="Not enough check-ins yet to say."
               />
             </div>

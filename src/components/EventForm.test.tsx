@@ -293,6 +293,28 @@ describe("EventForm edit mode", () => {
     expect(screen.queryByText("Name is required.")).toBeNull();
   });
 
+  test("correcting Starts clears an 'end must be after start' error on Ends (#928)", async () => {
+    render(
+      <EventForm
+        venues={[]}
+        initialValues={{
+          name: "Drive",
+          startsLocal: "2026-11-21T15:00",
+          endsLocal: "2026-11-21T12:00",
+          address: "1 Main",
+          lat: "38.25",
+          lng: "-104.6",
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /save draft/i }));
+    expect(screen.getByText("The end must be after the start.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Starts/), { target: { value: "2026-11-21T10:00" } });
+    expect(screen.queryByText("The end must be after the start.")).toBeNull();
+  });
+
   test("Enter in a box saves: the save button is the form's first submit button", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, id: "e1", status: "published", updated_at: "x" }), { status: 200 }));
     render(<EventForm {...props} />);

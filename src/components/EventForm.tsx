@@ -53,6 +53,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { focusFirstProblem } from "@/lib/focusFirstProblem";
+import { parseFieldErrors } from "@/lib/parseFieldErrors";
 import {
   ADMIN_PRIMARY_BUTTON,
   ADMIN_SECONDARY_BUTTON,
@@ -158,11 +159,6 @@ const EVENT_FIELD_ERROR_KEY: Partial<Record<keyof EventFormValues, string>> = {
   linkLabelCustom: "link_label_custom",
   linkLabelCustomEs: "link_label_custom_es",
 };
-
-function parseFieldErrors(data: unknown): FieldErrors | null {
-  const raw = data && typeof data === "object" ? (data as { errors?: unknown }).errors : null;
-  return raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).length > 0 ? (raw as FieldErrors) : null;
-}
 
 const EMPTY: EventFormValues = {
   name: "", nameEs: "", host: "", hostEs: "", description: "", descriptionEs: "",
@@ -324,11 +320,10 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     setValues((p) => ({ ...p, [key]: value }));
     const errKey = EVENT_FIELD_ERROR_KEY[key];
     if (errKey) {
-      setErrors((prev) => {
-        if (!prev[errKey]) return prev;
-        const next = { ...prev };
-        delete next[errKey];
-        return next;
+      setErrors((p) => {
+        const clearEnds = key === "startsLocal" && p.ends_at !== undefined;
+        if (!p[errKey] && !clearEnds) return p;
+        return { ...p, [errKey]: undefined, ...(clearEnds ? { ends_at: undefined } : {}) };
       });
     }
   };
@@ -441,7 +436,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
       });
       if (res.status === 422) {
         const data = (await res.json().catch(() => null)) as { errors?: unknown; error?: string; message?: string } | null;
-        const fieldErrors = parseFieldErrors(data);
+        const fieldErrors = parseFieldErrors<FieldErrors>(data);
         if (fieldErrors) {
           setErrors(fieldErrors);
         } else {

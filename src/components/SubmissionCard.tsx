@@ -272,9 +272,6 @@ function ClosureDetails({
   shownEmail?: string | null;
 }) {
   const issueLabel = ISSUE_TYPES[payload.issueType as IssueTypeKey] ?? payload.issueType;
-  const contactAlreadyShown =
-    Boolean(payload.contactEmail && shownEmail) &&
-    payload.contactEmail!.trim().toLowerCase() === shownEmail!.trim().toLowerCase();
   return (
     <div className="space-y-1">
       {!hidePlace && (
@@ -285,7 +282,9 @@ function ClosureDetails({
       )}
       <DetailRow label="Issue" value={issueLabel} />
       <DetailRow label="Description" value={payload.description} />
-      {payload.contactEmail && !contactAlreadyShown && <DetailRow label="Reporter contact" value={payload.contactEmail} />}
+      {payload.contactEmail && payload.contactEmail !== shownEmail && (
+        <DetailRow label="Reporter contact" value={payload.contactEmail} />
+      )}
     </div>
   );
 }

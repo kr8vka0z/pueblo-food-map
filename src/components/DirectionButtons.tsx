@@ -1,45 +1,10 @@
 "use client";
 
 /**
- * DirectionButtons — Walk / Bus / Drive direction buttons on venue detail cards.
- *
- * Walk: triggers the in-app Mapbox Directions walking route (onWalk callback).
- *   The parent (MapWrapper) owns the fetch and state; this component just fires
- *   the callback and optionally shows an active/clear state.
- *   When a route is active, shows a step-through turn-by-turn WalkStepper (walkSteps prop)
- *   and a secondary "Open in Google Maps" text link for users who want native GPS (#134).
- *   When Walk is tapped with no shared location, MapWrapper requests geolocation
- *   instead of drawing a route from downtown; if that's denied/unavailable it sets
- *   showLocationHint, and this component renders a localized "share your location"
- *   status message instead of silently doing nothing (#207).
- *
- * Bus / Drive: open Google Maps in a new tab with travelmode preset.
- *   Deeplink format: https://www.google.com/maps/dir/?api=1&destination=<LAT>,<LNG>&travelmode=<MODE>
- *   - api=1 is required or params are silently ignored
- *   - origin is OMITTED — Google uses the user's current location automatically
- *   - dir_action=navigate is OMITTED — would force-start turn-by-turn (jarring for transit)
- *   On mobile, the Google Maps native app intercepts the link; on desktop it opens the web app.
- *
- * WHY api=1 is required: Google Maps' new URL format (/maps/dir/) requires the api=1 param;
- * without it all other params are silently dropped and Google shows a blank search instead.
- * WHY origin is omitted: Google Maps automatically uses the device's current location when no
- * origin is specified — this is better than using a stale origin or asking the user to share
- * location again in Google Maps.
- *
- * WHY routeInfo renders in-card (not as a map overlay): the map overlay (position:absolute
- * bottom:48px inside MapGL) sits behind the mobile BottomSheet (fixed bottom-0 z-[800]),
- * making it invisible on mobile. The in-card readout renders in the same surface as the Walk
- * button, so it is always visible regardless of mobile/desktop context (#134 FIX 1).
- *
- * WHY turn instructions are NOT in i18n: Mapbox returns them pre-localized via the
- * language= query param (set to the active locale in MapWrapper). No client translation needed.
- *
- * WalkStepper (#555, step-through directions): the compact "Step N of M"
- * panel with Back/Next arrows — MapWrapper owns which step is active
- * (activeStepIndex/onStepChange) so the phone strip and this card's own
- * readout can share one turn without a second source of truth. Reuses
- * WalkStepsList for its "All turns" disclosure rather than forking a second
- * list, and formatStepDistance for its "in 280 ft" line.
+ * Walk / Bus / Drive direction buttons, in-card walking route status
+ * (`WalkRouteStatus`), and turn-by-turn stepper (`WalkStepper`, shared with
+ * `RouteStrip`). Bus/Drive open Google Maps with `origin` omitted so Google
+ * uses device location; turn instructions come pre-localized from Mapbox.
  */
 
 import { useId, useState } from "react";
@@ -60,69 +25,27 @@ import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import { track, EVENTS } from "@/lib/analytics";
 import { googleMapsUrl } from "@/lib/googleMapsUrl";
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-/** Walking route distance + duration for the in-card readout. Raw values; localized via t(). */
 export interface RouteInfo {
-  /** Miles as string, e.g. "0.4" — interpolated into directions.routeDistance as {distance} */
   distance: string;
-  /** Duration string, e.g. "8 min" — interpolated into directions.routeDuration as {duration} */
   duration: string;
 }
 
-/**
- * A single turn-by-turn step. Instruction text is pre-localized by Mapbox.
- * Re-exported here so RouteStrip can import it from a single component file
- * without reaching into Map.tsx.
- */
 export type { WalkStep } from "@/components/Map";
-// WHY re-export from Map.tsx: Map.tsx is the canonical home of the type
-// (it's part of the walking-route data model), but DirectionButtons is the
-// consumer. Re-exporting keeps imports tidy for callers of DirectionButtons.
-
-// ─── Props ────────────────────────────────────────────────────────────────────
 
 interface DirectionButtonsProps {
   venue: Venue;
-  /** Called when the user taps Walk. Parent fetches the route and adds it to the map. */
   onWalk: (venue: Venue) => void;
   locale: Locale;
-  /**
-   * True when a walking route for this venue is currently drawn on the map.
-   * Walk button shows a "clear" affordance instead of the default label.
-   */
   isRouteActive?: boolean;
-  /** Called when the user taps the Walk button while a route is already active. */
   onClearRoute?: () => void;
-  /**
-   * Walking route distance + duration — shown below the buttons when the route is active.
-   * Localized via directions.routeDistance / directions.routeDuration i18n keys (#134 FIX 2).
-   */
   routeInfo?: RouteInfo | null;
-  /**
-   * Turn-by-turn steps from Mapbox Directions API.
-   * Instructions are pre-localized (Mapbox language= param in MapWrapper).
-   * Rendered via WalkStepper when the route is active.
-   */
   walkSteps?: WalkStep[] | null;
-  /**
-   * True when Walk was tapped with no shared location and the resulting
-   * geolocation request was denied or is unavailable (#207). Renders a
-   * localized "share your location" hint instead of silently doing nothing —
-   * MapWrapper never falls back to drawing a route from PUEBLO_CENTER.
-   */
   showLocationHint?: boolean;
-  /** Which turn the step-through stepper is showing (#555). Defaults to 0. */
   activeStepIndex?: number;
-  /** Moves the stepper to a different turn (#555) — Back/Next or an "All turns" row tap. */
   onStepChange?: (index: number) => void;
 }
 
-// ─── Per-step distance formatter ─────────────────────────────────────────────
-
-// WHY feet below 160 m (≈528 ft / 0.1 mi): showing "0.0 mi" for a 50-meter
-// step is meaningless. Feet give precise, readable values for short steps.
-// 160 m ≈ 525 ft is a natural threshold (~1 city block).
+// Show feet under ~0.1 mi (160 m) so short steps don't round to "0.0 mi".
 const FT_THRESHOLD_METERS = 160;
 const METERS_PER_FOOT = 0.3048;
 const METERS_PER_MILE = 1609.34;
@@ -137,26 +60,13 @@ function formatStepDistance(meters: number, locale: Locale): string {
   return t("directions.stepMi", locale, { distance: mi });
 }
 
-// ─── Step list (extracted, #531) ──────────────────────────────────────────────
-//
-// The `<ol>` of turn-by-turn steps only — no toggle, no "Clear route"/"Open in
-// Google Maps" links: the <ol> WalkStepper's "All turns" disclosure renders.
 interface WalkStepsListProps {
   steps: Array<{ instruction: string; distance: number }>;
   locale: Locale;
-  /** Forwarded to the `<ol>` — lets the "All turns" trigger point `aria-controls` at it. */
   id?: string;
-  /** WalkStepper hides (not unmounts) the list while "All turns" is collapsed, so screen readers skip it (`hidden`, not CSS display:none). */
   hidden?: boolean;
-  /** Caller-owned layout classes (spacing, max-height/scroll, text size) — this component supplies no default. */
   className?: string;
-  /**
-   * #555: when provided, each row becomes a button that calls this with its
-   * index — WalkStepper's "All turns" disclosure uses this to let someone
-   * jump straight to an arbitrary turn. Omit to keep a plain, non-interactive list.
-   */
   onSelectStep?: (index: number) => void;
-  /** #555: highlights the row matching this index. Only meaningful alongside `onSelectStep`. */
   activeIndex?: number;
 }
 
@@ -208,15 +118,6 @@ function WalkStepsList({ steps, locale, id, hidden, className, onSelectStep, act
   );
 }
 
-// ─── Turn glyph (#555) ────────────────────────────────────────────────────────
-//
-// Picks one of the four icons already imported for this file's own use
-// (no new dependency) based on Mapbox's `maneuver.type`/`.modifier`. Not a
-// full icon set for every Mapbox maneuver type (roundabout, fork, merge,
-// etc. all fall through to the plain "continue straight" arrow) — a
-// ponytail-scope call: those are rare turns, and Mapbox's own instruction
-// text already names them, so the glyph is a visual accent, not the only
-// signal.
 function TurnGlyph({
   maneuverType,
   maneuverModifier,
@@ -237,8 +138,6 @@ function TurnGlyph({
   return <ArrowUp className={className} aria-hidden />;
 }
 
-// 48px square — WCAG 2.5.5-comfortable touch target for the one-handed,
-// walking-while-glancing-at-the-phone use case this stepper is built for.
 const stepNavClass =
   "flex h-12 w-12 shrink-0 items-center justify-center rounded-[var(--radius-md)] " +
   "bg-[var(--color-sage-600)] text-[var(--color-bone-50)] " +
@@ -247,21 +146,8 @@ const stepNavClass =
   PRESS_FEEDBACK + " " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] focus-visible:ring-offset-1";
 
-// ─── WalkStepper (#555) ────────────────────────────────────────────────────────
-//
-// The step-through panel: one turn at a time, Back/Next, and an "All turns"
-// disclosure that reuses WalkStepsList (above) rather than a second list
-// implementation. Owns ONLY the disclosure's open/closed state — which turn
-// is active lives in MapWrapper (activeIndex/onStepChange props) because the
-// map's per-turn camera focus and this panel must always agree on the
-// current step; two independent pieces of state here could drift apart.
 export interface WalkStepperProps {
-  /** Every step Mapbox returned, INCLUDING any whose `location` is undefined
-   *  — nothing filters these out (see `WalkStep.location`'s own WHY in
-   *  Map.tsx: a turn with no usable coordinate is still worth reading, so it
-   *  is kept and only its camera hop is skipped). Anything here that reaches
-   *  for a coordinate must guard first, the way
-   *  `useWalkingRoute`'s `stepTo` does. */
+  /** Includes steps whose `location` is undefined; callers must guard before camera focus. */
   steps: WalkStep[];
   activeIndex: number;
   onStepChange: (index: number) => void;
@@ -280,8 +166,7 @@ export function WalkStepper({
   const allTurnsId = useId();
 
   const total = steps.length;
-  // Defensive clamp: activeIndex is owned by the caller, so a stale value
-  // surviving a route swap (fewer steps than before) can't index past the end.
+  // Clamp in case a route swap leaves `activeIndex` past the new step count.
   const index = Math.min(Math.max(activeIndex, 0), Math.max(total - 1, 0));
   const step = steps[index];
   if (!step) return null;
@@ -289,8 +174,6 @@ export function WalkStepper({
   const nextStep = steps[index + 1];
   const isLast = index === total - 1;
   const distText = formatStepDistance(step.distance, locale);
-  // "You have arrived" replaces the distance line on the final step (distance
-  // is always 0 there) rather than showing a meaningless "0 ft".
   const distanceLine =
     isLast || step.distance === 0
       ? t("directions.stepArrived", locale)
@@ -310,8 +193,6 @@ export function WalkStepper({
         })}
       </p>
 
-      {/* aria-live: announces the new turn to screen reader users on every
-          Back/Next tap without them needing to re-navigate to this text. */}
       <div
         className="mt-1 flex items-start gap-2"
         role="status"
@@ -402,8 +283,6 @@ export function WalkStepper({
           hidden={!allTurnsOpen}
           onSelectStep={onStepChange}
           activeIndex={index}
-          // Same overscroll-contain reasoning as WalkRouteStatus's pre-#555
-          // list — see that component's own comment on this class.
           className="mt-2 space-y-1.5 text-sm text-[var(--color-ink-700)] max-h-48 overflow-y-auto overscroll-contain"
         />
       </div>
@@ -411,50 +290,18 @@ export function WalkStepper({
   );
 }
 
-// ─── Active-route status (readout) ───────────────────────────────────────────
-//
-// Distance/duration, the collapsible turn-by-turn steps, and the "Open in
-// Google Maps" walk handoff — everything this component shows below its Walk
-// button once a route is active, plus the "share your location" hint (#207)
-// for the sibling case where no route exists yet. Extracted (2026-09-19,
-// Blessing Box walk restore — see BoxCardBody's own header) so BoxCardBody's
-// address-as-directions-link can render the identical readout for a box's
-// in-app walking route without duplicating this JSX; DirectionButtons itself
-// keeps calling it below, byte-identical output for ordinary venues.
-//
-// WHY `locationHintId` is a prop, not generated here: the trigger element's
-// own `aria-describedby` must point at the same id this component puts on
-// the hint `<p>`, and a trigger rendered by the CALLER (this component's own
-// Walk button, or BoxCardBody's address button) can't reach an id minted
-// inside a child it hasn't rendered yet.
 export interface WalkRouteStatusProps {
-  /** Only id/name/lat/lng are read — a box (PublicBlessingBox extends Venue) or an ordinary Venue both satisfy this with no conversion. */
   venue: Pick<Venue, "id" | "name" | "lat" | "lng">;
   locale: Locale;
   isRouteActive: boolean;
   routeInfo?: RouteInfo | null;
   walkSteps?: WalkStep[] | null;
   showLocationHint?: boolean;
+  /** Passed from caller so its trigger button's `aria-describedby` matches the hint `<p>`. */
   locationHintId: string;
-  /**
-   * Renders a standalone "Clear route" text control between the steps block
-   * and the "Open in Google Maps" link, when the route is active. Optional —
-   * DirectionButtons itself never passes this (its own Walk button IS the
-   * clear affordance, re-labeling to "Clear walking route" on tap, so a
-   * second control here would be redundant for ordinary venues; leaving it
-   * undefined keeps their output byte-identical). BoxCardBody's own trigger
-   * (the address) stays labeled as the address at all times instead of
-   * relabeling (the address text is the box's one visible location cue on
-   * the card — losing it while a route is drawn would be a regression), so
-   * it needs this explicit control to clear a route (2026-09-19, walk
-   * restore pass, advisor()-reviewed).
-   */
+  /** Renders an explicit "Clear route" button (used by BoxCardBody, whose address trigger keeps its label). */
   onClearRoute?: () => void;
-  /** Which turn WalkStepper shows (#555). Defaults to 0. */
   activeStepIndex?: number;
-  /** Moves the stepper to a different turn (#555). Defaults to a no-op —
-   *  callers that never draw a route (most WalkRouteStatus instances, most
-   *  of the time) don't need to wire anything. */
   onStepChange?: (index: number) => void;
 }
 
@@ -477,13 +324,6 @@ export function WalkRouteStatus({
 
   return (
     <>
-      {/* Location-needed hint (#207) — shown when Walk requested geolocation
-          (because userLocation was null) and the browser denied it or it's
-          unavailable. role="status" + aria-live announces it immediately for
-          screen reader users; aria-describedby on the trigger element links
-          it for users who tab back later. !isRouteActive is defensive — the
-          two states shouldn't ever coexist, but the guard makes that
-          invariant explicit here too. */}
       {!isRouteActive && showLocationHint && (
         <p
           id={locationHintId}
@@ -496,9 +336,6 @@ export function WalkRouteStatus({
         </p>
       )}
 
-      {/* In-card walking route readout — distance + duration. Shown only
-          when a route is active. Uses i18n keys so Spanish users see
-          localized unit strings (e.g. "{distance} caminando"). */}
       {isRouteActive && routeInfo && (
         <div
           data-testid="walking-route-info"
@@ -517,23 +354,11 @@ export function WalkRouteStatus({
         </div>
       )}
 
-      {/* Step-through directions (#555) — replaces the old collapsible
-          Show/Hide steps toggle + full list. One turn at a time; its own
-          "All turns" disclosure (inside WalkStepper) still reaches the full
-          WalkStepsList for anyone who wants to scan every turn at once.
-          KNOWN LIMITATION (unchanged from the pre-#555 toggle): Mapbox-sourced
-          turn instructions do not refresh when the user toggles EN/ES while a
-          route is active — they stay in the language active at fetch time
-          until the user re-taps Walk. */}
       {hasSteps && (
+        // KNOWN LIMITATION: turn instructions stay in the language active at fetch
+        // time if the visitor toggles EN/ES mid-route, until they tap Walk again.
         <WalkStepper
-          // WHY keyed on the venue (#555, preserving FIX 2's behavior): the
-          // "All turns" disclosure is local state inside WalkStepper, and
-          // this component stays mounted across a venue change — so without
-          // a key, a list left open on venue A would still be open on venue
-          // B's unrelated route. The pre-#555 code spent a ref + an effect
-          // collapsing `stepsExpanded` for exactly this; remounting on the
-          // venue id is the same guarantee with neither.
+          // Keyed on venue.id so local "All turns" open state resets when switching venues.
           key={venue.id}
           steps={stepperSteps}
           activeIndex={activeStepIndex}
@@ -543,9 +368,6 @@ export function WalkRouteStatus({
         />
       )}
 
-      {/* Clear route — only rendered when the trigger itself doesn't already
-          double as the clear affordance (see onClearRoute's own doc above).
-          Same visual weight as the steps toggle above it. */}
       {isRouteActive && onClearRoute && (
         <div className="mt-2 flex">
           <button
@@ -553,11 +375,7 @@ export function WalkRouteStatus({
             data-testid="walk-clear-route"
             onClick={onClearRoute}
             className={
-              // #711: 48px-tall hit area, same 32px footprint as the old
-              // py-1.5 — min-h-12 grows the box, -my-2 hands 16px back. The
-              // 8px reaching up stops at the edge of the control above (mt-2);
-              // the 8px reaching down is why the Google Maps row below sits
-              // at mt-4. Flex item so the negative margins are exact.
+              // min-h-12 + -my-2 gives a 48px hit target in a 32px footprint; mt-4 below prevents overlap.
               "inline-flex items-center min-h-12 -my-2 text-sm font-medium text-[var(--color-sage-600)] " +
               "hover:text-[var(--color-sage-700)] underline-offset-2 hover:underline " +
               PRESS_FEEDBACK + " " +
@@ -569,11 +387,6 @@ export function WalkRouteStatus({
         </div>
       )}
 
-      {/* "Open in Google Maps" walk handoff — secondary text link, shown when route is active.
-          WHY text link (not button): it opens an external URL, so an <a> is semantically correct.
-          WHY secondary (not a full button): the in-app route is the primary action; this is a
-          fallback for users who want native GPS turn-by-turn on their phone.
-          WHY origin is omitted: same as Bus/Drive — Google uses device location automatically. */}
       {isRouteActive && (
         <div className="mt-4 flex justify-center">
           <a
@@ -583,15 +396,6 @@ export function WalkRouteStatus({
             rel="noopener noreferrer"
             aria-label={t("directions.openInGoogleMapsAria", locale, { name: venue.name })}
             className={
-              // #711: a 48px-tall hit area (DESIGN.md floor): min-h-12 grows
-              // the box, -my-2 hands 16px back, so it takes up 32px (was 28px).
-              // The wrapper's mt-4 is exactly the 8px Clear route reaches down
-              // plus the 8px this reaches up, so the two hit areas meet edge
-              // to edge without overlapping. 8px down leaves room for the
-              // Report link's own overlay in DesktopVenueWindow (space-y-4).
-              // Flex item, not inline: negative margins on a flex item are
-              // exact; on an inline box the line's strut can add height.
-              // Same type size/color as before (mobile review #10).
               "inline-flex items-center min-h-12 -my-2 text-xs text-[var(--color-ink-500)] underline underline-offset-2 " +
               "hover:text-[var(--color-ink-700)] " +
               PRESS_FEEDBACK + " " +
@@ -606,23 +410,12 @@ export function WalkRouteStatus({
   );
 }
 
-// ─── Button styles ────────────────────────────────────────────────────────────
-//
-// Three equal-width buttons in a row, using the bone/ink/sage palette.
-// Walk: sage fill (primary action — in-app route).
-// Bus / Drive: bone outline (secondary — opens external app).
-
 const baseClass =
-  // min-h-12: #233's 48px floor (py-2.5 alone gave 42).
   "flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 min-h-12 rounded-[var(--radius-md)] " +
   "text-sm font-semibold transition-colors duration-150 " +
   PRESS_FEEDBACK + " " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] focus-visible:ring-offset-1";
 
-// #534: --color-sage-400 undefined in globals.css @theme — sage-600 is
-// DESIGN.md's documented "primary/active" color, matching this button's
-// own active-route semantics (5.2:1 border contrast against the sage-100
-// fill vs. 3.1:1 for sage-500, safer for outdoor phone use).
 const walkActiveClass =
   baseClass +
   " bg-[var(--color-sage-100)] text-[var(--color-sage-700)] border border-[var(--color-sage-600)]";
@@ -631,17 +424,10 @@ const walkInactiveClass =
   baseClass +
   " bg-[var(--color-sage-600)] text-[var(--color-bone-50)] hover:bg-[var(--color-sage-700)]";
 
-// #534: --color-bone-400 undefined — the bone scale stops at bone-300, so a
-// hover-darkened border steps into the ink family instead, reusing the same
-// hover:border-ink-400 darken-on-hover pattern ReportVenueButton.tsx already
-// uses for an identical rest-bone/hover-darker border. #917 R1: the hover
-// fill is sage 100; ink-400 on it is 4.2:1, past the 3:1 an edge needs.
 const externalClass =
   baseClass +
   " bg-[var(--color-bone-50)] text-[var(--color-ink-700)] border border-[var(--color-bone-300)] " +
   "hover:bg-[var(--color-sage-100)] hover:border-[var(--color-ink-400)]";
-
-// ─── DirectionButtons ─────────────────────────────────────────────────────────
 
 export default function DirectionButtons({
   venue,
@@ -655,9 +441,6 @@ export default function DirectionButtons({
   activeStepIndex = 0,
   onStepChange = () => {},
 }: DirectionButtonsProps) {
-  // Per-instance id for the "share your location" hint (#207) — aria-describedby
-  // target on the Walk button below, shared with WalkRouteStatus's own <p id>
-  // (see that component's own header for why this one is a prop).
   const locationHintId = useId();
 
   const busUrl = googleMapsUrl(venue.lat, venue.lng, "transit");
@@ -667,18 +450,14 @@ export default function DirectionButtons({
     if (isRouteActive && onClearRoute) {
       onClearRoute();
     } else {
-      // #485 PR 2: only the START of a route counts as "directions clicked" —
-      // clearing an active route isn't a new directions request.
       void track(EVENTS.DIRECTIONS_CLICKED, { mode: "walk", venueId: venue.id, surface: "map" });
       onWalk(venue);
     }
   }
 
-  // Accessible label for Walk includes venue name so screen readers identify the route target.
   const walkLabel = isRouteActive
     ? t("directions.clearRoute", locale)
     : t("directions.walkAriaLabel", locale, { name: venue.name });
-  // Visible label (shorter) vs accessible label (full context).
   const walkVisibleLabel = isRouteActive
     ? t("directions.clearRoute", locale)
     : t("directions.walk", locale);
@@ -686,7 +465,6 @@ export default function DirectionButtons({
   return (
     <div>
       <div className="flex gap-2">
-        {/* Walk — in-app route */}
         <button
           type="button"
           aria-label={walkLabel}
@@ -697,7 +475,6 @@ export default function DirectionButtons({
           {walkVisibleLabel}
         </button>
 
-        {/* Bus — Google Maps transit deeplink */}
         <a
           href={busUrl}
           target="_blank"
@@ -710,7 +487,6 @@ export default function DirectionButtons({
           {t("directions.bus", locale)}
         </a>
 
-        {/* Drive — Google Maps driving deeplink */}
         <a
           href={driveUrl}
           target="_blank"

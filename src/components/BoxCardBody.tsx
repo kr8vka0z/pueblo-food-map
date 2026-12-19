@@ -1,82 +1,16 @@
 "use client";
 
 /**
- * BoxCardBody — the blessing-box body content rendered INSIDE the map's own
- * card family (BottomSheet on mobile, DesktopVenueWindow on desktop), not a
- * standalone page. Replaces the old full-page BoxContent.tsx (deleted) —
- * Kyle, 2026-09-18: "I want ... check in, submit a picture, all that stuff
- * ... to just happen on the map ... like a venue card, not take you to a
- * different page."
+ * Blessing-box card body rendered inside `BottomSheet` (`layout="sheet"`) and
+ * `DesktopVenueWindow` (`layout="default"`). Owns the full card top to bottom
+ * (photo, status pill, sponsor band, name, address-as-walk-trigger, most-needed,
+ * host note, check-in panel, footer) so the photo sits full-bleed against each
+ * shell's corner radius. Shows current snapshot only; full timeline lives at
+ * `/box/<id>/history`.
  *
- * Card redesign (2026-09-19, mockups v1-v3 in infra-kb — see the infra-kb
- * note "PFM AGENTS History — Blessing Boxes" for the as-built record;
- * AGENTS.md itself was cut to a 150-line cap on 2026-09-19 (#504) and no
- * longer carries this history inline).
- * `BoxCardBody` now owns the WHOLE card top to bottom — photo, status pill,
- * sponsor band, category badge, name, address-as-directions-link,
- * most-needed, host note, check-in panel, and a two-link footer — where it
- * previously started below a header the caller (BottomSheet/
- * DesktopVenueWindow) rendered. Consolidating ownership here (rather than
- * splitting name/badge/address between caller and component) is what lets
- * the photo sit truly full-bleed against each caller's own edge/corner
- * radius: `className` is an outer-wrapper passthrough (e.g. BottomSheet's
- * safe-area bottom padding) and `photoRadiusClassName` puts the top corner
- * radius on the `<img>` itself rather than adding `overflow-hidden` to a
- * caller's container (vaul's `Drawer.Content` deliberately has none — see
- * that component's own note on the drag-to-dismiss risk).
- *
- * No orange "Directions" button, no Walk/Bus/Drive row — deviation from a
- * literal reading of the original task brief, resolved via `advisor()`
- * mid-build (2026-09-19). `DirectionButtons.tsx` (Walk/Bus/Drive) has
- * existed since PR #134, predating the Blessing Boxes epic; the infra-kb
- * note above documents it being DELIBERATELY extended to box cards on
- * 2026-09-18. Mockup v3's own lede — "The orange button is gone in all
- * three [directions options]" — and Kyle's pick of option B (the address
- * text itself IS the link, no icon, no button) made clear the approved
- * design has no three-button row on a box card. Kyle then walked the
- * result and asked to KEEP the in-app walking route (2026-09-19, walk
- * restore pass): the address stays the one visible control (no icon, no
- * extra row) but now DOUBLES as that Walk trigger when a map is present.
- * `walk` presence is the switch: absent (no live caller today — both pass
- * it; only some tests omit it) → the address is a plain external `<a>` to
- * Google Maps, unchanged from before. Present (BottomSheet/DesktopVenueWindow,
- * the `walk` object MapWrapper builds with `useWalkingRoute`'s `walkFor`) → the address
- * is a `<button>` that fires the SAME callback, geolocation-request, and
- * location-hint behavior DirectionButtons' own Walk button uses for every
- * other venue, and the active-route readout (distance/duration, steps,
- * Clear route, Open in Google Maps) renders below it via
- * `DirectionButtons.tsx`'s exported `WalkRouteStatus` — extracted from that
- * file's own JSX (not duplicated) specifically so this restore could reuse
- * it byte-for-byte. The address `<a>`/`<button>` both build their href/
- * click target via `googleMapsUrl()` (src/lib/googleMapsUrl.ts)
- * (its `travelmode` param optional since the fix pass, item 4) — one URL
- * builder either way; the inactive/link form still omits travel mode
- * entirely (many visitors walk or ride the bus and Google Maps lets them
- * pick once it opens), while the active-route "Open in Google Maps" link
- * inside `WalkRouteStatus` uses "walking" (same as every ordinary venue's
- * own walk handoff). `MapWrapper.tsx`'s Walk-resume effect reading
- * `boxVenues` as a fallback target (previously dead code — see that
- * file's own comment) is live again now that a box can be the target of a
- * Walk tap that's still waiting on geolocation.
- *
- * Shows ONLY the box's current snapshot, never a list (Kyle, 2026-09-18
- * scope addition to the map-first rework): status + last filled, the single
- * MOST RECENT check-in text folded into the pill's "· filled {time}"
- * segment, most-needed, the host's public note, and the check-in panel. A
- * "History" link goes to /box/<id>/history for the full timeline.
- *
- * Two extension points from the map-first rework, both built:
- *   - the most-recent-PHOTO slot (slice 5, box_photos): renders
- *     box.box.latestPhoto when set, full-bleed with the status pill and a
- *     caption chip overlaid; falls back to an inline (non-overlaid) pill
- *     when there's no photo. "Report this photo" now lives in the check-in
- *     panel's quiet-links row (BoxCheckinPanel.tsx), not here.
- *   - a current-SPONSOR band (slice 6, box_adopters): ALWAYS renders,
- *     directly under the photo — "This box needs a sponsor" (no adopters
- *     yet) or "Sponsored by A[, B[, +N more]]" (one or more), each state
- *     carrying a "Want to help too?" / adopt link that expands
- *     AdoptBoxForm in place, controlled by this component's own
- *     `adoptOpen` state.
+ * Walk-route UI (`WalkRouteStatus`) stays on the card without a Drive/Walk bar:
+ * the address row itself triggers in-app walking directions so the check-in
+ * actions remain primary above the fold.
  */
 
 import { useId, useState } from "react";
@@ -102,69 +36,31 @@ import {
 
 interface BoxCardBodyProps {
   box: PublicBlessingBox;
-  /**
-   * Default "default" — the photo-first order `DesktopVenueWindow`
-   * renders. "sheet" is BottomSheet's own
-   * mobile redesign (#667): name -> inline status -> address -> most
-   * needed -> host note -> check-in panel render first and unclipped;
-   * photo, the sponsor band and the footer links move below a clipped
-   * "peek" wrapper, reusing #666's grab-bar/preview mechanics.
-   */
+  /** "default" = desktop photo-first; "sheet" = phone check-in-first with photo/sponsor below the fold. */
   layout?: "default" | "sheet";
-  /** "sheet" layout only — whether the below-the-fold section (photo, sponsor band, footer) renders in full (true) or clipped to a short faded preview (false). Owned by BottomSheet's own grab-bar state; ignored in "default" layout. */
+  /** "sheet" only: grab-bar expanded state. */
   expanded?: boolean;
-  /** "sheet" layout only — called when the collapsed preview is tapped, so BottomSheet's grab bar and the preview itself drive the SAME expand action (#666 accessibility section). */
+  /** "sheet" only: expand when the collapsed below-the-fold peek is tapped. */
   onRequestExpand?: () => void;
-  /** "sheet" layout only — DOM id for the below-the-fold wrapper, so BottomSheet's grab bar `aria-controls` can point at it (mirrors the ordinary-venue detail section's own id). */
+  /** "sheet" only: id referenced by the grab bar's `aria-controls`. */
   detailSectionId?: string;
   onCheckinSuccess?: (result: { status: BoxStatus; lastFilledAt: string | null; kind: CheckinKind }) => void;
-  /** See this file's own header. Default true — hidden only where a caller already provides an equivalent link elsewhere (DesktopVenueWindow's header). */
   showHistoryLink?: boolean;
-  /** Outer-wrapper passthrough (e.g. BottomSheet's safe-area bottom padding). */
   className?: string;
-  /** Corner-radius classes for the photo's own top edge — put on the <img> itself rather than a caller's overflow-hidden wrapper. Default "" (DesktopVenueWindow's container already clips via its own overflow-hidden). */
+  /** Applied directly to the hero `<img>` so callers don't need `overflow-hidden`. */
   photoRadiusClassName?: string;
-  /** Rendered to the right of the name (Share/Favorite/Close, owned by the caller — different per caller, see BottomSheet/DesktopVenueWindow). */
+  /** Share/Favorite/Close controls owned by the enclosing shell. */
   actions?: React.ReactNode;
-  /** DOM id for the name heading (fix pass, 2026-09-19, BLOCKER). DesktopVenueWindow's outer `role="dialog"` points `aria-labelledby` at `venue-window-title-<id>` — before BoxCardBody owned the whole card, that id lived on a header-rendered heading; now it has to live on THIS component's own name heading, or the dialog's accessible name dangles (points at no element) for every box. Optional/undefined elsewhere (BottomSheet uses a Drawer.Title instead). */
+  /** Heading DOM id targeted by `DesktopVenueWindow`'s `aria-labelledby`. */
   nameId?: string;
-  /**
-   * In-app walking directions (walk restore pass, 2026-09-19) — see this
-   * file's own header for the full rationale. Absent (default): the address
-   * renders as a plain external `<a>` to Google Maps (no live caller omits
-   * it today). Present: the address becomes a
-   * `<button>` calling `walk.onWalk(box)`, the SAME callback DirectionButtons'
-   * own Walk button uses (it self-toggles off on a second tap), and the
-   * active-route readout renders below it.
-   */
+  /** When present, the address triggers an in-app walking route; when absent, it links to Google Maps. */
   walk?: Walk;
 }
 
-/**
- * The status pill — a colored dot + the status word in its own semantic
- * color, then a neutral "· filled {time}" detail. Overlaid on the photo
- * (bone-50 chip, bottom-left) when there's a photo; a plain inline pill
- * (bone-100 background) otherwise.
- *
- * Fix pass (2026-09-19, item 2): the overlaid pill used to collide with the
- * caption chip (also bottom-right at the time) at 360-420px, worse with
- * longer Spanish/never-filled strings — two chips both trying to occupy the
- * photo's bottom edge with no shared width budget. The caption chip moved to
- * top-right (this component's photo block, below) so the two never compete
- * for the same corner; this pill ALSO gets its own width ceiling
- * (`max-w-[calc(100%-1.5rem)]`, leaving the photo's 12px side insets) so an
- * unusually long detail string can't push the pill past the photo's edge —
- * only the detail segment truncates (`truncate min-w-0`), never the status
- * word itself (`shrink-0` on the dot + word keeps them at their natural
- * width).
- */
 function StatusPill({ box, locale, overlay }: { box: PublicBlessingBox; locale: Locale; overlay: boolean }) {
   const status = box.box.status;
-  // "unknown" always shows the "no recent check-ins" detail, even if
-  // lastFilledAt is set — computeLastFilledAt has no 7-day window, so a box
-  // last filled weeks ago can still read "unknown" today; pairing that
-  // stale timestamp with an "Unknown" status word would read as a
-  // contradiction ("Unknown · filled 3 weeks ago").
+  // "unknown" always suppresses `lastFilledAt` (which has no 7-day window) so we
+  // never display a contradictory "Unknown · filled 3 weeks ago".
   const detail =
     status === "unknown"
       ? t("box.status.unknown.detail", locale)
@@ -176,10 +72,7 @@ function StatusPill({ box, locale, overlay }: { box: PublicBlessingBox; locale: 
       data-testid="box-status-badge"
       className={
         overlay
-          // pointer-events-none (#508): this badge is non-interactive text
-          // sitting on top of the photo's own "view full size" button —
-          // without it, a tap landing on the pill's bounding box would hit
-          // this div instead of the button underneath.
+          // pointer-events-none so taps on the overlaid pill reach the photo lightbox button underneath.
           ? "pointer-events-none absolute left-3 bottom-3 flex max-w-[calc(100%-1.5rem)] items-center gap-2 rounded-full bg-[var(--color-bone-50)] px-3 py-1.5 text-sm font-semibold shadow-sm"
           : "inline-flex w-fit items-center gap-2 rounded-full bg-[var(--color-bone-100)] px-3 py-1.5 text-sm font-semibold"
       }
@@ -191,13 +84,6 @@ function StatusPill({ box, locale, overlay }: { box: PublicBlessingBox; locale: 
   );
 }
 
-/**
- * The box's latest photo, full-bleed, shared by both layouts: a button that
- * opens PhotoViewer, a caption chip, and the viewer itself. `children` is the
- * overlay slot (the default layout's StatusPill), rendered right after the
- * button and before the caption chip so DOM and focus order match the markup
- * this replaced. Viewer open state stays in BoxCardBody.
- */
 function BoxPhotoHero({
   photo,
   boxName,
@@ -223,11 +109,6 @@ function BoxPhotoHero({
   const caption = t("box.photo.caption", locale, { time });
   return (
     <div className="relative">
-      {/* #508: the photo is a button that opens PhotoViewer full-screen
-          — the alt text (name + relative time) IS the photo's
-          accessible description; the button's own label just states
-          the action ("View photo full size"), same separation of
-          concerns as any other icon-only trigger on this card. */}
       <button
         type="button"
         onClick={onOpen}
@@ -243,11 +124,7 @@ function BoxPhotoHero({
         />
       </button>
       {children}
-      {/* Caption chip moved to top-right (fix pass, item 2) — see
-          StatusPill's own header for why it used to collide with the
-          status pill sharing the bottom edge. pointer-events-none: the
-          chip overlays the photo BUTTON above, and per #508's own risk
-          note this chip must not block the tap that opens the viewer. */}
+      {/* Top-right so it never collides with bottom-left StatusPill; pointer-events-none so taps hit the photo button. */}
       <div className="pointer-events-none absolute right-3 top-3 max-w-[calc(100%-1.5rem)] rounded-full bg-[var(--color-bone-50)] px-3 py-1.5 shadow-sm">
         <span className="block truncate text-xs font-medium text-[var(--color-ink-500)]">{caption}</span>
       </div>
@@ -256,7 +133,6 @@ function BoxPhotoHero({
   );
 }
 
-/** "Sponsored by A", "A and B", or "A, B +N more" — mockup v2/v3's own three states, always paired with a "Want to help too?" / adopt-application link. */
 function formatSponsorNames(names: string[], locale: Locale): React.ReactNode {
   if (names.length === 1) return <strong className="font-semibold">{names[0]}</strong>;
   if (names.length === 2) {
@@ -291,12 +167,7 @@ export default function BoxCardBody({
 }: BoxCardBodyProps) {
   const { locale } = useLocale();
   const [adoptOpen, setAdoptOpen] = useState(false);
-  // #508: full-size photo lightbox, opened from the card photo button below.
   const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
-  // Per-instance id for the "share your location" hint (#207) — shared with
-  // WalkRouteStatus's own <p id>, same reasoning as DirectionButtons' own
-  // identical field. Always called (Rules of Hooks) even in link mode
-  // (walk absent); unused in that branch.
   const walkLocationHintId = useId();
   const hasSponsors = box.box.adopters.length > 0;
   const mostNeededChips = box.box.mostNeeded
@@ -305,20 +176,9 @@ export default function BoxCardBody({
         .map((s) => s.trim())
         .filter(Boolean)
     : [];
-  // Needs ask (migration 0012) — the admin-typed line above always wins
-  // when set; the self-filling visitor-sourced list only ever shows when
-  // there's no admin text at all (task spec: "if the box's admin-typed
-  // most_needed is set — show it exactly as today (admin wins)").
+  // Admin-typed `mostNeeded` takes precedence; visitor-sourced needs only show when it is empty.
   const neededFromVisitors = mostNeededChips.length === 0 ? (box.box.neededFromVisitors ?? []) : [];
 
-  // ── Blocks — each defined once, ordered per layout below ────────────────
-  // (#725: the two layouts used to be two full copies of the same markup.)
-
-  // Action row, then name, then label (#917, DESIGN.md R3/R4): Share and Save
-  // sit at the row's left, 12px above the name, the same row as on a place
-  // card, so the name runs the card's full width. gap-4 keeps 8px between the
-  // actions' 48px hit areas (#233). The label is raspberry words under the
-  // name, 4px below it, no pill.
   const nameBlock = (
     <div className="flex flex-col">
       {actions && <div className="mb-3 flex items-center gap-4">{actions}</div>}
@@ -333,16 +193,8 @@ export default function BoxCardBody({
     </div>
   );
 
-  // Address — the text itself is the directions link/trigger (mockup v3,
-  // option B — Kyle's pick, no icon, no button row). See this file's own
-  // header for the walk-restore rationale. `walk` absent (no live caller
-  // today): plain external `<a>` to Google Maps with NO preset
-  // travelmode (fix pass, item 4 — many box visitors walk or ride the bus).
-  // `walk` present: a `<button>` starting the SAME in-app walking route
-  // DirectionButtons' Walk button does, styled identically, and its visible
-  // text always stays the address (never relabels to "Clear route" — see
-  // WalkRouteStatus's `onClearRoute` doc). Both forms prefix the aria-label
-  // with the visible address (WCAG 2.5.3 label-in-name).
+  // Address doubles as the directions trigger (no separate Walk/Bus/Drive row).
+  // Both variants prefix `aria-label` with the visible address for WCAG 2.5.3.
   const addressBlock = (
     <div className="-mt-2 flex flex-col items-start">
       {walk ? (
@@ -383,8 +235,6 @@ export default function BoxCardBody({
     </div>
   );
 
-  // Most needed — admin-typed text wins when set; the self-filling
-  // visitor-sourced list (migration 0012) only renders when it isn't.
   const needsBlock = (
     <>
       {mostNeededChips.length > 0 && (
@@ -424,11 +274,8 @@ export default function BoxCardBody({
     </>
   );
 
-  // Host's public note only — no host NAME, no "Host" heading (card redesign
-  // spec item 4); the note, when set, is a plain quiet line.
   const hostNoteBlock = box.box.hostNote && <p className="text-sm text-[var(--color-ink-500)]">{box.box.hostNote}</p>;
 
-  // Check-in panel — status trio, took/photo row, quiet report links.
   const checkinBlock = (
     <BoxCheckinPanel
       boxId={box.id}
@@ -437,12 +284,9 @@ export default function BoxCardBody({
     />
   );
 
-  // Sponsor band — always present, one of two states, always carrying the
-  // adopt-application link — plus the adopt form it expands in place.
   const sponsorBlock = (
     <>
       <div
-        // The guided tour points at the whole band (#159); it never presses the link.
         data-tour="box-adopt"
         className={`-mx-4 px-4 py-2.5 text-sm ${
           hasSponsors
@@ -476,7 +320,6 @@ export default function BoxCardBody({
     </>
   );
 
-  // Footer — ONLY History + email-me-when-it-needs-filling, under a divider.
   const footerBlock = (
     <>
       <div className="h-px bg-[var(--color-bone-200)]" />
@@ -509,20 +352,11 @@ export default function BoxCardBody({
       </BoxPhotoHero>
     );
 
-  // ── Sheet layout (#667) — BottomSheet on a phone ────────────────────────
-  // Name, inline status, address, most needed, host note and check-in render
-  // first and unclipped; photo, sponsor band and footer sit below a clipped
-  // "peek" that the grab bar expands (#666's mechanics).
   if (layout === "sheet") {
     return (
       <div className={`flex flex-col gap-3 ${className}`}>
-        {/* First view: always rendered, never clipped — everything a visitor
-            needs to report the box's status is one tap away (#667). */}
-        {/* No top padding (#917 round 3): the action row's 48px tap boxes
-            meet the grab bar's edge to edge, as on a place card. */}
         <div className="flex flex-col gap-3 px-4 pb-1">
           {nameBlock}
-          {/* Status pill ALWAYS inline here (#667 item 4), directly under the name. */}
           <StatusPill box={box} locale={locale} overlay={false} />
           {addressBlock}
           {needsBlock}
@@ -530,21 +364,14 @@ export default function BoxCardBody({
           {checkinBlock}
         </div>
 
-        {/* Below the fold (#667 items 9-13): the photo (or the sponsor band)
-            peeks at the screen edge when collapsed — since #882 the sheet
-            slides (vaul snap points) and this keeps its full height, no clip
-            or fade; `data-peek-px` is how much the collapsed sheet shows.
-            BottomSheet owns `expanded`/`onRequestExpand`; no status pill
-            overlay here — it already rendered inline above. */}
+        {/* Below the fold: full height so ScrollSheet can measure it; `data-peek-px` sets the collapsed peek. */}
         <div
           id={detailSectionId}
           data-peek-px="96"
           onClick={!expanded ? onRequestExpand : undefined}
           className={"relative flex flex-col gap-3 " + (expanded ? "" : "cursor-pointer")}
         >
-          {/* `inert` while collapsed (#683 review): half-shown controls must
-              not be reachable by Tab or a screen reader, and a tap still falls
-              through to the wrapper's expand handler. */}
+          {/* `inert` while collapsed hides half-shown controls from Tab/AT while taps still bubble to expand. */}
           <div className="contents" inert={!expanded}>
             {photo()}
             <div className="flex flex-col gap-3 px-4">
@@ -557,9 +384,6 @@ export default function BoxCardBody({
     );
   }
 
-  // ── Default layout — desktop panel (DesktopVenueWindow) ─────────────────
-  // Photo first, full-bleed, with the status pill overlaid; no photo -> a
-  // plain inline pill instead, never a placeholder image.
   return (
     <div className={`flex flex-col gap-3 ${className}`}>
       {photo(<StatusPill box={box} locale={locale} overlay />) || (

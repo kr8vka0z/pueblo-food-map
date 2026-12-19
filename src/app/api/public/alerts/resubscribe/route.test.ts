@@ -45,6 +45,21 @@ describe("POST /api/public/alerts/resubscribe", () => {
     expect(res.status).toBe(400);
   });
 
+  test.each(["null", '"x"', "5", "[]", '[{"token":"tok"}]'])(
+    "valid JSON that isn't an object (%s) -> 400 Bad request, never calls the lib function",
+    async (rawBody) => {
+      const req = new NextRequest("https://pueblofoodmap.com/api/public/alerts/resubscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: rawBody,
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ ok: false, error: "Bad request" });
+      expect(mockResubscribeByToken).not.toHaveBeenCalled();
+    },
+  );
+
   test("missing token -> 200 neutral invalid_token, never calls the lib function", async () => {
     const res = await POST(makeRequest({}));
     expect(res.status).toBe(200);

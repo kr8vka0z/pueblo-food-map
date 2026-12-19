@@ -4,7 +4,7 @@ Linked from AGENTS.md, section Hosting and deploys. How it works and what the ow
 [scripts/admin-preview/README.md](../../scripts/admin-preview/README.md).
 
 **When to use it:** a change to an admin page that the owner must try before it reaches `dev`. Admin sign-in
-only works on the site's own three addresses, so a plain tunnel or `npm run preview` can't show the admin signed
+only works on the site's own three addresses, so a plain tunnel or `bun run preview` can't show the admin signed
 in. This tool can: the app in local workerd, made-up data, the made-up admin `dana@example.org` already signed
 in, one public link. Public pages need none of this.
 

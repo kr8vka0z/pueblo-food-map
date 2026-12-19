@@ -76,7 +76,7 @@ if [ "$TUNNEL" = 1 ]; then
   CLOUDFLARED="$(command -v cloudflared || true)"
   [ -n "$CLOUDFLARED" ] || die "cloudflared not found; install it or run with --no-tunnel"
 fi
-[ -x "$REPO/node_modules/.bin/vite" ] || die "node_modules missing; run npm ci in $REPO first"
+[ -x "$REPO/node_modules/.bin/vite" ] || die "node_modules missing; run bun install --frozen-lockfile in $REPO first"
 
 # WHY: the build tools load repo-root env files into their own process, undoing the empty environment below:
 # vite's loadEnv (.env, .env.local, .env.<mode>[.local]; the Cloudflare plugin asks it for CLOUDFLARE_*) and

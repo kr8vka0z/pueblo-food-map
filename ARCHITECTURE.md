@@ -1027,7 +1027,7 @@ re-run cost ~3 min per deploy and let flaky tests block green changes).
 **One scoped exception:** a `publish-bot` PR whose merge-base diff touches
 *exactly* `src/data/published-venues.ts` skips lint, design:lint,
 design:drift, the full test suite (replaced by a published-data/venue-shape
-subset), the Python scraper self-tests, and the blocking production `npm audit`
+subset), the Python scraper self-tests, and the blocking production `bun audit`
 in "Dependency CVE Audit"; typecheck and build always run. The diff check, not
 the branch name, is the safety property — see the comment in
 `.github/actions/detect-data-only/action.yml`, the step both workflows share.
@@ -1077,9 +1077,10 @@ infra-kb "PFM ARCHITECTURE History — 2026-09-24 Trim".
 **Security fixes.** Dependabot *security* updates always target `main` (they
 ignore `target-branch`), so they are off in repo settings and `security-fix.yml`
 replaces them: daily it runs `scripts/security/audit-fix.sh` on `dev`, which
-applies `npm audit fix --package-lock-only --omit=dev --min-release-age=3` with a
-pinned npm 11 (npm 10 hides production packages from the audit, #752/#753;
-build tools are left to Dependabot; a version under 3 days old is never locked,
+checks the required production gate (`scripts/security/audit-prod.mjs`, running
+`bun audit --prod`) first and, only when prod fails, applies
+`bun audit fix --lockfile-only --ignore-scripts --minimum-release-age=259200`
+(build tools are left to Dependabot; a version under 3 days old is never locked,
 since the PR merges with no human). If the required "Dependency CVE Audit"
 command passes on the fixed lockfile it opens an auto-merging
 `fix/security-advisories` PR into `dev` with an App token, reusing only a

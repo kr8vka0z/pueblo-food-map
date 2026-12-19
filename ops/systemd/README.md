@@ -5,7 +5,7 @@ Rebuild step 3, `scripts/refresh/website.ts`) on the home server every Monday
 at 02:00 Mountain time, after the GitHub weekly refresh. It writes review
 proposals to the **production** database, so it only ever runs code from
 `origin/main`: `run.sh` resets a dedicated checkout to `origin/main` and runs
-`npm ci` before each run.
+`bun install --frozen-lockfile` before each run.
 
 Why not GitHub Actions: Gemini is reached through the Antigravity CLI (`agy`)
 under Kyle's Google login on this server, which GitHub's hosted runners can't

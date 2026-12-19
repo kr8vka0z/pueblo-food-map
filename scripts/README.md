@@ -42,7 +42,7 @@ Run locally the same way CI does (targets Miniflare's local D1, not
 production):
 
 ```
-npx tsx scripts/refresh-ingest.ts --db-mode local
+bunx tsx scripts/refresh-ingest.ts --db-mode local
 ```
 
 Watch only the Care and Share reader, writing nothing (reads the live API
@@ -50,7 +50,7 @@ at its slow pace, diffs against the chosen database, prints every match and
 change):
 
 ```
-npx tsx scripts/refresh-ingest.ts --db-mode local --only care_and_share --dry-run
+bunx tsx scripts/refresh-ingest.ts --db-mode local --only care_and_share --dry-run
 ```
 
 ## SNAP and WIC list check — monthly (`refresh-snap-wic.yml`)
@@ -63,11 +63,11 @@ KML (two requests), and writes `usda_snap` / `cdphe_wic` review cards. Watch
 it without writing (live lists, your chosen database):
 
 ```
-npx tsx scripts/refresh-ingest.ts --db-mode local --only snap_wic --dry-run
+bunx tsx scripts/refresh-ingest.ts --db-mode local --only snap_wic --dry-run
 ```
 
 A local database needs migrations and venue rows first:
-`npx wrangler d1 migrations apply pueblo-food-map-admin --local`, then load
+`bunx wrangler d1 migrations apply pueblo-food-map-admin --local`, then load
 grocery/convenience/farm rows into `venues`.
 
 ## Venue website reader — weekly on the server, not in CI
@@ -81,7 +81,7 @@ Food Project gardens page (live HTTP, public addresses only, one site every
 target database. Watch it without writing (real pages, real Gemini):
 
 ```
-npx tsx scripts/refresh-ingest.ts --db-mode local --only website --dry-run
+bunx tsx scripts/refresh-ingest.ts --db-mode local --only website --dry-run
 ```
 
 `PFM_GEMINI_MODEL` overrides the model (default `gemini-3.8-flash-medium`: Argon's quota is small and shared with other work);
@@ -100,7 +100,7 @@ header, and AGENTS.md's "Automated venue-refresh pipeline" bullet on
   No `requirements.txt` for this one dependency (ponytail rung 2/3, per
   `scrape-plentiful.py`'s own note) — install it by hand before running
   `scrape-plentiful.py` or the ingest pair locally.
-- **Node:** `npx tsx` (a pinned devDependency — `npm ci` first).
+- **Bun / Node:** `bunx tsx` (a pinned devDependency — `bun install --frozen-lockfile` first; Node 22 is still required for `wrangler`).
 
 ### Self-checks (no network, run after touching the parsers)
 
@@ -132,8 +132,8 @@ schedule"). Each has a `.test.mjs` beside it except `section.sh`.
 | `release/prepare.mjs` | Picks the next version, bumps it, and lists the PRs merged since the last release | `release.yml` |
 | `release/section.sh` | Extracts one version's CHANGELOG section (the GitHub Release notes; proves the section parses) | `release.yml`, `deploy-prod.yml` |
 | `release/check-push-target.sh` | Refuses to push unless `origin` still points at this repo | `release.yml`, and `security/audit-fix.sh` (so `security-fix.yml`) |
-| `security/audit-fix.sh` | Patches production-dependency advisories in `package-lock.json` on `dev` | `security-fix.yml` |
-| `security/check-lockfile-flags.mjs` | Fails when the lockfile marks a production-reachable package as dev-only | `weekly-security-audit.yml` |
+| `security/audit-fix.sh` | Patches production-dependency advisories in `bun.lock` on `dev` | `security-fix.yml` |
+| `security/audit-prod.mjs` | Required production-dependency CVE gate (`bun audit --prod`, minus build-only ignore list) | `weekly-security-audit.yml`, `security/audit-fix.sh` |
 
 `prepare.mjs` reads PR titles as Conventional Commits; `pr-title.yml` is the
 check that enforces that on PRs into `dev`.
@@ -148,10 +148,10 @@ unfamiliar reader doesn't mistake them for part of the flow above:
 | `load-real-blessing-boxes.ts` | Generates ready-to-apply SQL for Kyle's real blessing-box address list |
 | `seed-dev.sql` | Fake venue rows for the staging admin D1 database's UI states |
 | `auth-cli.config.ts` | CLI-only Better Auth config for `@better-auth/cli generate`/`migrate` — never imported by the app |
-| `check-banned.mjs` | Banned-string lint (old font names, retired Tailwind palettes) — wired into `npm run lint` |
+| `check-banned.mjs` | Banned-string lint (old font names, retired Tailwind palettes) — wired into `bun run lint` |
 | `check-pages-serve.sh` | `vite build`, serves the Worker in local workerd, and requests real venue/report pages (200 with the venue name) and unknown ids (404), and checks venue and Blessing Boxes pages keep `<title>` and the canonical link in `<head>` (#948) — `ci.yml` runs it so a `next` / vinext / vite bump that breaks them fails its PR |
 | `smoke.sh` | Post-deploy smoke test of a deployed Worker origin (200s, `/es` bodies, 404s, noindex policy) — run by `deploy-prod.yml` and `deploy-dev.yml` |
-| `check-design-drift.mjs` | Token parity check between `globals.css` and `DESIGN.md` — `npm run design:drift`, a blocking CI gate |
+| `check-design-drift.mjs` | Token parity check between `globals.css` and `DESIGN.md` — `bun run design:drift`, a blocking CI gate |
 | `admin-preview/` | Signed-in admin preview on made-up data in local workerd, with one public link — `admin-preview/start.sh`; see its README |
 
 ## Not built: GTFS transit data

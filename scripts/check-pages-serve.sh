@@ -39,7 +39,7 @@ LOG="$(mktemp)"
 PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 
 # First venue whose name has no characters HTML would escape, so a plain grep of the body is a fair test.
-read -r VENUE_ID VENUE_NAME < <(npx tsx -e '
+read -r VENUE_ID VENUE_NAME < <(bun -e '
   import("./src/data/published-venues.ts").then(({ publishedVenues }) => {
     const v = publishedVenues.find((x) => /^[A-Za-z0-9 .,-]+$/.test(x.name));
     if (v) console.log(v.id, v.name);
@@ -63,9 +63,9 @@ if [ "$REUSE_BUILD" = 1 ]; then
     exit 1
   fi
 else
-  npx vite build
+  bunx vite build
 fi
-setsid npx vite preview --host 127.0.0.1 --port "$PORT" --strictPort > "$LOG" 2>&1 &
+setsid bunx vite preview --host 127.0.0.1 --port "$PORT" --strictPort > "$LOG" 2>&1 &
 PREVIEW_PID=$!
 
 ready=0

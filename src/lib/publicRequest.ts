@@ -1,7 +1,8 @@
 /**
  * publicRequest.ts — small request helpers shared by the public API routes
- * (the form submit routes, /api/public/blessing-boxes/**, the events share
- * geocode/flyer routes and /api/csp-report).
+ * (the form submit routes, /api/public/blessing-boxes/**,
+ * /api/public/alerts/confirm and /resubscribe, the events share geocode/flyer
+ * routes, and /api/csp-report).
  *
  * requestIp() is byte-for-byte the expression these routes used inline. It
  * is deliberately separate from authEvents.ts's clientIp(), which reads only
@@ -19,7 +20,8 @@
  * checkins/adopt/alerts/needs).
  * The photos route (multipart, honeypot before Turnstile) and the routes
  * without Turnstile (csp-report, alerts confirm/stop/resubscribe, photo
- * flag) keep their own.
+ * flag) skip this anti-spam preamble; alerts confirm/resubscribe share only
+ * parseJsonObjectBody().
  */
 
 import { NextResponse } from "next/server";
@@ -70,8 +72,8 @@ export async function parseJsonObjectBody<T>(req: Request): Promise<T | NextResp
     return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
   }
   // Valid JSON that isn't an object (null, a string, a number, an array)
-  // would throw on property reads below and answer 500, or slip past them;
-  // it's a bad request like any other.
+  // would throw on property reads in callers and answer 500, or slip past
+  // them; it's a bad request like any other.
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
   }

@@ -16,9 +16,9 @@
  * latestPhoto — never the reverse, so there's no import cycle.
  */
 
-// ─── D1 row shapes ──────────────────────────────────────────────────────────
-
 import { chunkArray, D1_MAX_BOUND_PARAMS } from "@/lib/d1";
+
+// ─── D1 row shapes ──────────────────────────────────────────────────────────
 
 /** Mirrors migrations/0009_box_photos.sql's `box_photos` table exactly. */
 export interface BoxPhotoRow {

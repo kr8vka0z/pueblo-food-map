@@ -1,72 +1,34 @@
 "use client";
 
 /**
- * useTurnstile — the one Cloudflare Turnstile widget lifecycle every public
- * form uses (mount, token, error, reset, cleanup). Two keys:
+ * Shared Cloudflare Turnstile widget lifecycle for public forms (`managed` key for page forms,
+ * `box` invisible key with one-way fallback to `managed` for box card forms).
  *
- * - **managed** (default): `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, the visible
- *   "Verify you are human" widget. Feedback, Report and Suggest use this.
- * - **box** (`{ box: true }`): the dedicated invisible key
- *   `NEXT_PUBLIC_TURNSTILE_BOX_SITE_KEY` (BoxCheckinPanel, AdoptBoxForm,
- *   BoxAlertSignupForm). When Cloudflare doubts a visitor, the invisible
- *   widget's error-callback swaps it for the managed widget in the same
- *   container (`mode` becomes "fallback"), so the visitor always has a way
- *   through. It flips at most once and never back. The POST body carries
- *   `turnstileKey: mode` so the route verifies against the matching secret
- *   (src/lib/boxTurnstile.ts). BoxCheckinPanel.tsx's header has the history.
- *
- * Two reset() behaviours, one per form, never both: by default reset()
- * rebuilds a dead widget (see reset() below) — the card forms AdoptBoxForm
- * and BoxAlertSignupForm rely on that. `rebuildDeadWidget: false` keeps a
- * plain reset: BoxCheckinPanel already owns its own dead-widget recovery
- * (its 15 s timeout → switchToFallback), and two recovery paths racing would
- * deliver two tokens to one queued tap; the page forms never had the phone
- * bug the rebuild fixes.
- *
- * Queued submits (a tap that lands before a token exists): the two card
- * forms share `useQueuedTurnstileSubmit` below. BoxCheckinPanel keeps its own
- * queue because it restores a closed note form on failure and the card forms
- * don't, so the shapes differ. `switchToFallback()` is exposed because
- * BoxCheckinPanel's 15 s no-callback timeout calls it directly.
- *
- * The container ref is a PARAMETER, not part of the return value: the React
- * Compiler's `react-hooks/refs` lint rule flags a ref bundled into an object
- * with ordinary reactive state. Each form declares its own
- * `useRef<HTMLDivElement>(null)` and passes it in.
- *
- * Renders no <Script>: each form loads
- * https://challenges.cloudflare.com/turnstile/v0/api.js itself (the card
- * forms through CardFormTurnstile) and passes
- * `mount` to `onLoad` (page forms) or `onReady` (card forms, which mount after
- * BoxCheckinPanel already loaded the script — `onLoad` fires once per
- * document, `onReady` on every mount). The mount-if-already-loaded effect
- * below covers the same case a second way.
+ * - `rebuildDeadWidget: true` (default): card forms rely on rebuilding a dead/detached iframe on
+ *   `reset()`; `false` lets `BoxCheckinPanel` own its own 15s timeout -> `switchToFallback()` path.
+ * - `containerRef` is a parameter (not returned) to avoid `react-hooks/refs` false positives when
+ *   bundling refs with reactive state.
+ * - Callers load `challenges.cloudflare.com/turnstile/v0/api.js` and pass `mount` to `onLoad`/`onReady`.
  */
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 
 export type TurnstileMode = "box" | "fallback";
 
-// A queued tap must not wait forever for a token that may never come — 15s is
-// comfortably longer than Turnstile's own typical challenge-resolution time,
-// short enough that a real visitor isn't left staring at "Sending…"
-// wondering if their tap registered. BoxCheckinPanel and the card forms.
+/** Max wait for a queued tap's Turnstile token before failing/falling back. */
 export const PENDING_SUBMIT_TIMEOUT_MS = 15_000;
 
 export interface UseTurnstile {
   token: string | null;
-  /** Always "box" for a managed-only form (no `box` option); never read there. */
   mode: TurnstileMode;
   error: boolean;
-  /** The mode right now, read off a ref — for a POST fired from a closure that may predate the last fallback switch. */
+  /** Live mode via ref, safe inside closures predating a fallback switch. */
   currentMode: () => TurnstileMode;
-  /** Mounts the widget if nothing is mounted yet — safe to pass to <Script onLoad/onReady>. */
   mount: () => void;
-  /** Call once a token has been used (tokens are single-use): clears it and resets the widget so the next one arrives. */
+  /** Clears single-use token and resets/rebuilds the widget. */
   reset: () => void;
-  /** The server said `turnstile_failed`: reset, then show the "couldn't verify" message. */
   fail: () => void;
-  /** Box widget → managed fallback widget. False only when Turnstile never loaded (nothing to mount). */
+  /** Switches box widget to managed fallback; returns false if Turnstile never loaded. */
   switchToFallback: () => boolean;
 }
 
@@ -77,9 +39,7 @@ export function useTurnstile(
   const [token, setToken] = useState<string | null>(null);
   const [error, setError] = useState(false);
   const [mode, setModeState] = useState<TurnstileMode>("box");
-  // Mirrored into a ref: widget callbacks are registered once at mount and
-  // must read the CURRENT mode (a second error-callback before a re-render
-  // would otherwise see a stale "box" and switch again).
+  // Ref mirror so mount-time widget callbacks always read the current mode.
   const modeRef = useRef<TurnstileMode>("box");
   const widgetId = useRef<string | null>(null);
 
@@ -114,16 +74,12 @@ export function useTurnstile(
       return;
     }
     widgetId.current = window.turnstile.render(containerRef.current, {
-      // Invisible-mode key, box forms only. Never the managed key, which is
-      // reserved for the fallback below (Kyle, 2026-09-18: the managed
-      // checkbox still showed on his phone even under "interaction-only").
+      // Dedicated invisible-mode key for box forms; managed key is fallback-only.
       sitekey: process.env.NEXT_PUBLIC_TURNSTILE_BOX_SITE_KEY ?? "",
       callback: (t) => {
         setToken(t);
         setError(false);
       },
-      // The invisible check doubts this visitor and nothing is on screen for
-      // them to satisfy: show the visible checkbox instead of a dead end.
       "error-callback": () => {
         if (!switchToFallback()) setError(true);
       },
@@ -156,17 +112,8 @@ export function useTurnstile(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount() only touches refs and stable setState setters; run once per mount, not per render.
   }, []);
 
-  // WHY reset() never throws: window.turnstile.reset() THROWS if the widget's
-  // container has left the DOM, and the card forms call reset() right after
-  // their POST returns. A throw there skipped the success state and left the
-  // button on "Sending…" though the server had saved the application (Kyle's
-  // phone, 2026-09-19).
-  //
-  // WHY it REBUILDS when the container is empty: a widget whose iframe is no
-  // longer inside our container can sit "valid" and never call back again;
-  // reset() on it neither throws nor produces a token, so a queued submit
-  // waits forever (Kyle's phone, same night). An empty container is the
-  // reliable sign; rebuild in whichever mode we're in.
+  // Never throws (reset() throws if the container left the DOM after a POST).
+  // Rebuilds when the container is empty (a detached iframe silently stops calling back).
   function reset() {
     setError(false);
     setToken(null);
@@ -214,17 +161,9 @@ export function useTurnstile(
 }
 
 /**
- * The card forms' (AdoptBoxForm, BoxAlertSignupForm) queued submit. A click
- * before a token exists calls `queue(values)` rather than blocking the button
- * or sending an empty token; the first effect fires `submit(values)` the
- * instant a token arrives, and after PENDING_SUBMIT_TIMEOUT_MS with no token
- * `onTimeout` runs (the form shows its plain error). The form itself still
- * sets its own "submitting" state and calls `turnstile.reset()` when it
- * queues, so a fresh token is asked for at once.
- *
- * ponytail: no note/state restore on failure, because these forms simply
- * stay open (nothing is cleared until a real success), unlike a one-tap
- * check-in button.
+ * Queued submit for card forms (`AdoptBoxForm`, `BoxAlertSignupForm`) when clicked before a token
+ * arrives; fires on token arrival or calls `onTimeout` after `PENDING_SUBMIT_TIMEOUT_MS`.
+ * ponytail: no state restore on failure because these forms stay open until success.
  */
 export function useQueuedTurnstileSubmit<T>(
   token: string | null,
@@ -236,10 +175,7 @@ export function useQueuedTurnstileSubmit<T>(
   useEffect(() => {
     if (!token || !pending) return;
     const values = pending;
-    // Both the state clear AND the submit() call (which itself calls setState
-    // synchronously as its first line) are deferred to the same microtask:
-    // react-hooks/set-state-in-effect flags a synchronous setState in an
-    // effect body.
+    // Defer to a microtask to satisfy `react-hooks/set-state-in-effect`.
     queueMicrotask(() => {
       setPending(null);
       submit(values);
@@ -247,8 +183,6 @@ export function useQueuedTurnstileSubmit<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- submit() closes over this render's token/form values already; re-run per pending/token change, not per render.
   }, [token, pending]);
 
-  // No token ever arrives (widget failed to load/callback at all) — fail the
-  // queued submit rather than leaving it stuck on "Sending…" forever.
   useEffect(() => {
     if (!pending) return;
     const timer = setTimeout(() => {

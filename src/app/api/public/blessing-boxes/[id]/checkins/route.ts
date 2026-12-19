@@ -1,84 +1,12 @@
 /**
- * POST /api/public/blessing-boxes/[id]/checkins — the public check-in write
- * path (Blessing Boxes slice 2, Discovery stories C1-C4).
+ * POST /api/public/blessing-boxes/[id]/checkins — public blessing-box check-in write path.
  *
- * Same anti-abuse ORDER as every other public form in this app (report/
- * submit, suggest/submit, feedback/submit): Content-Type/JSON parse ->
- * Turnstile -> honeypot -> rate limit -> field validation -> write. See
- * ARCHITECTURE.md's "Form-route triad" and "Blessing Boxes" sections and
- * src/lib/turnstile.ts / src/lib/formRateLimit.ts for the established shape
- * this route reuses
- * (as of #587, the three public forms also moved onto this file's own
- * checkAndIncrement, via formRateLimit.ts's thin per-form wrapper).
- *
- * WHY a stronger PER-BOX/PER-VISITOR rate limit than the three forms' own
- * caps (both now D1-backed as of #587, formerly this route's in-process
- * limiter comparison point): check-ins are a feature people are expected to
- * use DAILY (Discovery §1), unlike an occasional closure report — see
- * src/lib/checkinRateLimit.ts's own header for the full D1-shared-counter
- * reasoning. Two independent caps, both keyed off non-identifying values
- * (never an IP — see that file's header): MAX_PER_BOX_PER_HOUR guards the
- * whole box against an automated flood from anywhere, deliberately set well
- * above any plausible honest-use ceiling (see that constant's own comment);
- * MAX_PER_VISITOR_PER_BOX_PER_HOUR is the Build Plan's "a handful of
- * check-ins per box per hour from one visitor," keyed off a random
- * client-generated token (src/lib/checkinClientToken.ts) rather than an IP.
- *
- * WHY the visitor cap is checked BEFORE the box cap (2026-09-17 review
- * correction — this used to run box-then-visitor): checking and
- * incrementing the box counter FIRST meant a single over-tapping visitor —
- * hammering the button past their own per-visitor limit — burned the
- * SHARED box-wide budget on every one of their own rejected attempts, which
- * could starve every OTHER visitor at that box (including the host trying
- * to log "filled") even though the box itself never saw genuine high
- * traffic. Checking the visitor cap first means a visitor who's over their
- * own limit is rejected before touching the box's shared counter at all —
- * the box counter only ever advances on an attempt that was going to be
- * genuinely counted against the box either way.
- *
- * WHY two distinct rate-limit error codes ("rate_limit_visitor" vs.
- * "rate_limit_box"), not one shared "rate_limit" (2026-09-17 review
- * correction): a single generic message misdirected blame — a visitor over
- * THEIR OWN cap was being told the box was busy (wrong scope, sounds like a
- * problem with the box, not them), and vice versa. BoxCheckinPanel.tsx maps
- * each to its own copy: "too many check-ins from this device" vs. "this box
- * is getting an unusual number of check-ins right now."
- *
- * Slice 5 (photos): the response now also carries `checkinId` (the new
- * row's `meta.last_row_id`, null if D1 didn't hand one back) — a photo
- * attached to a check-in (BoxCheckinPanel's "filled" note form, or the
- * dedicated "Add a photo" choice) uploads in a SEPARATE request, after this
- * one returns, and needs the id to link box_photos.checkin_id to it.
- *
- * Needs ask (migration 0012): a successful 'took' check-in also carries
- * `needsToken` — an HMAC capability (src/lib/boxNeedsToken.ts) proving this
- * exact browser made THIS exact check-in, which the client must echo back
- * on the follow-up POST /api/public/blessing-boxes/[id]/needs request. Only
- * minted for 'took' (the ask never appears after any other kind) and only
- * when a usable checkinId exists — see boxNeedsToken.ts's own header for
- * why this is a stateless capability, never a stored client-token hash.
- *
- * WHY 'problem' reports never touch the public read path: the INSERT below
- * is identical for every kind, but every public SELECT elsewhere in this
- * app (src/lib/blessingBoxes.ts) filters `kind != 'problem'` at the query —
- * this route's only 'problem'-specific behavior is emailing the admin
- * (a text-only notice via sendAdminNotice, src/lib/emailSend.ts) and never recomputing the
- * response's status/lastFilled from a 'problem' row (it cannot,
- * structurally — computeBoxStatus/computeLastFilledAt both exclude that
- * kind by construction).
- *
- * Cache freshness: GET /api/public/blessing-boxes holds its response at the
- * Cloudflare edge for 60s via the Workers Cache API (that route's own
- * header). After a successful insert, this route deletes that route's
- * cache entry for the CURRENT colo only (`caches.default` is per-colo, not
- * global — see src/lib/edgeCache.ts's file header for why a Worker has no
- * zone-wide purge) — so the visitor who just checked in sees the change on
- * their own next fetch, and every colo is bounded at 60s regardless. The
- * response body ALSO carries the box's fresh status/lastFilledAt directly
- * (2026-09-17 review correction — this comment previously claimed a
- * `recentCheckins` field that the response never actually returns), so
- * BoxCheckinPanel (in the on-map BoxCardBody) can update immediately without
- * waiting on any fetch at all — see BoxCheckinPanel.tsx's own header.
+ * Order: parse/Turnstile/honeypot -> visitor rate limit -> box rate limit -> validate -> insert.
+ * Visitor cap runs BEFORE box cap so one over-tapping visitor cannot burn the shared box budget;
+ * distinct `rate_limit_visitor` / `rate_limit_box` error codes map to distinct user copy.
+ * Alerts run via `ctx.waitUntil()` and never block or fail the check-in response.
+ * Response includes fresh `status`/`lastFilledAt` plus `checkinId` (for follow-up photo upload)
+ * and `needsToken` (for `'took'` needs-ask follow-up).
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -105,45 +33,20 @@ import { sendAdminNotice } from "@/lib/emailSend";
 export const dynamic = "force-dynamic";
 
 const CHECKIN_KINDS: readonly CheckinKind[] = ["filled", "took", "low", "empty", "problem"];
-/** Only these two kinds may carry a note — matches the panel's own UI (BoxCheckinPanel.tsx: "optional short note on filled and problem"). A note sent alongside any other kind is silently dropped, not rejected — harmless either way, and rejecting it would punish a client that sent extra data by mistake. */
 const KINDS_ALLOWING_NOTE: ReadonlySet<CheckinKind> = new Set(["filled", "problem"]);
 
-/**
- * WHY 300, not 60 (2026-09-17 review correction — this was 60): 60/hour
- * shared across every visitor at a box meant one Turnstile-passing person
- * tapping repeatedly, or a real crowd at a distribution event, could lock
- * out everyone else at that box for the rest of the hour — including the
- * host trying to log "filled." This cap exists to catch an automated flood
- * (an actual bot script fires dozens of requests in seconds, not spread
- * over an hour), not to throttle a busy but honest day. At
- * MAX_PER_VISITOR_PER_BOX_PER_HOUR below, 300/hour still only allows 50
- * distinct visitors each going full-tilt on their own per-visitor cap, or
- * 300 distinct single taps — comfortably past what a real neighborhood box
- * plausibly sees from honest use in an hour, while a scripted flood still
- * blows past 300 in well under a minute and gets caught.
- */
+// High enough for an honest busy distribution hour while still stopping automated floods.
 const MAX_PER_BOX_PER_HOUR = 300;
 const MAX_PER_VISITOR_PER_BOX_PER_HOUR = 6;
 
 interface CheckinPayload {
   kind?: string;
   note?: string;
-  /** Honeypot — must be empty string or absent, same convention as every other public form route. */
   website?: string;
-  /** Cloudflare Turnstile response token from the client widget. */
   turnstileToken?: string;
-  /**
-   * Which Turnstile key produced turnstileToken above — "box" (the
-   * dedicated invisible-mode key) or "fallback" (the shared managed key,
-   * BoxCheckinPanel.tsx's visible-checkbox fallback for a visitor the
-   * invisible check doubted). Picks which secret this route verifies
-   * against, below. Strictly validated: only these two literal values are
-   * ever trusted — anything else (missing, mistyped, tampered) is treated
-   * as "box", the ORIGINAL/default flow, never silently upgraded to the
-   * shared managed secret.
-   */
+  /** `"box"` (invisible key) or `"fallback"` (managed key); anything else defaults to `"box"`. */
   turnstileKey?: string;
-  /** Opaque, non-identifying per-browser token from src/lib/checkinClientToken.ts — used ONLY as a rate-limit key, never persisted to box_checkins (see migrations/0007's own header). */
+  /** Opaque per-browser rate-limit key; never persisted to `box_checkins`. */
   clientToken?: string;
 }
 
@@ -163,21 +66,11 @@ export async function POST(
 ): Promise<NextResponse> {
   const { id: boxId } = await params;
 
-  // Content-Type, JSON, Turnstile (box key or its fallback), honeypot, D1 and
-  // the rate-limit secret — shared with the form routes (src/lib/publicRequest.ts).
   const pre = await parsePublicPost<CheckinPayload>(req, "checkin", "box");
   if (pre instanceof NextResponse) return pre;
   const { body, db, rateLimitSecret: checkinRateLimitSecret } = pre;
 
-  // Visitor cap FIRST, box cap second (2026-09-17 review correction — this
-  // used to run box-then-visitor). See this file's header "WHY the visitor
-  // cap is checked BEFORE the box cap" for the full reasoning: checking the
-  // box first let one over-tapping visitor burn the shared box-wide budget
-  // on their own rejected attempts. A missing/blocked clientToken (see
-  // checkinClientToken.ts) means no per-visitor cap can apply to this
-  // request — the box cap below still bounds total abuse either way. This
-  // is a deliberate, stated trade, not an oversight (see
-  // checkinRateLimit.ts's header and this slice's PR body).
+  // Visitor cap runs before box cap so one spammer can't exhaust the shared box cap.
   const clientToken = typeof body.clientToken === "string" ? body.clientToken.slice(0, 200) : null;
   if (clientToken) {
     const visitorCap = await checkAndIncrement(
@@ -228,20 +121,7 @@ export async function POST(
   }
   const outOfService = box.removed_on !== null && box.removed_on !== "";
 
-  // Slice 6 (alerts): 'empty'/'low'/'filled' only fire an alert on a status
-  // CHANGE (boxAlerts.ts's rolesToNotify — 'filled' added in the filled-alert
-  // follow-up), so the box's status BEFORE this check-in is read now, before
-  // the insert below — 'problem' never needs this (every report qualifies
-  // regardless of status), so it's skipped for every other kind to avoid an
-  // unnecessary extra D1 read.
-  //
-  // 2026-09-18 security review, item 10: this read is guarded — it exists
-  // ONLY to feed alert targeting (see boxAlerts.ts's own header, "NEVER
-  // BLOCKS THE CHECK-IN"), so its own failure must never fail the check-in
-  // itself. On failure, prevStatus is treated as unknown (null), which
-  // rolesToNotify already interprets as "not already this status" — i.e.
-  // an alert still fires, the same safe-by-default direction the rest of
-  // this file already takes for a note that can't be attached, etc.
+  // Read prior status before insert for status-transition alerts; failure falls back to null (never blocks check-in).
   let prevStatus: BoxStatus | null = null;
   if (checkinKind === "empty" || checkinKind === "low" || checkinKind === "filled") {
     try {
@@ -260,12 +140,6 @@ export async function POST(
       .prepare("INSERT INTO box_checkins (venue_id, kind, note) VALUES (?, ?, ?)")
       .bind(boxId, checkinKind, note)
       .run();
-    // Slice 5 (photos): a photo attached to this check-in is uploaded in a
-    // SEPARATE request, after this one returns — the client needs the new
-    // row's id to link it (box_photos.checkin_id). typeof-guarded rather
-    // than asserted: a D1 insert that succeeds without a usable
-    // last_row_id should degrade to "no id to attach a photo to," never
-    // crash an otherwise-successful check-in.
     const rawId = insertResult.meta?.last_row_id;
     if (typeof rawId === "number") newCheckinId = rawId;
   } catch (err) {
@@ -281,33 +155,21 @@ export async function POST(
         ?.name ?? boxId;
       await sendProblemReportEmail(boxId, boxName, note);
     } catch (err) {
-      // The check-in itself already succeeded (it's recorded, an admin can
-      // still see it in the review panel) — a failed alert email must not
-      // fail the whole request, same "email is best-effort on top of an
-      // already-durable write" posture publicSubmissions.ts established.
+      // Best-effort: the check-in row is already committed.
       logFormFailure("checkin", "send_failed", {
         message: err instanceof Error ? err.message : "unknown error",
       });
     }
   }
 
-  // Current colo only — see this file's header for why that partial purge is enough.
   await bustEdgeCache(req, ["/api/public/blessing-boxes"]);
 
-  // Slice 6 (alerts): never blocks or fails the check-in response — see
-  // boxAlerts.ts's own header, "NEVER BLOCKS THE CHECK-IN." Runs via
-  // ctx.waitUntil() when a live ExecutionContext is available (a normal
-  // deployed Worker), falling back to an un-awaited, already-caught promise
-  // otherwise (e.g. local dev / a test harness with no ctx) — either way the
-  // response below is built and returned without waiting on this.
+  // Background alerts: never block or fail the check-in response.
   const alertsPromise = notifyBoxAlerts(db, {
     venueId: boxId,
     kind: checkinKind,
     prevStatus,
     origin: resolveEmailOrigin(req),
-    // Only 'filled' actually reads this (its own per-subscription hourly
-    // cap, NOT the 6h cooldown every other kind uses — boxAlerts.ts's own
-    // header, "FILLED IS A SEPARATE CAP") — harmless to pass unconditionally.
     rateLimitSecret: checkinRateLimitSecret,
   }).catch((err) => {
     logFormFailure("checkin", "send_failed", {
@@ -317,29 +179,17 @@ export async function POST(
   try {
     getCloudflareContext().ctx.waitUntil(alertsPromise);
   } catch {
-    // No live ExecutionContext — the promise above still runs on its own and
-    // is already caught; nothing further to do here.
+    // No ExecutionContext (local dev / tests); promise runs un-awaited with catch above.
   }
 
-  // Recompute this box's own status/lastFilledAt from the
-  // check-ins table (including the row just inserted) so the response — and
-  // therefore BoxCheckinPanel — reflects the write immediately, with no
-  // second fetch and no dependency on the 60s list cache at all.
   const checkins: CheckinStatusInput[] = await loadVisibleCheckins(db, boxId);
   const now = new Date();
 
-  // Needs ask (migration 0012) — only 'took' ever shows the ask
-  // client-side, and only when there's a real row to attach picks to.
   const needsToken =
     checkinKind === "took" && newCheckinId !== null
       ? await computeNeedsToken(checkinRateLimitSecret, newCheckinId, clientToken)
       : undefined;
 
-  // Returning status/lastFilledAt here regardless of `checkinKind` is safe
-  // even for a 'problem' report: both are computed only from filled/low/
-  // empty check-ins (computeBoxStatus/computeLastFilledAt exclude
-  // 'problem' by construction — see blessingBoxes.ts) and are already
-  // public information anyone can read from the box's own page.
   dispatchServerEvent(SERVER_EVENTS.BOX_CHECKIN, { boxId, kind });
   return NextResponse.json({
     ok: true,

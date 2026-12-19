@@ -6,9 +6,6 @@
  *   2. The literal "Address not in OpenStreetMap" in the address line.
  *
  * Also verifies positive case: clean notes and normal addresses DO render.
- *
- * BottomSheet uses vaul's Drawer which requires portal rendering.
- * We mock vaul to render children directly so jsdom can render the sheet.
  */
 
 import { describe, test, expect, vi } from "vitest";
@@ -16,42 +13,6 @@ import { render, screen } from "@testing-library/react";
 import DesktopVenueWindow from "@/components/DesktopVenueWindow";
 import BottomSheet from "@/components/BottomSheet";
 import type { Venue } from "@/types/venue";
-
-// ─── Mock vaul (Drawer) ───────────────────────────────────────────────────────
-// vaul's Drawer.Portal requires a real DOM portal target; we replace it with a
-// thin passthrough so BottomSheet content renders inline in the test container.
-vi.mock("vaul", async () => {
-  const React = await import("react");
-  const Content = ({
-    children,
-    ...rest
-  }: {
-    children: React.ReactNode;
-    [k: string]: unknown;
-  }) => <div data-testid="drawer-content" {...rest}>{children}</div>;
-
-  const Portal = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-  const Root = ({
-    children,
-    open,
-  }: {
-    children: React.ReactNode;
-    open?: boolean;
-  }) => (open ? <>{children}</> : null);
-  const Title = ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
-    <h2 {...rest}>{children}</h2>
-  );
-  const Description = ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
-    <p {...rest}>{children}</p>
-  );
-
-  return {
-    Drawer: { Root, Portal, Content, Title, Description },
-  };
-});
-
-// ─── Minimal mapboxgl.Map stub (for DesktopVenueWindow) ──────────────────────
-// ─── Venue factory ────────────────────────────────────────────────────────────
 
 function makeVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: number } {
   return {
@@ -135,8 +96,6 @@ describe("BottomSheet — OSM notes guard", () => {
     render(
       <BottomSheet venue={venue} onClose={vi.fn()} />
     );
-    // The vaul mock renders all children regardless of snap state, so the
-    // quick-snap notes are in the DOM.
     expect(screen.getByText("surcharge for using cards")).toBeDefined();
   });
 });
@@ -159,8 +118,6 @@ describe("BottomSheet — address placeholder guard (full snap)", () => {
     render(
       <BottomSheet venue={venue} onClose={vi.fn()} />
     );
-    // The vaul mock renders all children regardless of snap state, so the
-    // full-snap address is in the DOM.
     expect(screen.getByText("601 West US Highway 50, Pueblo, CO 81008")).toBeDefined();
   });
 });

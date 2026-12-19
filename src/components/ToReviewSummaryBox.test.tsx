@@ -183,4 +183,25 @@ describe("ToReviewSummaryBox — bulk approve date-only updates", () => {
       expect(resultLine.getAttribute("aria-live")).toBe("polite");
     });
   });
+
+  test("201 date-only waiting: sends exactly the first 200 date-only ids, never a real change", async () => {
+    mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ approved: 200, skipped: [] }) });
+    const withId = (p: ParsedProposal, id: number): ParsedProposal => ({ ...p, row: { ...p.row, id } });
+
+    // Real changes interleaved at the front, so a naive slice of all proposals would pick them up.
+    const proposals = [
+      withId(makeUpdateProposal(), 1),
+      withId(makeUpdateProposal(), 2),
+      ...Array.from({ length: 201 }, (_, i) => withId(makeDateOnlyProposal(), 100 + i)),
+    ];
+    render(<ToReviewSummaryBox reviewRowCount={203} proposals={proposals} submissionCount={0} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /200 date-only updates/ }));
+    await user.click(screen.getByRole("button", { name: "Approve 200 updates" }));
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const { ids } = JSON.parse(mockFetch.mock.calls[0][1].body as string) as { ids: number[] };
+    expect(ids).toEqual(Array.from({ length: 200 }, (_, i) => 100 + i));
+  });
 });

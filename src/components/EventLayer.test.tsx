@@ -127,3 +127,13 @@ describe("EventLayer selection", () => {
     expect(flyTo).not.toHaveBeenCalled();
   });
 });
+
+describe("EventLayer allUpcoming", () => {
+  test("a 10-day-out event is pinned only when the Events filter lifts the 7-day window", () => {
+    const farOut = ev("far", 10 * 24 * 60, 10 * 24 * 60 + 60);
+    const { rerender } = render(<EventLayer events={[farOut]} selectedEventId={null} onSelectEvent={vi.fn()} locale="en" />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    rerender(<EventLayer events={[farOut]} selectedEventId={null} onSelectEvent={vi.fn()} locale="en" allUpcoming />);
+    expect(screen.queryAllByRole("button")).toHaveLength(1);
+  });
+});

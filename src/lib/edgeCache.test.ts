@@ -143,3 +143,49 @@ describe("bustEdgeCache", () => {
     expect(del).not.toHaveBeenCalled();
   });
 });
+
+describe("respondWithEdgeCache — non-200 responses and ignoreQuery (#759)", () => {
+  let store: Map<string, Response>;
+  const at = (path: string) => new Request(`https://pueblofoodmap.com${path}`);
+
+  beforeEach(() => {
+    store = new Map();
+    mockGetCloudflareContext.mockReturnValue({ ctx: { waitUntil: (p: Promise<unknown>) => p } });
+    (globalThis as { caches?: unknown }).caches = {
+      default: {
+        match: async (req: Request) => store.get(req.url)?.clone(),
+        put: async (req: Request, res: Response) => void store.set(req.url, res),
+        delete: async (req: Request) => store.delete(req.url),
+      },
+    };
+  });
+
+  test("a 404 (including a degraded one) is no-store; a 200 keeps the 60s header", async () => {
+    const notFound = await respondWithEdgeCache(at("/api/public/events/x"), async () => ({ data: { event: null }, degraded: false, status: 404 }));
+    const degraded = await respondWithEdgeCache(at("/api/public/events/x"), async () => ({ data: { event: null }, degraded: true, status: 404 }));
+    const ok = await respondWithEdgeCache(at("/api/public/events/x"), async () => ({ data: { event: {} }, degraded: false }));
+
+    expect(notFound.headers.get("Cache-Control")).toBe("no-store");
+    expect(degraded.headers.get("Cache-Control")).toBe("no-store");
+    expect(ok.headers.get("Cache-Control")).toBe("public, max-age=60");
+  });
+
+  test("a request with a query string is stored under, and served from, the bare-path key, and the purge clears it", async () => {
+    const load = vi.fn(async () => ({ data: { events: [1] }, degraded: false }));
+
+    await respondWithEdgeCache(at("/api/public/events?x=1"), load, { ignoreQuery: true });
+    expect([...store.keys()]).toEqual(["https://pueblofoodmap.com/api/public/events"]);
+
+    await respondWithEdgeCache(at("/api/public/events?x=2"), load, { ignoreQuery: true });
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await bustEdgeCache(at("/anything"), ["/api/public/events"]);
+    expect(store.size).toBe(0);
+  });
+
+  test("without ignoreQuery the full URL stays the key (blessing-box routes unchanged)", async () => {
+    await respondWithEdgeCache(at("/api/public/blessing-boxes?x=1"), async () => ({ data: {}, degraded: false }));
+
+    expect([...store.keys()]).toEqual(["https://pueblofoodmap.com/api/public/blessing-boxes?x=1"]);
+  });
+});

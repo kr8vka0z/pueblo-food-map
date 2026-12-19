@@ -35,10 +35,7 @@ import MapWrapper from "@/components/MapWrapper";
 import { LocaleProvider } from "@/lib/LocaleContext";
 import { venues as allRealVenues } from "@/data/venues";
 
-// jsdom shims REAL (unmocked) vaul needs — same as RouteFit.test.tsx /
-// BottomSheet.escapeGuard.test.tsx: vaul's Drawer.Content calls
-// event.target.setPointerCapture() in onPointerDown, which jsdom doesn't
-// implement.
+// jsdom pointer-capture shims (same as RouteFit.test.tsx).
 beforeAll(() => {
   if (!Element.prototype.setPointerCapture) {
     Element.prototype.setPointerCapture = vi.fn();

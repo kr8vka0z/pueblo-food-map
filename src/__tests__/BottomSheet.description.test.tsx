@@ -2,7 +2,7 @@
  * BottomSheet accessible-description tests (#590, follow-up).
  *
  * #590 was filed against SplashScreen.tsx, but that component has no Radix
- * Dialog at all (see SplashScreen.description.test.tsx's header) — the real
+ * Dialog at all (see SplashScreen.test.tsx) — the real
  * emitter of Radix's "Missing `Description` or `aria-describedby={undefined}`
  * for {DialogContent}" warning is here: vaul's `Drawer.Content` (BottomSheet,
  * line ~243) forwards straight to `@radix-ui/react-dialog`'s `Dialog.Content`.

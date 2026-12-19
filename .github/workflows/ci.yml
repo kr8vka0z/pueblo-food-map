@@ -133,7 +133,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       # Data-only publish PRs run only the 5 venue-data tests on shard 1; shards 2-4
-      # exit early without paying for checkout or node_modules restore.
+      # exit early without paying for checkout or install.
       - name: Checkout
         if: needs.detect.outputs.data_only != 'true' || matrix.shard == 1
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

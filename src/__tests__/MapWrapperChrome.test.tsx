@@ -12,6 +12,8 @@
 
 import { describe, test, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import SearchBar from "@/components/SearchBar";
 
 // ─── a11y fix: combobox aria-controls switches per active listbox ─────────────
@@ -114,3 +116,22 @@ describe("SearchBar combobox — aria-controls switches between listbox ids", ()
 
 // SearchBar's filterChip prop was removed (#513) — replaced by filtersButton,
 // covered in SearchBarViewSwitch.test.tsx.
+
+describe("MapWrapper — DesktopVenueWindow stays code-split (#588)", () => {
+  const SOURCE = readFileSync(
+    join(process.cwd(), "src/components/MapWrapper.tsx"),
+    "utf8",
+  );
+
+  test("is wired through next/dynamic(() => import(\"./DesktopVenueWindow\"))", () => {
+    expect(SOURCE).toMatch(
+      /dynamic\(\s*\(\)\s*=>\s*import\(["']\.\/DesktopVenueWindow["']\)/,
+    );
+  });
+
+  test("is NOT also a static top-level import (that would defeat the chunk split)", () => {
+    expect(SOURCE).not.toMatch(
+      /^import\s+DesktopVenueWindow\s+from\s+["']\.\/DesktopVenueWindow["']/m,
+    );
+  });
+});

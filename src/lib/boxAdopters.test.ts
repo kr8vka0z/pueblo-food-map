@@ -14,6 +14,7 @@ vi.mock("@/lib/emailSend", async () => {
   return { ...actual, sendResendEmail: (...args: unknown[]) => mockSendResendEmail(...args) };
 });
 
+import { D1_MAX_BOUND_PARAMS } from "@/lib/d1";
 import {
   countPendingAdopters,
   insertAdopterApplication,
@@ -200,5 +201,45 @@ describe("isAdopterConfirmTokenValid", () => {
     const now = new Date("2026-09-18T12:00:00.000Z");
     const created = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000 - 1000);
     expect(isAdopterConfirmTokenValid({ created_at: created.toISOString() }, now)).toBe(false);
+  });
+});
+
+describe("loadApprovedAdopterNamesForVenues — D1 100-bound-param batching", () => {
+  test("more than 100 venue ids issues more than one batched query, never one oversized IN(...)", async () => {
+    const venueIds = Array.from({ length: D1_MAX_BOUND_PARAMS + 5 }, (_, i) => `box-${i}`);
+    const boundArgsPerCall: unknown[][] = [];
+    const db = {
+      prepare: () => ({
+        bind: (...args: unknown[]) => {
+          boundArgsPerCall.push(args);
+          return { all: async () => ({ results: [] }) };
+        },
+      }),
+    } as unknown as D1Database;
+
+    await loadApprovedAdopterNamesForVenues(db, venueIds);
+
+    expect(boundArgsPerCall.length).toBe(2);
+    expect(boundArgsPerCall[0].length).toBe(D1_MAX_BOUND_PARAMS);
+    expect(boundArgsPerCall[1].length).toBe(5);
+  });
+
+  test("results from every batch land in the same returned map", async () => {
+    const venueIds = Array.from({ length: D1_MAX_BOUND_PARAMS + 1 }, (_, i) => `box-${i}`);
+    let call = 0;
+    const db = {
+      prepare: () => ({
+        bind: () => {
+          call += 1;
+          const venueId = call === 1 ? "box-0" : `box-${D1_MAX_BOUND_PARAMS}`;
+          return { all: async () => ({ results: [{ venue_id: venueId, display_name: "Someone" }] }) };
+        },
+      }),
+    } as unknown as D1Database;
+
+    const map = await loadApprovedAdopterNamesForVenues(db, venueIds);
+
+    expect(map.get("box-0")).toEqual(["Someone"]);
+    expect(map.get(`box-${D1_MAX_BOUND_PARAMS}`)).toEqual(["Someone"]);
   });
 });

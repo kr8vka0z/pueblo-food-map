@@ -548,3 +548,57 @@ describe("useMapFilters — search_used analytics", () => {
     expect(track).not.toHaveBeenCalled();
   });
 });
+
+// ─── search_used settle logic (#738) ────────────────────────────────────────
+
+describe("search_used settle logic", () => {
+  function type(result: { current: ReturnType<typeof useMapFilters> }, text: string) {
+    act(() => result.current.setQuery(text));
+  }
+
+  test("keystrokes 1 s apart (slow typer) send only the final term after the idle", () => {
+    const { result } = renderHook(() => useMapFilters(PUEBLO_CENTER));
+    for (const t of ["pan", "pant", "pantry"]) {
+      type(result, t);
+      act(() => void vi.advanceTimersByTime(1000));
+    }
+    expect(track).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith(EVENTS.SEARCH_USED, expect.objectContaining({ term: "pantry" }));
+  });
+
+  test("commitSearch (Enter / blur) sends right away", () => {
+    const { result } = renderHook(() => useMapFilters(PUEBLO_CENTER));
+    type(result, "pantry");
+    act(() => result.current.commitSearch());
+    expect(track).toHaveBeenCalledTimes(1);
+  });
+
+  test("the same term is never sent twice in a row (commit then idle)", () => {
+    const { result } = renderHook(() => useMapFilters(PUEBLO_CENTER));
+    type(result, "pantry");
+    act(() => result.current.commitSearch());
+    act(() => result.current.commitSearch());
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(track).toHaveBeenCalledTimes(1);
+  });
+
+  test("a different term after the first is sent", () => {
+    const { result } = renderHook(() => useMapFilters(PUEBLO_CENTER));
+    type(result, "pantry");
+    act(() => result.current.commitSearch());
+    type(result, "garden");
+    act(() => result.current.commitSearch());
+    expect(track).toHaveBeenCalledTimes(2);
+  });
+
+  test("an empty query sends nothing", () => {
+    const { result } = renderHook(() => useMapFilters(PUEBLO_CENTER));
+    act(() => result.current.commitSearch());
+    type(result, "   ");
+    act(() => result.current.commitSearch());
+    act(() => void vi.advanceTimersByTime(5000));
+    expect(track).not.toHaveBeenCalled();
+  });
+});

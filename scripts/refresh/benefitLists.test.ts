@@ -8,10 +8,14 @@ import { buildProposalWriteStatements, type PinRow } from "./proposalSql";
 import { rejectionKey } from "./diffEngine";
 import { dropAlreadyReviewed } from "./careAndShare";
 import { sqlText } from "./sql";
+import { summarizeProposalForRow } from "@/components/VenueListView";
+import type { ChangeProposalRow } from "@/lib/adminProposals";
 import {
   buildBenefitListProposals,
   fetchSnapList,
   fetchWicList,
+  readEachList,
+  sameStreet,
   SNAP_SOURCE,
   WIC_MAP_ID,
   WIC_SOURCE,
@@ -143,8 +147,13 @@ function entry(id: string, overrides: Partial<ListEntry> = {}): ListEntry {
   return { upstreamId: id, name: "Loaf N Jug 750038", street: "1002 Bonforte Blvd", city: "Pueblo", zip: "81001", lat: 38.287191, lng: -104.59641, ...overrides };
 }
 
-function build(source: typeof SNAP_SOURCE | typeof WIC_SOURCE, entries: ListEntry[], venues: BenefitVenueRow[]) {
-  return buildBenefitListProposals({ source, entries, venues, runId: "r1", today: TODAY, fetchedAt: FETCHED });
+function build(
+  source: typeof SNAP_SOURCE | typeof WIC_SOURCE,
+  entries: ListEntry[],
+  venues: BenefitVenueRow[],
+  today = TODAY,
+) {
+  return buildBenefitListProposals({ source, entries, venues, runId: "r1", today, fetchedAt: FETCHED });
 }
 
 /** Ten agreeing SNAP stores, far apart, so a test's own venue never trips the sanity guardrail. */
@@ -155,7 +164,8 @@ const agreeing = Array.from({ length: 10 }, (_, i) => {
     e: entry(`usda-ok-${i}`, { name: `STORE ${i}`, street: `${100 + i} Elm St`, lat, lng: -104.9 }),
   };
 });
-const withAgreeing = (es: ListEntry[], vs: BenefitVenueRow[]) => build(SNAP_SOURCE, [...agreeing.map((a) => a.e), ...es], [...agreeing.map((a) => a.v), ...vs]);
+const withAgreeing = (es: ListEntry[], vs: BenefitVenueRow[], today = TODAY) =>
+  build(SNAP_SOURCE, [...agreeing.map((a) => a.e), ...es], [...agreeing.map((a) => a.v), ...vs], today);
 const cardFor = (r: ReturnType<typeof build>, id: string) => r.proposals.filter((p) => p.targetVenueId === id);
 
 describe("buildBenefitListProposals", () => {
@@ -303,5 +313,191 @@ describe("benefit-list cards through the real write path", () => {
     const built = buildProposalWriteStatements(card, FETCHED, sqlText, { pins, observationsReady: true });
     expect(built.autoApplied).toBe(false);
     expect(built.statements[0]).toContain('"pins":[{"field":"accepts_snap"');
+  });
+});
+
+// ─── PR #939 review regressions (partial KML, street directions, shared records, body failure) ───
+
+describe("PR #939 review regressions", () => {
+  const pueblo = placemark("SAFEWAY #1760", "1017 N MARKET PLAZA", "PUEBLO WEST", "81007");
+  const plainTick = (r: ReturnType<typeof build>, id: string) =>
+    cardFor(r, id).filter((p) => p.proposedDiff.fields_changed.includes("accepts_snap") && !p.proposedDiff.meta?.needs_review);
+
+  describe("1: a cut-off WIC KML is a partial read", () => {
+    test("well past the statewide minimum, but missing its closing tags -> ok:false", async () => {
+      const cut = kml([pueblo]).replace("</Folder></Document></kml>", "<Placemark><name>HALF A STO");
+      expect((await fetchWicList({ fetch: wicFetch(PAGE, cut), log })).ok).toBe(false);
+    });
+    test("the same document, complete -> ok:true", async () => {
+      expect((await fetchWicList({ fetch: wicFetch(PAGE, `${kml([pueblo])}\n`), log })).ok).toBe(true);
+    });
+  });
+
+  describe("2: opposite and compound street directions", () => {
+    test.each([
+      ["100 North Main Street", "100 South Main Street", false, "north vs south (full)"],
+      ["100 N Main St", "100 S Main St", false, "north vs south"],
+      ["100 E 4th St", "100 W 4th St", false, "east vs west"],
+      ["100 NE Main St", "100 NW Main St", false, "NE vs NW: east contradicts west"],
+      ["100 NE Main St", "100 SE Main St", false, "NE vs SE: north contradicts south"],
+      ["100 North East Main Street", "100 North West Main Street", false, "compound NE vs NW"],
+      ["100 North East Main Street", "100 Northeast Main St", true, "two spellings of one direction"],
+      ["100 NE Main St", "100 Main St Northeast", true, "abbreviation vs suffix word"],
+      ["100 NE Main St", "100 N Main St", true, "a component missing on one side doesn't contradict"],
+      ["100 N Main St", "100 Main St N", true, "prefix vs suffix"],
+      ["100 N Main St", "100 Main St S", false, "prefix vs contradicting suffix"],
+      ["1601 HIGHWAY 50 WEST", "1601 US 50, Pueblo, CO 81008", true, "the highway alias still matches"],
+      ["3050 WEST NORTHERN", "3050 West Northern Avenue, Pueblo, CO 81005", true, "matching west direction"],
+      ["1017 N MARKET PLAZA", "1017 North Market Plaza, Pueblo, CO 81007", true, "matching north direction"],
+    ])("sameStreet(%s, %s) -> %s (%s)", (a, b, same) => {
+      expect(sameStreet(a, b)).toBe(same);
+    });
+
+    test("SNAP: a same-name record at the opposite-direction address 11 km away doesn't keep a dropped store 'still listed'", () => {
+      const north = venue("v", { name: "Corner Market", address: "100 North Main Street, Pueblo, CO 81003", accepts_snap: 1 });
+      const south = entry("usda-s", { name: "CORNER MARKET", street: "100 S Main St", lat: 38.187, lng: -104.59641 });
+      const [card] = cardFor(withAgreeing([south], [north]), "v");
+      expect(card.proposedDiff.meta?.needs_review).toBeTruthy();
+      expect(card.proposedDiff.fields_changed).toEqual(["last_verified"]);
+    });
+
+    test("WIC (no distance): the opposite-direction address never proposes the tick", () => {
+      const r = buildBenefitListProposals({
+        source: WIC_SOURCE, runId: "r1", today: TODAY, fetchedAt: FETCHED,
+        entries: [entry("wic-s", { name: "CORNER MARKET", street: "100 SOUTH MAIN ST", lat: null, lng: null })],
+        venues: [venue("v", { name: "Corner Market", category: "grocery", address: "100 North Main Street, Pueblo, CO 81003" })],
+      });
+      expect(r.proposals.filter((p) => p.proposedDiff.fields_changed.includes("accepts_wic") && !p.proposedDiff.meta?.needs_review)).toEqual([]);
+    });
+
+    test("WIC: compound opposite direction (NW vs NE) never proposes a plain tick", () => {
+      const r = buildBenefitListProposals({
+        source: WIC_SOURCE, runId: "r1", today: TODAY, fetchedAt: FETCHED,
+        entries: [entry("wic-nw", { name: "CORNER MARKET", street: "100 NORTH WEST MAIN STREET", lat: null, lng: null })],
+        venues: [venue("v", { name: "Corner Market", category: "grocery", address: "100 North East Main Street, Pueblo, CO 81003" })],
+      });
+      expect(r.proposals.filter((p) => p.proposedDiff.fields_changed.includes("accepts_wic") && !p.proposedDiff.meta?.needs_review)).toEqual([]);
+    });
+  });
+
+  describe("3: one list record belongs to one venue", () => {
+    const record = entry("usda-a");
+    const a = (tick: number | null) => venue("A", { accepts_snap: tick });
+    const b = (tick: number | null) => venue("B", { address: "1080 Bonforte Boulevard, Pueblo, CO 81001", lat: 38.287991, lng: -104.59641, accepts_snap: tick });
+
+    test("B unticked -> no plain 'listed' card from A's record", () => {
+      const r = withAgreeing([record], [a(1), b(null)]);
+      expect(plainTick(r, "B")).toEqual([]);
+    });
+
+    test("B ticked -> A's record doesn't hide B's drop-off", () => {
+      const [card] = cardFor(withAgreeing([record], [a(1), b(1)]), "B");
+      expect(card?.proposedDiff.meta?.needs_review).toBeTruthy();
+      expect(card?.proposedDiff.fields_changed).toEqual(["last_verified"]);
+    });
+
+    test("an approved alias wins over an exact address", () => {
+      const r = buildBenefitListProposals({
+        source: SNAP_SOURCE, runId: "r1", today: TODAY, fetchedAt: FETCHED, entries: [...agreeing.map((x) => x.e), record],
+        venues: [...agreeing.map((x) => x.v), a(null), b(null)], aliases: [{ source: SNAP_SOURCE, upstream_id: "usda-a", venue_id: "B" }],
+      });
+      expect(plainTick(r, "B").length).toBeGreaterThan(0);
+      expect(plainTick(r, "A")).toEqual([]);
+    });
+
+    test("two venues equally strong for one record (neither at its address) -> review, never a plain change", () => {
+      const rec = entry("usda-x", { street: "9 Elsewhere Rd" });
+      const r = withAgreeing([rec], [venue("A"), venue("B", { lat: 38.2878, lng: -104.59641, address: "1080 Bonforte Boulevard, Pueblo, CO 81001" })]);
+      for (const id of ["A", "B"]) expect(plainTick(r, id)).toEqual([]);
+    });
+
+    const sharedRec = entry("usda-x", { street: "9 Elsewhere Rd" });
+    const sharedB = (tick: number | null) => venue("B", { lat: 38.2878, lng: -104.59641, address: "1080 Bonforte Boulevard, Pueblo, CO 81001", accepts_snap: tick });
+
+    test.each([
+      ["neither ticked", null, null],
+      ["only A ticked", 1, null],
+      ["only B ticked", null, 1],
+      ["both ticked", 1, 1],
+    ] as const)("%s -> each venue gets a needs-a-look card, never a plain tick or silence", (_l, ta, tb) => {
+      const r = withAgreeing([sharedRec], [a(ta), sharedB(tb)]);
+      for (const [id, tick] of [["A", ta], ["B", tb]] as const) {
+        const cards = cardFor(r, id);
+        expect(cards.some((p) => p.proposedDiff.meta?.needs_review)).toBe(true);
+        expect(plainTick(r, id)).toEqual([]);
+        if (tick === 1) expect(cards.every((p) => p.proposedDiff.fields_changed.join() === "last_verified")).toBe(true);
+      }
+    });
+
+    test("a near-by record with no strong owner, beside two ticked venues, doesn't silently cover both", () => {
+      const near = entry("usda-near", { name: "Some Other Shop 12", street: "1040 Bonforte Blvd", lat: 38.2875, lng: -104.59641 });
+      const r = withAgreeing([near], [a(1), sharedB(1)]);
+      for (const id of ["A", "B"]) expect(cardFor(r, id).some((p) => p.proposedDiff.meta?.needs_review)).toBe(true);
+    });
+
+    test("an already-ticked venue's shared card stays quiet after Kyle approves or rejects it", () => {
+      const [card] = cardFor(withAgreeing([sharedRec], [a(1), sharedB(1)]), "A");
+      expect(buildProposalWriteStatements(card, FETCHED, sqlText, { observationsReady: true }).autoApplied).toBe(false);
+      const decided = new Set([rejectionKey(card.source, card.targetVenueId, card.diffHash)]);
+      const next = cardFor(withAgreeing([sharedRec], [a(1), sharedB(1)], "2026-12-15"), "A");
+      expect(next.filter((p) => !decided.has(rejectionKey(p.source, p.targetVenueId, p.diffHash)))).toEqual([]);
+      expect(dropAlreadyReviewed(next, decided)).toEqual([]);
+    });
+
+    test("the queue line for that card reads as a same-place question about the list", () => {
+      const [card] = cardFor(withAgreeing([sharedRec], [a(1), sharedB(1)]), "A");
+      const row = { id: 1, source: SNAP_SOURCE, target_venue_id: "A", change_type: "update" } as unknown as ChangeProposalRow;
+      expect(summarizeProposalForRow({ row, parseError: false, diff: card.proposedDiff })).toBe("SNAP list: same place?");
+    });
+  });
+
+  describe("4: a still-listed row is not a 'not on the list' check", () => {
+    const [stillListed] = cardFor(withAgreeing([entry("usda-1")], [venue("v", { accepts_snap: 1 })]), "v");
+    test("a pin on the tick doesn't turn an agreeing store's still-listed row into a pending card", () => {
+      const pins: PinRow[] = [{ venue_id: "v", field: "accepts_snap", fetched_at: "2026-10-01T00:00:00.000Z", pinned_by: "kyle", pin_note: null }];
+      expect(buildProposalWriteStatements(stillListed, FETCHED, sqlText, { pins, observationsReady: true }).autoApplied).toBe(true);
+    });
+    test("the queue never labels it 'Not on the list'", () => {
+      const row = { id: 1, source: SNAP_SOURCE, target_venue_id: "v", change_type: "update" } as unknown as ChangeProposalRow;
+      expect(summarizeProposalForRow({ row, parseError: false, diff: stillListed.proposedDiff })).not.toMatch(/Not on the/);
+    });
+  });
+
+  describe("5: a failed body read stops only that list", () => {
+    const brokenBody = () =>
+      Promise.resolve({ ok: true, status: 200, text: () => Promise.reject(new Error("socket hang up")) } as unknown as Response);
+
+    test.each([
+      ["SNAP", () => fetchSnapList({ fetch: vi.fn().mockImplementation(brokenBody), log })],
+      ["WIC page", () => fetchWicList({ fetch: vi.fn().mockImplementation(brokenBody), log })],
+    ])("%s body fails mid-read -> ok:false, not a throw", async (_l, run) => {
+      expect((await run()).ok).toBe(false);
+    });
+
+    test("SNAP's body failing still lets WIC's cards through", async () => {
+      const safeway = venue("safeway", { name: "Safeway", category: "grocery", address: "1017 North Market Plaza, Pueblo, CO 81007", accepts_wic: 0 });
+      const out = await readEachList(
+        [
+          { source: SNAP_SOURCE, read: () => fetchSnapList({ fetch: vi.fn().mockImplementation(brokenBody), log }) },
+          { source: WIC_SOURCE, read: () => fetchWicList({ fetch: wicFetch(PAGE, kml([pueblo])), log }) },
+        ],
+        (source, got) => buildBenefitListProposals({ source, entries: got.entries, venues: [safeway], runId: "r1", today: TODAY, fetchedAt: got.fetchedAt }),
+        { log, error: log },
+      );
+      expect(out.anyAborted).toBe(true);
+      expect(out.proposals.map((p) => `${p.source}:${p.targetVenueId}`)).toEqual(["cdphe_wic:safeway"]);
+    });
+
+    test("an unexpected throw inside one list's read is contained the same way", async () => {
+      const out = await readEachList(
+        [
+          { source: SNAP_SOURCE, read: () => Promise.reject(new Error("boom")) },
+          { source: WIC_SOURCE, read: () => Promise.resolve({ ok: true, entries: [], fetchedAt: FETCHED, requests: 2 }) },
+        ],
+        () => ({ proposals: [] }),
+        { log, error: log },
+      );
+      expect(out.anyAborted).toBe(true);
+    });
   });
 });

@@ -188,3 +188,65 @@ describe("useDeferredMapLoad — cleanup", () => {
     expect(clearSpy).toHaveBeenCalled();
   });
 });
+
+// ─── hold param (splash gate, #588) ─────────────────────────────────────────
+
+describe("useDeferredMapLoad — hold suppresses the idle/timeout auto-trigger", () => {
+  test("hold=true: never triggers even after the idle timeout + fallback budget elapses", () => {
+    const { result } = renderHook(() => useDeferredMapLoad(false, true));
+    expect(result.current).toBe(false);
+
+    act(() => {
+      vi.advanceTimersByTime(IDLE_TIMEOUT_MS + FALLBACK_DELAY_MS + 1000);
+    });
+    expect(result.current).toBe(false);
+  });
+
+  test("hold=true: requestIdleCallback is never registered", () => {
+    const ric = vi.fn();
+    (window as unknown as { requestIdleCallback: typeof ric }).requestIdleCallback = ric;
+
+    renderHook(() => useDeferredMapLoad(false, true));
+    expect(ric).not.toHaveBeenCalled();
+  });
+});
+
+describe("useDeferredMapLoad — hold=true still triggers on a real interaction", () => {
+  test.each(["pointerdown", "touchstart", "scroll", "keydown", "focusin"])(
+    "%s on window flips the gate immediately even while held",
+    (eventType) => {
+      const { result } = renderHook(() => useDeferredMapLoad(false, true));
+      expect(result.current).toBe(false);
+
+      act(() => {
+        window.dispatchEvent(new Event(eventType));
+      });
+      expect(result.current).toBe(true);
+    },
+  );
+});
+
+describe("useDeferredMapLoad — hold's true→false edge (splash dismissed)", () => {
+  test("dropping hold triggers immediately, with no interaction and no elapsed timer", () => {
+    const { result, rerender } = renderHook(
+      ({ hold }) => useDeferredMapLoad(false, hold),
+      { initialProps: { hold: true } },
+    );
+    expect(result.current).toBe(false);
+
+    act(() => {
+      rerender({ hold: false });
+    });
+    expect(result.current).toBe(true);
+  });
+
+  test("a hold that starts false and never flips true behaves exactly like no hold at all", () => {
+    const { result } = renderHook(() => useDeferredMapLoad(false, false));
+    expect(result.current).toBe(false);
+
+    act(() => {
+      vi.advanceTimersByTime(FALLBACK_DELAY_MS);
+    });
+    expect(result.current).toBe(true);
+  });
+});

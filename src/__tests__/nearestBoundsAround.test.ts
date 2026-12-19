@@ -5,7 +5,7 @@
  * Same pattern as CategoryAutoZoom.test.ts's computeCategoryBounds coverage:
  * exercises the pure helper directly, no map mount required. The MapWrapper
  * wiring (Boxes-on with a known location uses this instead of the normal
- * category fit) is covered separately in MapWrapperBoxesFit.test.tsx.
+ * category fit) is covered separately in MapWrapperDesktopAndBounds.test.tsx.
  */
 
 import { describe, test, expect } from "vitest";

@@ -18,7 +18,7 @@ vi.mock("@/lib/eventIcs", async (importOriginal) => ({
 
 import EventCardBody from "@/components/EventCardBody";
 import { t } from "@/lib/i18n";
-import type { PublicEventDetail } from "@/lib/events";
+import type { PublicEventDetail, PublicFlyer } from "@/lib/events";
 
 const START = Date.parse("2026-11-21T17:00:00.000Z");
 const HOUR = 3_600_000;
@@ -289,5 +289,66 @@ describe("close", () => {
     fireEvent.click(screen.getByRole("button", { name: t("events.card.closeAria", "en") }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─── Event card flyer (#760, #882) ──────────────────────────────────────────
+
+describe("event card flyer", () => {
+  const FLYER: PublicFlyer = {
+    src: "/api/public/events/evt-1/flyer/x.jpg",
+    width: 600,
+    height: 840,
+    alt: "Turkey flyer",
+    alt_es: "Volante de pavos",
+  };
+
+  test("renders a lazy, async-decoded image with its stored size, linked full size in a new tab", () => {
+    renderCard(makeEvent({ flyer: FLYER }));
+    const img = screen.getByRole("img") as HTMLImageElement;
+    expect(img).toHaveAttribute("src", FLYER.src);
+    expect(img).toHaveAttribute("loading", "lazy");
+    expect(img).toHaveAttribute("decoding", "async");
+    expect(img).toHaveAttribute("width", "600");
+    expect(img).toHaveAttribute("height", "840");
+    const link = screen.getByTestId("event-flyer");
+    expect(link).toHaveAttribute("href", FLYER.src);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link.getAttribute("rel")).toContain("noopener");
+  });
+
+  test("alt: page language first, then the English alt, then the event name", () => {
+    const { unmount } = renderCard(makeEvent({ flyer: FLYER }), { locale: "es" });
+    expect(screen.getByRole("img")).toHaveAttribute("alt", "Volante de pavos");
+    unmount();
+
+    const en = renderCard(makeEvent({ flyer: { ...FLYER, alt_es: null } }), { locale: "es" });
+    expect(screen.getByRole("img")).toHaveAttribute("alt", "Turkey flyer");
+    en.unmount();
+
+    renderCard(makeEvent({ flyer: { ...FLYER, alt: null, alt_es: null } }), { locale: "en" });
+    expect(screen.getByRole("img")).toHaveAttribute("alt", "Turkey drive");
+  });
+
+  test("an image that fails to load disappears completely and the rest of the card stays", () => {
+    renderCard(makeEvent({ flyer: FLYER }));
+    fireEvent.error(screen.getByRole("img"));
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.queryByTestId("event-flyer")).toBeNull();
+    expect(screen.getByRole("heading", { level: 2 })).toBeInTheDocument();
+    expect(screen.getByTestId("event-badge")).toBeInTheDocument();
+  });
+
+  test.each([[null], [undefined]])("an event with no flyer (%s) renders no flyer element", (flyer) => {
+    renderCard(makeEvent({ flyer }));
+    expect(screen.queryByTestId("event-flyer")).toBeNull();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  test.each([false, true])("on the phone sheet (expanded=%s) the flyer sits below the badge", (expanded) => {
+    renderCard(makeEvent({ flyer: FLYER }), { layout: "sheet", expanded });
+    const flyer = screen.getByTestId("event-flyer");
+    const badge = screen.getByTestId("event-badge");
+    expect(badge.compareDocumentPosition(flyer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

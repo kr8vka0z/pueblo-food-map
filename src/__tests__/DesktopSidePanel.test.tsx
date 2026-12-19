@@ -1,7 +1,7 @@
 /**
  * DesktopSidePanel — #682, the fixed right-hand shell.
  *
- * Unit-level coverage of the shell in isolation (MapWrapperDesktopPanel.test.tsx
+ * Unit-level coverage of the shell in isolation (MapWrapperDesktopAndBounds.test.tsx
  * covers it wired up with a real venue card, Saved/Menu views, and the map's
  * pan-on-select effect): renders children only while open, carries the fixed
  * inset/width chrome the mockup calls for, and owns Escape + focus-to-heading

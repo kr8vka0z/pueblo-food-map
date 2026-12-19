@@ -65,10 +65,8 @@ vi.mock("@/components/Map", async () => {
       },
       React.createElement("button", { "data-testid": "pin-event", onClick: () => onSelectEvent?.("live") }),
       React.createElement("button", { "data-testid": "pin-event-other", onClick: () => onSelectEvent?.("other") }),
-      React.createElement("button", { "data-testid": "pin-event-clear", onClick: () => onSelectEvent?.(null) }),
       React.createElement("button", { "data-testid": "map-deselect", onClick: () => onSelectEvent?.(null) }),
       React.createElement("button", { onClick: () => onSelectEvent?.("e2") }, "tap e2"),
-      React.createElement("button", { onClick: () => onSelectEvent?.(null) }, "deselect"),
     );
   }
   return { default: MapMock };
@@ -236,6 +234,11 @@ describe("MapWrapper — typed query's 'See all N matches as a list' row (#514, 
 });
 
 describe("MapWrapper — keyboard a11y: Tab reaches the suggestion rows (fix, reviewer, PR #522)", () => {
+  // Regression guard for PR #522: Tabbing out of the search input used to arm
+  // handleSearchBlur's 150ms close timer AND handleSearchKeyDown force-closed
+  // the popover synchronously on Tab, unmounting the row before focus could
+  // land on it. Fixed by dropping the Tab force-close and checking
+  // relatedTarget/containment on blur (searchAreaRef) instead of a blind timer.
   test("Tab from the empty search input lands on the ViewSuggestion row, which stays mounted", async () => {
     const user = userEvent.setup();
     await renderAndLoadMap();
@@ -523,7 +526,7 @@ describe("events strip while the search popover is open", () => {
     fireEvent.click(screen.getByTestId("pin-event"));
     expect(row()).toBeNull();
     expect(strip()).toBeNull();
-    fireEvent.click(screen.getByTestId("pin-event-clear"));
+    fireEvent.click(screen.getByTestId("map-deselect"));
     expect(strip()).not.toBeNull();
   });
 });
@@ -572,7 +575,7 @@ describe("MapWrapper special events (#758)", () => {
     expect(screen.getByTestId("map-canvas")).toHaveAttribute("data-selected-event-id", "e2");
     expect(window.location.search).toBe("?event=e2");
 
-    fireEvent.click(screen.getByText("deselect"));
+    fireEvent.click(screen.getByTestId("map-deselect"));
     expect(screen.getByTestId("map-canvas")).toHaveAttribute("data-selected-event-id", "");
     expect(window.location.search).toBe("");
   });

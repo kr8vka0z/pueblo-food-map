@@ -2,8 +2,7 @@
  * Guided tour triggers (#159): the splash's "Take a tour" button, the Menu's
  * "Learn how to use this map" item (on the map, and on the Menu pages via
  * /?tour=1), and MapWrapper actually starting — and ending — the tour.
- * MapWrapper mocking recipe is MapWrapperSplashHold.test.tsx's (see
- * MapWrapperDeferredLoad.test.tsx's header for the WHY of each mock).
+ * MapWrapper mocking recipe matches MapWrapperDeferredAndSplash.test.tsx.
  */
 import { describe, test, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";

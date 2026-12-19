@@ -60,7 +60,7 @@ describe("PUBLIC_EVENTS_SQL — real SQLite", () => {
     const row = db.prepare(PUBLIC_EVENTS_SQL).get(NOW) as Record<string, unknown>;
 
     // flyer_key IS selected (the loaders fold it into `flyer`); that it never
-    // reaches the public JSON is asserted in events.flyer.sql.test.ts.
+    // reaches the public JSON is asserted in the flyer tests below.
     for (const internal of ["created_by", "updated_by", "created_at", "updated_at", "status", "cancel_note"]) {
       expect(row).not.toHaveProperty(internal);
     }

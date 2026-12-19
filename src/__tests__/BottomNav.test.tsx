@@ -5,7 +5,7 @@
  * SearchBarViewSwitch.test.tsx: jsdom has no layout engine, so the geometry
  * (bar height, pill placement, credits clearance) is verified by hand on dev
  * (§14), not here. Items 2–3 at the real-MapWrapper level live in
- * MapWrapperViewSwitch.test.tsx; item 5 (the band) too.
+ * MapWrapperViewAndEvents.test.tsx; item 5 (the band) too.
  *
  * #516 (2026-09-19): five items now, not four — "Resources" renamed "Help"
  * ("Ayuda"), "Cerca de mí" renamed "Cercanos", and "Boxes" ("Cajas") inserted

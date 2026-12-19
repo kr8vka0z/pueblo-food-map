@@ -25,7 +25,7 @@ import React from "react";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 
 function TitleSetter({ title, skip }: { title: string; skip?: boolean }) {
-  useDocumentTitle(title, skip !== undefined ? { skip } : undefined);
+  useDocumentTitle(title, { skip });
   return null;
 }
 

@@ -3,6 +3,7 @@ import { describe, test, expect, vi } from "vitest";
 import { classifyLinkCheck, checkUrl } from "./linkHealth";
 import { buildLinkHealthProposal } from "./diffEngine";
 import { buildProposalWriteStatements } from "./proposalSql";
+import { sqlText } from "./sql";
 
 describe("classifyLinkCheck", () => {
   test("404 and 410 are dead", () => {
@@ -63,14 +64,14 @@ describe("checkUrl", () => {
   });
 });
 
+// Synthetic replacement for issue #235's live canary (a dead Plentiful link
+// that healed on 2026-09-23 and was closed). Drives the exact three functions
+// a weekly run chains together (checkUrl -> buildLinkHealthProposal ->
+// buildProposalWriteStatements) with a mocked 404 against RFC 2606 `.invalid`,
+// so proof never depends on a third-party URL staying broken or DNS behavior.
 describe("link-health finding flows through to a change_proposals write", () => {
   const DEAD_URL = "https://dead-canary.invalid/gone";
   const RUN_ID = "test-run-1";
-
-  function sqlText(value: string | null | undefined): string {
-    if (value === null || value === undefined) return "NULL";
-    return `'${value.replace(/'/g, "''")}'`;
-  }
 
   test("a mocked 404 classifies dead, builds a link_health proposal, and writes exactly one pending INSERT (no venues UPDATE)", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));

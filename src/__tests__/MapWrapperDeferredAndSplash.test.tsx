@@ -114,6 +114,9 @@ const REAL_VENUE_ID = venues[0].id;
 // ─── Deferred map load (#226) ────────────────────────────────────────────────
 
 describe("MapWrapper — cold load with no deep link (#226)", () => {
+  // Fake timers so useDeferredMapLoad's real 200ms idle fallback (jsdom has no
+  // requestIdleCallback) can't fire mid-test under CI load and mount the map
+  // before these "not yet mounted" assertions run (#577, #526).
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -175,6 +178,8 @@ describe("MapWrapper — cold load with a venue deep link bypasses the gate (#22
 });
 
 describe("MapWrapper — placeholder/map swap introduces no layout shift (#226)", () => {
+  // Same "not yet mounted" assertion as the cold-load block — same fake-timer
+  // guard against the 200ms idle fallback firing under CI load (#577).
   beforeEach(() => {
     vi.useFakeTimers();
   });

@@ -56,28 +56,7 @@ const TEST_BOX = {
   category: "blessing_box" as const,
   lat: 38.264,
   lng: -104.611,
-  address: "123 Test St",
-  source: "manual",
-  last_verified: "2026-09-01",
-  box: {
-    hostName: null,
-    hostNote: null,
-    mostNeeded: null,
-    installedOn: null,
-    removedOn: null,
-    status: "stocked" as const,
-    lastFilledAt: "2026-09-17T09:00:00.000Z",
-    recentCheckins: [],
-  },
-};
-
-const TEST_NO_WEBGL_BOX = {
-  id: "test-blessing-box-524",
-  name: "Test No-WebGL Box",
-  category: "blessing_box" as const,
-  lat: 38.264,
-  lng: -104.611,
-  address: "524 Test St, Pueblo, CO",
+  address: "123 Test St, Pueblo, CO",
   source: "manual",
   last_verified: "2026-09-01",
   box: {
@@ -235,6 +214,10 @@ describe("MapWrapper — event_opened (#919)", () => {
 });
 
 // ─── WebGL fallback navigation & deep links (#285, #524) ─────────────────────
+// DesktopVenueWindow is mocked out in this file, so the 5 tests below assert
+// only that no route navigation fires; actual card opening is proven in the
+// no-WebGL mobile box card block below and in MapWrapperDesktopAndBounds.test.tsx
+// (desktop + regular venue).
 
 describe("MapWrapper WebGL fallback navigation (#285)", () => {
   test("#524: when WebGL is unavailable, selecting a venue opens its card over the list — no navigation", async () => {
@@ -317,7 +300,7 @@ describe("MapWrapper — no-WebGL box card (#524)", () => {
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: async () => ({ boxes: [TEST_NO_WEBGL_BOX] }),
+        json: async () => ({ boxes: [TEST_BOX] }),
       }),
     );
 
@@ -326,7 +309,7 @@ describe("MapWrapper — no-WebGL box card (#524)", () => {
 
     expect(screen.getByText(/map unavailable/i)).toBeTruthy();
 
-    const boxButton = await screen.findByRole("button", { name: new RegExp(TEST_NO_WEBGL_BOX.name, "i") });
+    const boxButton = await screen.findByRole("button", { name: new RegExp(TEST_BOX.name, "i") });
     await user.click(boxButton);
 
     expect(mockPush).not.toHaveBeenCalled();
@@ -340,7 +323,7 @@ describe("MapWrapper — no-WebGL box card (#524)", () => {
 
     expect(within(card).getByRole("button", { name: /i used this box/i })).toBeTruthy();
     expect(within(card).getByRole("button", { name: /apply to sponsor this box/i })).toBeTruthy();
-    expect(within(card).getByText(TEST_NO_WEBGL_BOX.address)).toBeTruthy();
+    expect(within(card).getByText(TEST_BOX.address)).toBeTruthy();
   });
 });
 

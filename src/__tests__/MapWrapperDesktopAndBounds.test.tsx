@@ -135,16 +135,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function renderPanelMap() {
+async function renderMapWrapper(props: Record<string, unknown> = {}) {
   render(
     <LocaleProvider>
-      <MapWrapper initialVenueId={TEST_VENUE.id} />
+      <MapWrapper {...props} />
     </LocaleProvider>,
   );
   await waitFor(() => {
     if (!mockOnLoadHolder.current) {
       throw new Error("Map's onLoad was not captured — dynamic import has not resolved yet");
     }
+  });
+  await act(async () => {
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
   });
 }
 
@@ -169,7 +172,7 @@ function firePanelMapReady(projectX: number) {
 
 describe("MapWrapper desktop side panel (#682)", () => {
   test("selecting a venue renders its card inside DesktopSidePanel", async () => {
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
 
     const dialog = await screen.findByRole("dialog");
@@ -177,7 +180,7 @@ describe("MapWrapper desktop side panel (#682)", () => {
   });
 
   test("SearchBar and BottomNav get a nonzero rightInset while the panel is open", async () => {
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     await screen.findByRole("dialog");
 
@@ -195,7 +198,7 @@ describe("MapWrapper desktop side panel (#682)", () => {
   });
 
   test("closing the panel resets rightInset back to 0", async () => {
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     const dialog = await screen.findByRole("dialog");
 
@@ -210,7 +213,7 @@ describe("MapWrapper desktop side panel (#682)", () => {
   });
 
   test("pans the map when the selected pin would land under the panel", async () => {
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     const overflowX = 1200 - DESKTOP_PANEL_RIGHT_CLEARANCE_PX + 50;
     const fakeMap = firePanelMapReady(overflowX);
     await screen.findByRole("dialog");
@@ -220,7 +223,7 @@ describe("MapWrapper desktop side panel (#682)", () => {
   });
 
   test("does NOT pan when the selected pin is already clear of the panel", async () => {
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     const fakeMap = firePanelMapReady(100);
     await screen.findByRole("dialog");
 
@@ -235,7 +238,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
   test("venue open -> tap Saved: venue card is replaced by the Saved list, and Saved lights up in the bar", async () => {
     addFavorite(SAVED_VENUE.id);
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     await screen.findByRole("dialog", { name: new RegExp(TEST_VENUE.name, "i") });
 
@@ -250,7 +253,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
   test("saved row -> venue card with a '← Saved' back-link; clicking it returns to the list", async () => {
     addFavorite(SAVED_VENUE.id);
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     await screen.findByRole("dialog", { name: new RegExp(TEST_VENUE.name, "i") });
 
@@ -271,7 +274,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
   test("Menu while Saved is open: switches to the Menu view", async () => {
     addFavorite(SAVED_VENUE.id);
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     await screen.findByRole("dialog");
 
@@ -287,7 +290,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
 
   test("re-clicking the lit Menu item closes the panel entirely", async () => {
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     await screen.findByRole("dialog");
 
@@ -302,7 +305,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
 
   test("Menu opens over the list view too (unlike a venue card, which needs the map)", async () => {
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /close/i }));
@@ -320,7 +323,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
   test("Filters opened over an open Saved panel: Escape closes Filters only (#527/#604)", async () => {
     addFavorite(SAVED_VENUE.id);
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: /close/i }));
@@ -340,7 +343,13 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
     await waitFor(() => expect(screen.queryByTestId("desktop-side-panel")).toBeNull());
   });
 
+  // PR #688 review: VenueMarker renders a sage (#4A8466) ring <circle> around
+  // the pin ONLY when selected — the plain MapPin glyph also has its own
+  // decorative circle in both states, so match on the ring's stroke color.
   function getMarkerButton(venueName: string): HTMLElement {
+    // VenueMarker's aria-label is "<name>, <category>[, <distance>]" — match
+    // on that exact prefix, not a bare substring, because the open venue card
+    // has its own Share/Favorite buttons whose aria-labels also contain the name.
     const escaped = venueName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return screen.getByRole("button", { name: new RegExp(`^${escaped},`) });
   }
@@ -349,10 +358,12 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
     return getMarkerButton(venueName).querySelector('circle[stroke="#4A8466"]') !== null;
   }
 
+  // "← Saved" is a pure back control (keeps the venue selected); ✕/Escape
+  // always do a real close, even on a card opened from Saved.
   test("'← Saved' keeps the venue selected and shows the list; ✕ on that same card does a real close", async () => {
     addFavorite(SAVED_VENUE.id);
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     const initialDialog = await screen.findByRole("dialog", { name: new RegExp(TEST_VENUE.name, "i") });
     await user.click(within(initialDialog).getByRole("button", { name: /close/i }));
@@ -381,7 +392,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
   test("focus returns to the Saved bar button after Saved -> row -> '← Saved' -> reopen -> ✕ close", async () => {
     addFavorite(SAVED_VENUE.id);
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     const initialDialog = await screen.findByRole("dialog", { name: new RegExp(TEST_VENUE.name, "i") });
     await user.click(within(initialDialog).getByRole("button", { name: /close/i }));
@@ -407,7 +418,7 @@ describe("MapWrapper desktop side panel — Saved/Menu views (#682 8b)", () => {
 
   test("focus returns to the pin that opened a venue card while Menu was showing (Menu -> venue -> close)", async () => {
     const user = userEvent.setup();
-    await renderPanelMap();
+    await renderMapWrapper({ initialVenueId: TEST_VENUE.id });
     firePanelMapReady(400);
     const initialDialog = await screen.findByRole("dialog", { name: new RegExp(TEST_VENUE.name, "i") });
     await user.click(within(initialDialog).getByRole("button", { name: /close/i }));
@@ -513,22 +524,6 @@ function stubGeolocation(permission: "granted" | "prompt") {
   });
 }
 
-async function renderBoxesMap(props: Record<string, unknown> = {}) {
-  render(
-    <LocaleProvider>
-      <MapWrapper {...props} />
-    </LocaleProvider>,
-  );
-  await waitFor(() => {
-    if (!mockOnLoadHolder.current) {
-      throw new Error("Map's onLoad was not captured — dynamic import has not resolved yet");
-    }
-  });
-  await act(async () => {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-  });
-}
-
 function fireBoxesMapReady() {
   const fakeMap = { fitBounds: vi.fn(), jumpTo: vi.fn(), flyTo: vi.fn() };
   act(() => {
@@ -553,7 +548,7 @@ describe("#670 — Boxes bottom-nav button zooms to the visitor's nearest boxes"
   test("location known (Near me already granted): Boxes-on fits the nearest-5 bounds, not all-boxes", async () => {
     stubGeolocation("granted");
     const user = userEvent.setup();
-    await renderBoxesMap();
+    await renderMapWrapper();
     const fakeMap = fireBoxesMapReady();
 
     await user.click(screen.getByTestId("nav-near-me"));
@@ -570,7 +565,7 @@ describe("#670 — Boxes bottom-nav button zooms to the visitor's nearest boxes"
 
   test("location unknown (permission never answered): Boxes-on fits ALL boxes, same as before #670", async () => {
     stubGeolocation("prompt");
-    await renderBoxesMap();
+    await renderMapWrapper();
     const fakeMap = fireBoxesMapReady();
     fakeMap.fitBounds.mockClear();
 
@@ -585,7 +580,7 @@ describe("#670 — Boxes bottom-nav button zooms to the visitor's nearest boxes"
 
   test("location unknown: tapping Boxes never triggers the geolocation permission prompt", async () => {
     stubGeolocation("prompt");
-    await renderBoxesMap();
+    await renderMapWrapper();
     fireBoxesMapReady();
 
     const getCurrentPositionSpy = navigator.geolocation.getCurrentPosition as ReturnType<
@@ -600,7 +595,7 @@ describe("#670 — Boxes bottom-nav button zooms to the visitor's nearest boxes"
 
   test("Boxes off (after on) restores the all-venues fit", async () => {
     stubGeolocation("prompt");
-    await renderBoxesMap();
+    await renderMapWrapper();
     const fakeMap = fireBoxesMapReady();
 
     fireEvent.click(screen.getByTestId("nav-boxes"));
@@ -618,7 +613,7 @@ describe("#670 — Boxes bottom-nav button zooms to the visitor's nearest boxes"
 
   test("the /?boxes=1 hand-off (initialBoxesFilter) doesn't wait on geolocation — fits all boxes when position isn't resolved yet", async () => {
     stubGeolocation("granted");
-    await renderBoxesMap({ initialBoxesFilter: true });
+    await renderMapWrapper({ initialBoxesFilter: true });
     const fakeMap = fireBoxesMapReady();
 
     await waitFor(() => expect(fakeMap.fitBounds).toHaveBeenCalledTimes(1));

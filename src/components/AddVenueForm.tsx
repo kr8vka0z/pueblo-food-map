@@ -114,6 +114,7 @@ import {
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import { EMAIL_RE } from "@/lib/email";
 import { focusFirstProblem } from "@/lib/focusFirstProblem";
+import { parseFieldErrors } from "@/lib/parseFieldErrors";
 import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
 import AdminConfirm from "@/components/AdminConfirm";
 import type { IrregularSchedule, VenueCategory, WeeklyHours } from "@/types/venue";
@@ -273,6 +274,30 @@ type FieldErrorKey =
 
 type FieldErrors = Partial<Record<FieldErrorKey, string>>;
 
+const VENUE_FIELD_ERROR_KEY: Partial<Record<keyof AddVenueFormValues, FieldErrorKey>> = {
+  name: "name",
+  category: "category",
+  address: "address",
+  lastVerified: "last_verified",
+  lat: "lat",
+  lng: "lng",
+  source: "source",
+  acceptsSnap: "accepts_snap",
+  acceptsWic: "accepts_wic",
+  phone: "phone",
+  email: "email",
+  url: "url",
+  operator: "operator",
+  notes: "notes",
+  outsideCounty: "outside_county",
+  hostName: "host_name",
+  hostNote: "host_note",
+  hostContact: "host_contact",
+  mostNeeded: "most_needed",
+  installedOn: "installed_on",
+  removedOn: "removed_on",
+};
+
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
 const DAY_LABELS: Record<DayKey, string> = {
@@ -429,6 +454,10 @@ export default function AddVenueForm({
   const router = useRouter();
   const isEditMode = venueId !== undefined;
   const [values, setValues] = useState<AddVenueFormValues>(() => defaultValues(initialValues, todayYmd));
+  const [irregularKeys, setIrregularKeys] = useState(() => ({
+    keys: values.hoursIrregular.map((_, i) => i),
+    next: values.hoursIrregular.length,
+  }));
   const [initialSnapshot] = useState(() => JSON.stringify(values));
   const leavingAfterSaveRef = useRef(false);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -530,13 +559,19 @@ export default function AddVenueForm({
     });
   }
 
+  function clearFieldError(field: FieldErrorKey | undefined) {
+    if (field) setErrors((p) => ({ ...p, [field]: undefined }));
+  }
+
   function setField<K extends keyof AddVenueFormValues>(key: K, value: AddVenueFormValues[K]) {
     setValues((prev) => ({ ...prev, [key]: value }));
+    clearFieldError(VENUE_FIELD_ERROR_KEY[key]);
   }
 
   function setHourDay(day: DayKey, value: string) {
     if (day === "mon") setCopyNeedsMonday(false);
     setValues((prev) => ({ ...prev, hours: { ...prev.hours, [day]: value } }));
+    clearFieldError("hours_weekly");
   }
 
   // #992 D2-11: the same text in every day box, exactly as if typed by hand,
@@ -551,15 +586,20 @@ export default function AddVenueForm({
       for (const day of DISPLAY_DAY_KEYS) hours[day] = prev.hours.mon;
       return { ...prev, hours };
     });
+    clearFieldError("hours_weekly");
   }
 
   // ── Irregular schedule row editing (#400) ────────────────────────────────
   function addIrregularRow() {
+    setIrregularKeys((prev) => ({ keys: [...prev.keys, prev.next], next: prev.next + 1 }));
     setValues((prev) => ({ ...prev, hoursIrregular: [...prev.hoursIrregular, emptyIrregularDraft()] }));
+    clearFieldError("hours_irregular");
   }
   function removeIrregularRow(index: number) {
     focusAfterScheduleRemove.current = index;
+    setIrregularKeys((prev) => ({ ...prev, keys: prev.keys.filter((_, i) => i !== index) }));
     setValues((prev) => ({ ...prev, hoursIrregular: prev.hoursIrregular.filter((_, i) => i !== index) }));
+    clearFieldError("hours_irregular");
   }
   function setIrregularField<K extends keyof IrregularEntryDraft>(
     index: number,
@@ -570,6 +610,7 @@ export default function AddVenueForm({
       ...prev,
       hoursIrregular: prev.hoursIrregular.map((row, i) => (i === index ? { ...row, [key]: value } : row)),
     }));
+    clearFieldError("hours_irregular");
   }
 
   /** Sets lat/lng from a chosen geocode match and clears any stale lat/lng field errors. */
@@ -739,10 +780,16 @@ export default function AddVenueForm({
       }
 
       if (res.status === 422) {
-        const data = (await res.json()) as { errors: FieldErrors };
-        setErrors(data.errors);
-        setStatus("idle");
-        setErrorFocusTick((n) => n + 1);
+        const data = (await res.json().catch(() => null)) as { errors?: unknown; message?: string } | null;
+        const fieldErrors = parseFieldErrors<FieldErrors>(data);
+        if (fieldErrors) {
+          setErrors(fieldErrors);
+          setStatus("idle");
+          setErrorFocusTick((n) => n + 1);
+          return;
+        }
+        if (typeof data?.message === "string" && data.message) setErrorMessage(data.message);
+        failSave();
         return;
       }
 
@@ -849,7 +896,7 @@ export default function AddVenueForm({
             For a schedule the weekly hours above can&rsquo;t show, e.g. &ldquo;4th Tuesday of each month.&rdquo;
           </p>
           {values.hoursIrregular.map((row, i) => (
-            <div key={i} className={`space-y-2 ${fieldGroupClass}`}>
+            <div key={irregularKeys.keys[i]} className={`space-y-2 ${fieldGroupClass}`}>
               <div className="flex items-center justify-between gap-2">
                 <label
                   id={`irregular-label-${i}`}

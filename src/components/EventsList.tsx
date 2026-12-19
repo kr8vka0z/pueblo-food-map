@@ -56,6 +56,8 @@ interface EventsListProps {
   now: string;
   /** The address's raw `show` value, if any. */
   initialShow?: string;
+  /** Heading for the `events === null` retry panel (edit page passes singular copy). */
+  errorTitle?: string;
 }
 
 const STATUS_LABEL: Record<EventStatus, string> = {
@@ -109,7 +111,7 @@ function showParam(on: EventFilter[]): string | null {
   return keys.length === 0 ? "none" : keys.join(",");
 }
 
-export default function EventsList({ events, now, initialShow }: EventsListProps) {
+export default function EventsList({ events, now, initialShow, errorTitle = "Couldn’t load events." }: EventsListProps) {
   const router = useRouter();
   const [isRetrying, startRetry] = useTransition();
   // Prefix for the per-row ids the Edit links' names point at (above the early returns: hooks rule).
@@ -151,7 +153,7 @@ export default function EventsList({ events, now, initialShow }: EventsListProps
   if (events === null) {
     return (
       <div role="alert" className={failureBoxClass}>
-        <p className={`${failureLineClass} font-medium`}>Couldn&rsquo;t load events.</p>
+        <p className={`${failureLineClass} font-medium`}>{errorTitle}</p>
         <p className="mt-1 text-sm text-[var(--color-ink-500)]">Check your connection and try again.</p>
         <button type="button" onClick={() => startRetry(() => router.refresh())} className={`mt-3 ${secondaryButtonClass}`}>
           Retry

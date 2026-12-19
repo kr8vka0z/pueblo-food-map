@@ -52,8 +52,8 @@ export default function BarList({ items, emptyMessage, max }: BarListProps) {
 
   return (
     <ul className={LIST_GRID}>
-      {items.map((item) => (
-        <li key={item.label} className="col-span-3 grid grid-cols-subgrid items-center">
+      {items.map((item, index) => (
+        <li key={`${item.label}-${index}`} className="col-span-3 grid grid-cols-subgrid items-center">
           {item.href ? (
             item.href.startsWith("/") ? (
               <Link href={item.href} className={linkCellClass} title={item.label}>

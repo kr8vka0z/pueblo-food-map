@@ -260,6 +260,61 @@ describe("EventForm edit mode", () => {
     await waitFor(() => expect(invalid(screen.getByLabelText(/^Link/))).toBe(true));
   });
 
+  test("a 422 response with no errors map shows the failure alert instead of crashing (#928)", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: false }), { status: 422 }));
+    render(<EventForm {...props} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not saved/i);
+  });
+
+  test("an archive 409 conflict focuses the top conflict alert with Reload (#928)", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, error: "conflict", message: "Someone else changed this event." }), { status: 409 }),
+    );
+    render(<EventForm {...props} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /archive event/i }));
+    await userEvent.click(screen.getByRole("button", { name: /archive event/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Someone else changed this event.");
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+  });
+
+  test("editing a field with an active error clears its error line before the next save (#928)", async () => {
+    render(<EventForm venues={[]} />);
+
+    await userEvent.click(screen.getByRole("button", { name: /save draft/i }));
+    expect(screen.getByText("Name is required.")).toBeInTheDocument();
+
+    await userEvent.type(nameInput(), "T");
+    expect(screen.queryByText("Name is required.")).toBeNull();
+  });
+
+  test("correcting Starts clears an 'end must be after start' error on Ends (#928)", async () => {
+    render(
+      <EventForm
+        venues={[]}
+        initialValues={{
+          name: "Drive",
+          startsLocal: "2026-11-21T15:00",
+          endsLocal: "2026-11-21T12:00",
+          address: "1 Main",
+          lat: "38.25",
+          lng: "-104.6",
+        }}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /save draft/i }));
+    expect(screen.getByText("The end must be after the start.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/^Starts/), { target: { value: "2026-11-21T10:00" } });
+    expect(screen.queryByText("The end must be after the start.")).toBeNull();
+  });
+
   test("Enter in a box saves: the save button is the form's first submit button", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, id: "e1", status: "published", updated_at: "x" }), { status: 200 }));
     render(<EventForm {...props} />);

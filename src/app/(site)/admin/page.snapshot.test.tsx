@@ -149,4 +149,49 @@ describe("DashboardPage — analytics snapshot", () => {
     expect(screen.getByText("Visitor numbers are unavailable right now.")).toBeDefined();
     expect(screen.getByText("Usage numbers are unavailable right now.")).toBeDefined();
   });
+
+  test("Getting empty-box emails counts confirmed active alert subscribers, not pending sponsor requests (#928)", async () => {
+    const raw = new Database(":memory:");
+    for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith(".sql")).sort()) {
+      raw.exec(readFileSync(join(MIGRATIONS, f), "utf-8"));
+    }
+    raw
+      .prepare(
+        `INSERT INTO venues (id, name, category, lat, lng, address, source, last_verified, status, source_type, created_by, updated_by)
+         VALUES ('box-live', 'Live Box', 'blessing_box', 38.25, -104.6, '1 Main', 'Manual', '2026-11-01', 'published', 'manual', 'a@b.c', 'a@b.c'),
+                ('box-old', 'Old Box', 'blessing_box', 38.26, -104.6, '2 Main', 'Manual', '2026-11-01', 'archived', 'manual', 'a@b.c', 'a@b.c')`,
+      )
+      .run();
+    // 3 pending sponsor requests (must NOT be counted as empty-box email subscribers).
+    raw
+      .prepare(
+        `INSERT INTO box_adopters (venue_id, display_name, email, status, email_confirmed_at, confirm_token)
+         VALUES ('box-live', 'S1', 's1@example.com', 'pending', '2026-11-01T00:00:00.000Z', 't1'),
+                ('box-live', 'S2', 's2@example.com', 'pending', '2026-11-01T00:00:00.000Z', 't2'),
+                ('box-live', 'S3', 's3@example.com', 'pending', '2026-11-01T00:00:00.000Z', 't3')`,
+      )
+      .run();
+    // 2 distinct confirmed, active subscribers on the live box (plus duplicates/unconfirmed/unsubscribed/archived that must be excluded).
+    raw
+      .prepare(
+        `INSERT INTO alert_subscriptions (role, venue_id, email, confirmed_at, confirm_token, unsubscribe_token, unsubscribed_at)
+         VALUES ('giver', 'box-live', 'alice@example.com', '2026-11-01T00:00:00.000Z', 'c1', 'u1', NULL),
+                ('host', 'box-live', 'alice@example.com', '2026-11-01T00:00:00.000Z', 'c2', 'u2', NULL),
+                ('adopter', 'box-live', 'bob@example.com', '2026-11-01T00:00:00.000Z', 'c3', 'u3', NULL),
+                ('giver', 'box-live', 'unconfirmed@example.com', NULL, 'c4', 'u4', NULL),
+                ('giver', 'box-live', 'stopped@example.com', '2026-11-01T00:00:00.000Z', 'c5', 'u5', '2026-11-02T00:00:00.000Z'),
+                ('giver', 'box-old', 'archived@example.com', '2026-11-01T00:00:00.000Z', 'c6', 'u6', NULL)`,
+      )
+      .run();
+
+    const db = sqliteD1(raw);
+    mockGetAdminDb.mockResolvedValue({ db, identity: { email: "admin@example.com" } });
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+
+    render(await DashboardPage({ searchParams: Promise.resolve({}) }));
+
+    const label = screen.getByText("Getting empty-box emails");
+    expect(label.parentElement?.textContent).toContain("2");
+    expect(label.parentElement?.textContent).not.toContain("3");
+  });
 });

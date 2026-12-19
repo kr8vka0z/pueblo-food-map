@@ -27,7 +27,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
 }));
 
-import SubmissionCard from "@/components/SubmissionCard";
+import SubmissionCard, { SubmissionDetails } from "@/components/SubmissionCard";
 
 const mockFetch = vi.fn();
 
@@ -118,10 +118,14 @@ describe("SubmissionCard — closure (AC1, AC4)", () => {
     expect(screen.getByText("Main Street Grocery")).toBeDefined();
     expect(screen.getByText(/456 Main Ave, Pueblo, CO/)).toBeDefined();
     expect(screen.getByText(/This store shut down last month\./)).toBeDefined();
-    // Renders twice by design: once in the card's "submitted by" metadata
-    // line (submitter_email column) and once in the labeled "Reporter
-    // contact" detail row (payload.contactEmail).
-    expect(screen.getAllByText(/reporter@example\.com/).length).toBeGreaterThanOrEqual(1);
+    // #928: when submitterEmail and payload.contactEmail match, show the sender's email once, not twice.
+    expect(screen.getAllByText(/reporter@example\.com/)).toHaveLength(1);
+  });
+
+  test("standalone SubmissionDetails (without card header) still shows Reporter contact once (#928)", () => {
+    render(<SubmissionDetails submission={makeClosureSubmission()} hidePlace />);
+    expect(screen.getByText(/Reporter contact/)).toBeDefined();
+    expect(screen.getAllByText(/reporter@example\.com/)).toHaveLength(1);
   });
 
   test("renders a Mark done button, no navigation link (#675: the card lives directly on the edit page now)", () => {

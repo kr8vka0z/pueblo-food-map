@@ -513,6 +513,19 @@ export async function loadHostSubscriptions(db: D1Database, venueId: string): Pr
   return result.results ?? [];
 }
 
+/** Distinct people with an active, confirmed alert subscription on a live blessing box (all three roles receive empty-box emails). */
+export async function countActiveAlertSubscribers(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(DISTINCT a.email) AS n
+       FROM alert_subscriptions a
+       JOIN venues v ON v.id = a.venue_id AND v.category = 'blessing_box' AND v.status != 'archived'
+       WHERE a.confirmed_at IS NOT NULL AND a.unsubscribed_at IS NULL`,
+    )
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}
+
 /**
  * The read half of POST's add flow — kept separate from the INSERT
  * statement below (2026-09-18 security review, item 8) so the route can

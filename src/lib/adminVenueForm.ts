@@ -178,7 +178,7 @@ export function mapSubmissionPayloadToFormValues(payload: NewVenuePayload): Part
   const notes = [
     payload.notes,
     "",
-    "— From public submission —",
+    "From public submission:",
     payload.hours && `Hours: ${payload.hours}`,
     payload.contact && `Contact: ${payload.contact}`,
     `Submitted by: ${payload.submitterEmail}`,

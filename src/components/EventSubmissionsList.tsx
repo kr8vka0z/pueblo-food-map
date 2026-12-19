@@ -95,7 +95,12 @@ function SubmissionCard({ item, onDismissed }: { item: PendingEventSubmission; o
         return;
       }
       if (data?.ok) {
-        if (path === "dismiss" && cardRef.current) onDismissed(cardRef.current, name);
+        if (path === "dismiss") {
+          // Only close the confirm on readable cards (triggerRef isn't attached there);
+          // on unreadable cards triggerRef points at the dismissed button, so cancel() would steal focus back.
+          if (p) cancel();
+          if (cardRef.current) onDismissed(cardRef.current, name);
+        }
         router.refresh();
         return;
       }
@@ -106,8 +111,9 @@ function SubmissionCard({ item, onDismissed }: { item: PendingEventSubmission; o
       setMessage(data?.message ?? FAILED[path]);
     } catch {
       setMessage(FAILED[path]);
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   return (
@@ -138,7 +144,7 @@ function SubmissionCard({ item, onDismissed }: { item: PendingEventSubmission; o
           // eslint-disable-next-line @next/next/no-img-element -- a session-only admin route; next/image would need it as a remote pattern
           <img
             src={`/api/admin/event-submissions/${encodeURIComponent(item.id)}/flyer`}
-            alt={p ? `Flyer for ${p.name}` : "Flyer"}
+            alt="Submitted event flyer"
             width={160}
             height={208}
             loading="lazy"

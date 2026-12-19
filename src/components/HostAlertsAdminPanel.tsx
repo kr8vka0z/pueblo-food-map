@@ -132,6 +132,7 @@ export default function HostAlertsAdminPanel({ venueId, initialHosts }: HostAler
     // Focus back in the empty box, so a second host can be typed at once.
     void mutate("POST", { email, lang }, () => {
       setEmail("");
+      setLang("en");
       emailRef.current?.focus();
     });
   }

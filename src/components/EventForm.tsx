@@ -53,6 +53,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { focusFirstProblem } from "@/lib/focusFirstProblem";
+import { parseFieldErrors } from "@/lib/parseFieldErrors";
 import {
   ADMIN_PRIMARY_BUTTON,
   ADMIN_SECONDARY_BUTTON,
@@ -138,6 +139,26 @@ export interface EventFormProps {
 
 // Keys match the server's error map (adminEventValidation.ts): snake_case field names, `place`, `starts_at`, `ends_at`, `_form`.
 type FieldErrors = Record<string, string | undefined>;
+
+const EVENT_FIELD_ERROR_KEY: Partial<Record<keyof EventFormValues, string>> = {
+  name: "name",
+  nameEs: "name_es",
+  host: "host",
+  hostEs: "host_es",
+  description: "description",
+  descriptionEs: "description_es",
+  whatToBring: "what_to_bring",
+  whatToBringEs: "what_to_bring_es",
+  cancelNote: "cancel_note",
+  cancelNoteEs: "cancel_note_es",
+  startsLocal: "starts_at",
+  endsLocal: "ends_at",
+  venueName: "venue_name",
+  linkUrl: "link_url",
+  linkLabel: "link_label",
+  linkLabelCustom: "link_label_custom",
+  linkLabelCustomEs: "link_label_custom_es",
+};
 
 const EMPTY: EventFormValues = {
   name: "", nameEs: "", host: "", hostEs: "", description: "", descriptionEs: "",
@@ -295,7 +316,11 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     target?.focus();
   }, [values.venueId]);
 
-  const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => setValues((p) => ({ ...p, [key]: value }));
+  const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => {
+    setValues((p) => ({ ...p, [key]: value }));
+    const errKey = EVENT_FIELD_ERROR_KEY[key];
+    if (errKey) setErrors((p) => ({ ...p, [errKey]: undefined, ...(key === "startsLocal" && { ends_at: undefined }) }));
+  };
   const showCancelNote = cancelling || status === "cancelled";
   const pickedVenue = venues.find((x) => x.id === values.venueId);
 
@@ -404,7 +429,13 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         body: JSON.stringify(body),
       });
       if (res.status === 422) {
-        setErrors(((await res.json()) as { errors: FieldErrors }).errors);
+        const data = (await res.json().catch(() => null)) as { errors?: unknown; error?: string; message?: string } | null;
+        const fieldErrors = parseFieldErrors<FieldErrors>(data);
+        if (fieldErrors) {
+          setErrors(fieldErrors);
+        } else {
+          setFailure({ message: data?.message ?? "The event was not saved. Try again.", code: data?.error ?? null });
+        }
         setErrorFocusTick((n) => n + 1);
       } else if (res.status === 200 || res.status === 201) {
         const data = (await res.json()) as { id?: string; status: EventStatus; updated_at: string };
@@ -494,8 +525,10 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     // Shown once: inside the confirm, where the admin pressed; a conflict
     // goes only to the top box instead, the one that carries Reload.
     const fail = (message: string, code: string | null) => {
-      if (code === "conflict") setFailure({ message, code });
-      else setArchiveError(message);
+      if (code === "conflict") {
+        setFailure({ message, code });
+        setErrorFocusTick((n) => n + 1);
+      } else setArchiveError(message);
     };
     try {
       const res = await fetch(`/api/admin/events/${eventId}/archive`, {
@@ -740,7 +773,11 @@ export default function EventForm({ venues, eventId, initialValues, status: init
                 type="text"
                 value={values.address}
                 // Dropping lat/lng on edit: old coordinates must not outlive the address they belonged to.
-                onChange={(e) => { setValues((p) => ({ ...p, address: e.target.value, lat: "", lng: "" })); setGeo({ state: "idle", message: "", options: [] }); }}
+                onChange={(e) => {
+                  setValues((p) => ({ ...p, address: e.target.value, lat: "", lng: "" }));
+                  setErrors((p) => ({ ...p, place: undefined }));
+                  setGeo({ state: "idle", message: "", options: [] });
+                }}
                 maxLength={FIELD_LIMITS.SUGGEST_ADDRESS}
                 aria-invalid={errors.place ? "true" : undefined}
                 aria-describedby={errors.place ? "event-place-error" : undefined}

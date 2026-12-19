@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import BarList from "@/components/BarList";
 
@@ -66,5 +66,25 @@ describe("BarList", () => {
     expect(screen.getByRole("link", { name: "Corner Pantry" }).getAttribute("href")).toBe("/admin/venues/v1/edit");
     expect(screen.queryByRole("link", { name: "Removed place" })).toBeNull();
     expect(screen.getByText("Removed place")).toBeDefined();
+  });
+
+  test("two rows with the same label do not log a duplicate React key error (#928)", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(
+        <BarList
+          items={[
+            { label: "Removed place", value: 5, displayValue: "5 opens" },
+            { label: "Removed place", value: 2, displayValue: "2 opens" },
+          ]}
+          emptyMessage="none"
+        />,
+      );
+      expect(screen.getAllByText("Removed place")).toHaveLength(2);
+      const keyWarnings = errorSpy.mock.calls.filter((args) => args.some((a) => typeof a === "string" && a.includes("same key")));
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });

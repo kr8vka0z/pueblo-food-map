@@ -276,13 +276,18 @@ const REVIEW_FIELD_WORD: Record<string, string> = {
   operator: "operator",
 };
 
-export function summarizeProposalForRow(p: Extract<ReviewItem, { kind: "proposal" }>["proposal"]): string {
+export function summarizeProposalForRow(
+  p: Extract<ReviewItem, { kind: "proposal" }>["proposal"],
+  isRestore = false,
+): string {
   if (p.parseError) return "Suggested change: couldn’t read details";
   const { row, diff } = p;
   if (row.source === "link_health") return "Website link broken";
   if (renameMetaOf(diff)) return "Listed under a new name";
   if (row.change_type === "remove") return "Looks closed: suggests removal";
-  if (row.change_type === "add") return "Suggested new place";
+  if (row.change_type === "add") {
+    return isRestore ? "Listed again: put it back on the map" : "Suggested new place";
+  }
   const fields = reviewableDiffFields(diff);
   // Care and Share review-only cards (scripts/refresh/careAndShare.ts) — not "still current".
   // SNAP/WIC "not on the list" check (scripts/refresh/benefitLists.ts): it also carries needs_review, so before the hours line.
@@ -306,8 +311,10 @@ export function summarizeProposalForRow(p: Extract<ReviewItem, { kind: "proposal
  * 'Hours are wrong'"), reusing SubmissionCard.tsx's own summarizer so the
  * text can't drift between the two places it's shown.
  */
-function summarizeItemForRow(item: ReviewItem): string {
-  return item.kind === "proposal" ? summarizeProposalForRow(item.proposal) : `Public: ${summarizeSubmissionForRow(item.submission)}`;
+function summarizeItemForRow(item: ReviewItem, isArchived = false): string {
+  return item.kind === "proposal"
+    ? summarizeProposalForRow(item.proposal, isArchived)
+    : `Public: ${summarizeSubmissionForRow(item.submission)}`;
 }
 
 /**
@@ -316,17 +323,17 @@ function summarizeItemForRow(item: ReviewItem): string {
  * needs one: it has no triage lane). The detail lives on the edit page and in
  * the review queue.
  */
-function reviewLine(items: ReviewItem[]): string {
-  if (items.length === 1) return summarizeItemForRow(items[0]);
+function reviewLine(items: ReviewItem[], isArchived = false): string {
+  if (items.length === 1) return summarizeItemForRow(items[0], isArchived);
   const human = items.filter((item) => itemNeeds(item) === "needs_human").length;
   return human > 0 ? `${items.length} changes · ${human} ${human === 1 ? "needs" : "need"} a human` : `${items.length} changes`;
 }
 
-function ReviewCell({ items }: { items: ReviewItem[] }) {
+function ReviewCell({ items, isArchived = false }: { items: ReviewItem[]; isArchived?: boolean }) {
   // ink 500, not 400: the row's hover tint (sage 100) needs ink 500 or darker.
   // Hidden on a phone row, where it would sit beside the status tag saying nothing.
   if (items.length === 0) return <span className="text-[var(--color-ink-500)] max-[72rem]:hidden">None</span>;
-  return <span className="text-[var(--color-ink-700)]">{reviewLine(items)}</span>;
+  return <span className="text-[var(--color-ink-700)]">{reviewLine(items, isArchived)}</span>;
 }
 
 const VALID_QUICK_FILTERS = new Set<string>(QUICK_FILTER_ORDER);
@@ -907,7 +914,7 @@ function VenueRow({ row, statusByVenueId }: { row: Row; statusByVenueId: Record<
         <StatusBadge status={statusByVenueId[venue.id]} />
       </td>
       <td className={REVIEW_CELL}>
-        <ReviewCell items={items} />
+        <ReviewCell items={items} isArchived={venue.status === "archived"} />
       </td>
       <td className={ADDRESS_CELL}>{venue.address}</td>
       <td className={VERIFIED_CELL}>{formatLastVerified(venue.last_verified)}</td>

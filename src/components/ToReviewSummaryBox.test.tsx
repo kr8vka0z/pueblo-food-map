@@ -183,4 +183,44 @@ describe("ToReviewSummaryBox — bulk approve date-only updates", () => {
       expect(resultLine.getAttribute("aria-live")).toBe("polite");
     });
   });
+
+  test("201 date-only waiting: sends exactly the first 200 date-only ids, never a real change", async () => {
+    mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ approved: 200, skipped: [] }) });
+    const makeProposal = (id: number, diff: ParsedProposal["diff"]): ParsedProposal =>
+      ({
+        row: {
+          id,
+          source: "plentiful",
+          target_venue_id: `venue-${id}`,
+          change_type: "update",
+          proposed_diff: "",
+          diff_hash: `h${id}`,
+          run_id: "run-1",
+          anomaly: 0,
+          status: "pending",
+          created_at: "2026-09-01T12:00:00.000Z",
+          reviewed_by: null,
+          reviewed_at: null,
+          applied_at: null,
+        },
+        parseError: false,
+        diff,
+      }) as ParsedProposal;
+    const dateOnly = (id: number) =>
+      makeProposal(id, { before: { last_verified: "2026-08-01" }, after: { last_verified: "2026-09-01" }, fields_changed: ["last_verified"] });
+    const realChange = (id: number) =>
+      makeProposal(id, { before: { phone: "1" }, after: { phone: "2" }, fields_changed: ["phone"] });
+
+    // Real changes interleaved at the front, so a naive slice of all proposals would pick them up.
+    const proposals = [realChange(1), realChange(2), ...Array.from({ length: 201 }, (_, i) => dateOnly(100 + i))];
+    render(<ToReviewSummaryBox reviewRowCount={203} proposals={proposals} submissionCount={0} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /200 date-only updates/ }));
+    await user.click(screen.getByRole("button", { name: "Approve 200 updates" }));
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const { ids } = JSON.parse(mockFetch.mock.calls[0][1].body as string) as { ids: number[] };
+    expect(ids).toEqual(Array.from({ length: 200 }, (_, i) => 100 + i));
+  });
 });

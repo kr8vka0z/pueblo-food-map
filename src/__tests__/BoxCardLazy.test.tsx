@@ -12,13 +12,6 @@ import BottomSheet from "@/components/BottomSheet";
 import DesktopVenueWindow from "@/components/DesktopVenueWindow";
 import type { PublicBlessingBox } from "@/lib/blessingBoxes";
 
-// Same vaul stand-in BottomSheet.test.tsx uses (jsdom has no drawer animation context).
-vi.mock("vaul", () => {
-  const Pass = ({ children }: { children?: React.ReactNode }) => <div>{children}</div>;
-  const Root = ({ children, open }: { children: React.ReactNode; open: boolean }) => (open ? <div>{children}</div> : null);
-  return { Drawer: { Root, Portal: Pass, Content: Pass, Title: Pass, Description: Pass } };
-});
-
 const BOX: PublicBlessingBox = {
   id: "lazy-box-1",
   name: "Lazy Test Box",

@@ -19,27 +19,6 @@ import BottomSheet from "@/components/BottomSheet";
 import DesktopVenueWindow from "@/components/DesktopVenueWindow";
 import type { Venue } from "@/types/venue";
 
-vi.mock("vaul", async () => {
-  const React = await import("react");
-  const Content = ({
-    children,
-    ...rest
-  }: {
-    children: React.ReactNode;
-    [k: string]: unknown;
-  }) => <div data-testid="drawer-content" {...rest}>{children}</div>;
-  const Portal = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-  const Root = ({ children, open }: { children: React.ReactNode; open?: boolean }) =>
-    open ? <>{children}</> : null;
-  const Title = ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
-    <h2 {...rest}>{children}</h2>
-  );
-  const Description = ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
-    <p {...rest}>{children}</p>
-  );
-  return { Drawer: { Root, Portal, Content, Title, Description } };
-});
-
 function makeVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: number } {
   return {
     id: "no-hours-venue",

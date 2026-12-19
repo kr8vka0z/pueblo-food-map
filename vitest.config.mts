@@ -8,7 +8,6 @@ import react from "@vitejs/plugin-react";
 // paying jsdom startup cost per file.
 const JSDOM_TS_TESTS = [
   "src/__tests__/analytics.test.ts",
-  "src/__tests__/bottomNavClearance.test.ts",
   "src/__tests__/favorites.test.ts",
   "src/__tests__/posthogObservability.test.ts",
   "src/__tests__/serviceWorker.test.ts",
@@ -18,9 +17,6 @@ const JSDOM_TS_TESTS = [
   "src/__tests__/useGeolocationRetry.test.ts",
   "src/__tests__/useMapFilters.test.ts",
   "src/__tests__/useMapFiltersSearchSettle.test.ts",
-  "src/lib/adminDashboard.test.ts",
-  "src/lib/blessingBoxes.test.ts",
-  "src/lib/boxStats.test.ts",
   "src/lib/checkinClientToken.test.ts",
   "src/lib/eventPins.test.ts",
   "src/lib/eventStrip.test.ts",

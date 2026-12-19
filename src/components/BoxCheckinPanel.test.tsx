@@ -1030,3 +1030,69 @@ describe("BoxCheckinPanel — a throwing Turnstile reset() never strands the out
     expect(await screen.findByText("Got it, thank you.")).toBeDefined();
   });
 });
+
+describe("BoxCheckinPanel — status taps disabled while a photo uploads (#894 item 5)", () => {
+  let finishUpload!: (v: unknown) => void;
+
+  beforeEach(() => {
+    mockShrinkImageToJpeg.mockResolvedValue(new Blob(["shrunk"], { type: "image/jpeg" }));
+    let callback: ((tok: string) => void) | undefined;
+    let n = 0;
+    vi.stubGlobal("turnstile", {
+      render: vi.fn((_c: HTMLElement, opts: { callback?: (tok: string) => void }) => {
+        callback = opts.callback;
+        callback?.("token-1");
+        return "widget-id";
+      }),
+      reset: vi.fn(() => setTimeout(() => callback?.(`token-${(n += 1) + 1}`), 0)),
+      remove: vi.fn(),
+    });
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:fake"), revokeObjectURL: vi.fn() }));
+  });
+
+  async function startUpload(user: ReturnType<typeof userEvent.setup>) {
+    mockFetch.mockImplementationOnce(() => new Promise((r) => (finishUpload = r)));
+    render(
+      <LocaleProvider initialLocale="en">
+        <BoxCheckinPanel boxId="box-1" onCheckinSuccess={vi.fn()} />
+      </LocaleProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Add a photo" }));
+    await user.upload(
+      document.getElementById("box-photo-standalone-input") as HTMLInputElement,
+      new File(["bytes"], "photo.jpg", { type: "image/jpeg" }),
+    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Send photo" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Send photo" }));
+  }
+
+  test("Cancel during an upload does not free the status buttons before it finishes", async () => {
+    const user = userEvent.setup();
+    await startUpload(user);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Running low" })).toBeDisabled();
+
+    await act(async () => finishUpload({ ok: true, json: async () => ({ ok: true }) }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Running low" })).toBeEnabled());
+  });
+
+  test("status buttons are disabled while a photo uploads, and a status tap works once it finishes", async () => {
+    const user = userEvent.setup();
+    await startUpload(user);
+
+    const statusButtons = ["I filled it", "Running low", "It's empty", "I used this box"].map((name) =>
+      screen.getByRole("button", { name }),
+    );
+    for (const b of statusButtons) expect(b).toBeDisabled();
+
+    await act(async () => finishUpload({ ok: true, json: async () => ({ ok: true }) }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Running low" })).toBeEnabled());
+
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true, status: "low", lastFilledAt: null }) });
+    await user.click(screen.getByRole("button", { name: "Running low" }));
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
+    const [url, init] = mockFetch.mock.calls[1] as [string, RequestInit];
+    expect(url).toBe("/api/public/blessing-boxes/box-1/checkins");
+    expect(JSON.parse(init.body as string)).toMatchObject({ kind: "low", turnstileToken: "token-2" });
+  });
+});

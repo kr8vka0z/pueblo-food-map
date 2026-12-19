@@ -17,42 +17,6 @@ import DesktopVenueWindow from "@/components/DesktopVenueWindow";
 import BottomSheet from "@/components/BottomSheet";
 import type { Venue } from "@/types/venue";
 
-// ─── Mock vaul (Drawer) ───────────────────────────────────────────────────────
-// vaul's Drawer.Portal requires a real DOM portal target; we replace it with a
-// thin passthrough so BottomSheet content renders inline in the test container.
-vi.mock("vaul", async () => {
-  const React = await import("react");
-  const Content = ({
-    children,
-    ...rest
-  }: {
-    children: React.ReactNode;
-    [k: string]: unknown;
-  }) => <div data-testid="drawer-content" {...rest}>{children}</div>;
-
-  const Portal = ({ children }: { children: React.ReactNode }) => <>{children}</>;
-  const Root = ({
-    children,
-    open,
-  }: {
-    children: React.ReactNode;
-    open?: boolean;
-  }) => (open ? <>{children}</> : null);
-  const Title = ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
-    <h2 {...rest}>{children}</h2>
-  );
-  const Description = ({ children, ...rest }: { children: React.ReactNode; [k: string]: unknown }) => (
-    <p {...rest}>{children}</p>
-  );
-
-  return {
-    Drawer: { Root, Portal, Content, Title, Description },
-  };
-});
-
-// ─── Minimal mapboxgl.Map stub (for DesktopVenueWindow) ──────────────────────
-// ─── Venue factory ────────────────────────────────────────────────────────────
-
 function makeVenue(overrides: Partial<Venue> = {}): Venue & { distanceMiles?: number } {
   return {
     id: "test-98",

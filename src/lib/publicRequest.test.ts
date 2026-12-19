@@ -101,3 +101,21 @@ describe("parsePublicPost", () => {
     expect(res).toEqual({ body: GOOD, ip: "unknown", rateLimitSecret: "rl-secret" });
   });
 });
+
+describe("parsePublicPost: valid JSON that isn't an object", () => {
+  const lanes = ["managed", "box"] as const;
+  const bodies = ["null", '"x"', "5", "[]", '[{"turnstileToken":"tok"}]'];
+  it.each(lanes.flatMap((lane) => bodies.map((b) => [lane, b] as const)))("%s lane, body %s -> 400 Bad request", async (lane, b) => {
+    const res = await parsePublicPost(post(b), "feedback", lane);
+    expect(res).toBeInstanceOf(NextResponse);
+    const r = res as NextResponse;
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ ok: false, error: "Bad request" });
+  });
+
+  it.each(lanes)("%s lane: a non-string honeypot doesn't crash the request", async (lane) => {
+    const body = { turnstileToken: "tok", website: 1 };
+    const res = await parsePublicPost(post(JSON.stringify(body)), "feedback", lane);
+    expect(res).not.toBeInstanceOf(NextResponse);
+  });
+});

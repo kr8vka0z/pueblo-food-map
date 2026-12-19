@@ -1,8 +1,9 @@
 /**
  * POST /api/admin/event-submissions/[id]/dismiss — "Dismiss" a public event
  * submission (#883). A status change (pending -> dismissed) plus its audit
- * row in one batch; nothing is ever deleted, and the pending flyer stays
- * where it is (unreachable by URL). 404 when the row is no longer pending.
+ * row in one batch; the row is never deleted, and any pending flyer expires
+ * after 30 days via the R2 lifecycle rule (#885, unreachable by URL while it
+ * exists). 404 when the row is no longer pending.
  */
 
 import { NextResponse, type NextRequest } from "next/server";

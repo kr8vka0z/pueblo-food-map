@@ -140,6 +140,7 @@ export default function EventCardBody({
   const aboutClamped = !aboutOpen;
   const aboutRef = useRef<HTMLParagraphElement | null>(null);
   // Measured only while clamped so "Read more" toggles in the same render as the clamp flip.
+  // ponytail: not re-measured on viewport resize or orientation change; add a ResizeObserver if needed.
   const [aboutOverflows, setAboutOverflows] = useState(false);
   useLayoutEffect(() => {
     const el = aboutRef.current;

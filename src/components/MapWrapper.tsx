@@ -254,7 +254,8 @@ export default function MapWrapper({
   const boxVenues = useMemo(() => liveBoxes.map(toVenue), [liveBoxes]);
   const boxIdSet = useMemo(() => new Set(liveBoxes.map((b) => b.id)), [liveBoxes]);
   const boxesById = useMemo(() => new Map(liveBoxes.map((b) => [b.id, b])), [liveBoxes]);
-  // Optimistic post-check-in patches (`useBoxesList` fetches once per session; clear if refetch is ever added).
+  // Optimistic post-check-in patches (`useBoxesList` fetches once per session).
+  // ponytail: overrides can drift from another tab's check-in or an admin edit; clear on refetch if polling/refetch is added.
   const [boxOverrides, setBoxOverrides] = useState<Map<string, PublicBlessingBox>>(new Map());
   const getBoxById = useCallback(
     (id: string | null): PublicBlessingBox | null => {
@@ -481,7 +482,7 @@ export default function MapWrapper({
     (filterEvents ? 1 : 0);
 
   // Computed only while FilterPanel is open so MapWrapper avoids subscribing to the minute clock.
-  // eslint-disable-next-line react-hooks/purity -- wall clock on purpose; see above
+  // eslint-disable-next-line react-hooks/purity -- wall clock read at render time when panel opens; no live minute timer
   const filterEventsCount = filterPanelOpen ? listOrder(events, Date.now()).length : 0;
 
   // Below 2xl: clears nav bar (76) + gap (8) + Mapbox credits row (20+6) + 12px.
@@ -645,7 +646,7 @@ export default function MapWrapper({
 
   const eventHereFor = (venueId: string | null) => {
     if (venueId === null || events.length === 0) return null;
-    // eslint-disable-next-line react-hooks/purity -- wall clock on purpose; see above
+    // eslint-disable-next-line react-hooks/purity -- wall clock read at render time from the feed; no live minute timer
     const pin = pinsAt(events, Date.now()).find((p) => p.event.venue_id === venueId);
     return pin ? { label: eventHereLabel(pin, locale), onOpen: () => selectEvent(pin.event.id) } : null;
   };
@@ -844,6 +845,7 @@ export default function MapWrapper({
   }, [handleViewModeChange, handleLocateRequest]);
 
   // Refs survive `endTour` clearing `tour` so step unmount cleanups don't overwrite restored state.
+  // ponytail: the tour does not snapshot/restore an active walking route or selected event; extend TourSession if needed.
   const tourPrevQueryRef = useRef("");
   const tourActiveRef = useRef(false);
   const [tourCardExpanded, setTourCardExpanded] = useState(false);

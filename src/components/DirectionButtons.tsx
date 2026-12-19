@@ -355,6 +355,8 @@ export function WalkRouteStatus({
       )}
 
       {hasSteps && (
+        // KNOWN LIMITATION: turn instructions stay in the language active at fetch
+        // time if the visitor toggles EN/ES mid-route, until they tap Walk again.
         <WalkStepper
           // Keyed on venue.id so local "All turns" open state resets when switching venues.
           key={venue.id}

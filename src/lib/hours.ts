@@ -150,7 +150,7 @@ interface DenverDateTime {
   minutes: number;
 }
 
-// Single timezone conversion point; downstream irregular-schedule math operates on pure UTC calendar fields.
+// Single timezone conversion point; downstream math uses these Denver fields, with Date.UTC only as a carrier.
 function getDenverDateTime(instant: Date): DenverDateTime {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: DENVER_TZ,
@@ -243,6 +243,10 @@ export function computeIrregularOpenStatus(
 /**
  * Combines weekly and irregular schedules into one status. A venue is `"no_hours"`
  * only when it has neither schedule kind.
+ *
+ * Deliberate timezone split: `computeOpenStatus` uses the caller's local clock
+ * while `computeIrregularOpenStatus` pins to `America/Denver`; kept separate
+ * on purpose rather than unifying.
  */
 export function computeVenueOpenStatus(
   venue: Pick<Venue, "hours_weekly" | "hours_irregular">,

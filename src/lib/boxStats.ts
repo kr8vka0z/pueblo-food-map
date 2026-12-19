@@ -304,7 +304,10 @@ export interface NetworkStatsData {
   boxes: StatsBoxMeta[];
   checkins: NetworkStatsCheckin[];
   photos: NetworkStatsPhoto[];
-  /** Point-in-time count of approved sponsors across live boxes (period-independent). */
+  /**
+   * Point-in-time count of approved sponsors across live boxes (period-independent).
+   * Optional so degraded/error fallbacks don't need to synthesize it (`useBoxNetworkStats` normalizes missing → 0).
+   */
   approvedSponsorCount?: number;
 }
 
@@ -349,7 +352,7 @@ interface VenueMetaRow {
 /**
  * Loads raw network stats data. Boxes/checkins propagate errors; photos and
  * sponsor counts degrade to empty/0 so additive tables cannot break stats.
- * Unpaginated at Pueblo scale; move aggregation to SQL if volume grows.
+ * ponytail: unpaginated at Pueblo scale; move aggregation to SQL if volume grows.
  */
 export async function loadNetworkStatsData(db: D1Database): Promise<NetworkStatsData> {
   const venuesResult = await db.prepare(SELECT_ALL_BOX_VENUES_SQL).all<VenueMetaRow>();

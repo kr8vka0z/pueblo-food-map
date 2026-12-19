@@ -65,7 +65,12 @@ interface BottomSheetProps {
   userLocation?: { lat: number; lng: number } | null;
   onSeeOpenNow?: () => void;
   eventHere?: EventHere | null;
-  /** Full blessing-box record; null/undefined until MapWrapper's box fetch resolves. */
+  /**
+   * Full blessing-box record; passed separately from `venue` (which is the
+   * map's `Venue` union shape) so non-box cards stay decoupled from box-only
+   * fields and `BoxCardBody` can be lazy-loaded. Null/undefined until
+   * MapWrapper's box fetch resolves.
+   */
   box?: PublicBlessingBox | null;
   onCheckinSuccess?: (result: { status: BoxStatus; lastFilledAt: string | null; kind: CheckinKind }) => void;
   onClose: () => void;

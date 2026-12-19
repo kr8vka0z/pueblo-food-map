@@ -7,6 +7,10 @@
  * host note, check-in panel, footer) so the photo sits full-bleed against each
  * shell's corner radius. Shows current snapshot only; full timeline lives at
  * `/box/<id>/history`.
+ *
+ * Walk-route UI (`WalkRouteStatus`) stays on the card without a Drive/Walk bar:
+ * the address row itself triggers in-app walking directions so the check-in
+ * actions remain primary above the fold.
  */
 
 import { useId, useState } from "react";

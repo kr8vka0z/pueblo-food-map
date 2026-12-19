@@ -1,8 +1,13 @@
 /**
  * Paginated SQLite `UNION ALL` activity feed for `/boxes/activity` (visible
- * non-problem check-ins + `box_events`) and per-box `/box/<id>/history`
- * (optionally adding approved `box_photos` and `box_adopters`). Joins live
- * non-archived `blessing_box` venues so archived boxes drop out of history.
+ * non-problem check-ins + `box_events`) and per-box `/box/<id>/history`.
+ * Joins live non-archived `blessing_box` venues so archived boxes drop out.
+ *
+ * `includeBoxExtras` is a separate opt-in flag (rather than inferred from
+ * `venueId`) because the global `/boxes/activity` page also filters by a
+ * single `venueId` without switching to per-box photo/sponsor history; the
+ * builder requires both `includeBoxExtras && venueId` so callers cannot dump
+ * network-wide photo/sponsor history.
  */
 
 import { BOX_EVENT_KINDS, type BoxEventKind } from "@/lib/boxEvents";
@@ -33,9 +38,13 @@ export interface ActivityItem {
 export interface ActivityFilters {
   venueId?: string;
   kind?: string;
-  /** `'YYYY-MM-DD'`, inclusive UTC day start (malformed values ignored). */
+  /**
+   * `'YYYY-MM-DD'`, inclusive UTC day start (malformed values ignored).
+   * ponytail: UTC day bounds rather than America/Denver, so "today" can be off
+   * by up to 7 hours; upgrade by converting local calendar days via Denver offset.
+   */
   from?: string;
-  /** `'YYYY-MM-DD'`, inclusive through UTC day end. */
+  /** `'YYYY-MM-DD'`, inclusive through UTC day end (same UTC boundary note as `from`). */
   to?: string;
   page?: number;
   pageSize?: number;
@@ -153,6 +162,8 @@ function buildEventHalf(filters: ActivityFilters): HalfQuery {
   return { sql, params };
 }
 
+// ponytail: photo and sponsor halves ignore `filters.kind` (only used on per-box
+// unfiltered `/box/<id>/history`); add kind gating here if per-box history adds kind filters.
 function buildPhotoHalf(filters: ActivityFilters): HalfQuery {
   const clauses = ["t.status = 'approved'"];
   const params: unknown[] = [];
@@ -208,6 +219,8 @@ function buildSponsorHalf(filters: ActivityFilters): HalfQuery {
  * Builds the paginated `UNION ALL` query (`LIMIT pageSize + 1` to derive `hasMore`
  * without a separate `COUNT(*)`). `source` precedes `row_id` in `ORDER BY` for
  * deterministic tie-breaking across independent autoincrement sequences.
+ * ponytail: plain OFFSET paging can repeat or skip a row if a new check-in lands
+ * between page loads; upgrade to keyset paging on `(created_at, source, row_id)` if needed.
  */
 export function buildActivityQuery(filters: ActivityFilters): { sql: string; params: unknown[] } {
   const page = clampPage(filters.page);

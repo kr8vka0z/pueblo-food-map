@@ -4,6 +4,7 @@
  *
  * Truth rules:
  * - "Free" wording only for `FREE_CATEGORIES`.
+ * - No eligibility, ID, income, or immigration claims, ever.
  * - Mention SNAP/WIC only when `=== true` (never claim "does not accept").
  * - Never read untrusted `hours_irregular.note` or emit `PLACEHOLDER_ADDRESS`.
  * - Never use `new Date()` or `Intl` so server and client outputs match identically.

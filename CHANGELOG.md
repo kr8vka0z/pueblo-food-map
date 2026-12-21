@@ -11,6 +11,30 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-21
+
+### New
+
+- Admins can now review suggested place changes one card at a time in a swipe deck, approve or reject them on a single screen with undo, and see each changed line highlighted in place. ([#996](https://github.com/kr8vka0z/pueblo-food-map/pull/996), [#1005](https://github.com/kr8vka0z/pueblo-food-map/pull/1005))
+- A monthly check against official USDA SNAP and Colorado WIC store lists now sends review suggestions when a store's benefit status changes. ([#939](https://github.com/kr8vka0z/pueblo-food-map/pull/939))
+- Local special events can now be added and managed through a dedicated events API for the site's event tool. ([#990](https://github.com/kr8vka0z/pueblo-food-map/pull/990))
+
+### Improved
+
+- Public pages, buttons, forms, and footer links have larger tap targets, clearer focus rings, clickable contact links, and cleaner English and Spanish wording. ([#960](https://github.com/kr8vka0z/pueblo-food-map/pull/960))
+- The admin Dashboard opens much faster using hourly saved numbers instead of waiting on outside services, and admin pages load with fewer delays. ([#993](https://github.com/kr8vka0z/pueblo-food-map/pull/993), [#994](https://github.com/kr8vka0z/pueblo-food-map/pull/994))
+- Admin pages (the header, Dashboard, Places and Blessing Boxes lists, Events, Activity, and place edit forms) now fit phone screens cleanly with clearer sections and steadier loading. ([#961](https://github.com/kr8vka0z/pueblo-food-map/pull/961), [#997](https://github.com/kr8vka0z/pueblo-food-map/pull/997), [#998](https://github.com/kr8vka0z/pueblo-food-map/pull/998), [#999](https://github.com/kr8vka0z/pueblo-food-map/pull/999), [#1000](https://github.com/kr8vka0z/pueblo-food-map/pull/1000))
+- Walking directions and the mobile event preview now use lighter native panels instead of a third-party drawer. ([#977](https://github.com/kr8vka0z/pueblo-food-map/pull/977))
+- Privacy-respecting usage reporting now includes a dismissible notice, better error tracking, and stricter scrubbing of personal tokens and directions. ([#972](https://github.com/kr8vka0z/pueblo-food-map/pull/972), [#973](https://github.com/kr8vka0z/pueblo-food-map/pull/973))
+
+### Fixed
+
+- The home screen no longer shifts on phones when upcoming events finish loading. ([#975](https://github.com/kr8vka0z/pueblo-food-map/pull/975))
+- The admin Dashboard now shows the true count of active empty-box email subscribers, avoids a chart loading error, and glides smoothly when switching time ranges. ([#1002](https://github.com/kr8vka0z/pueblo-food-map/pull/1002), [#1003](https://github.com/kr8vka0z/pueblo-food-map/pull/1003), [#1012](https://github.com/kr8vka0z/pueblo-food-map/pull/1012))
+- Suggestion previews in admin now show monthly schedules instead of "Hours unknown". ([#941](https://github.com/kr8vka0z/pueblo-food-map/pull/941))
+- Blessing box photos keep showing even when more than 100 boxes are live, and malformed alert requests return a clean error. ([#1006](https://github.com/kr8vka0z/pueblo-food-map/pull/1006))
+- Security updates. ([#967](https://github.com/kr8vka0z/pueblo-food-map/pull/967), [#989](https://github.com/kr8vka0z/pueblo-food-map/pull/989))
+
 ## [1.5.2] - 2026-11-19
 
 ### Fixed

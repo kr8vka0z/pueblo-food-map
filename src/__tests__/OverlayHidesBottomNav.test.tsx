@@ -9,7 +9,7 @@
  * PageNav rely on.
  *
  * The full venue/box card path (MapWrapper's `venueSheetOpen`) is already
- * covered end-to-end by MapWrapperViewSwitch.test.tsx's "phone venue sheet
+ * covered end-to-end by MapWrapperViewAndEvents.test.tsx's "phone venue sheet
  * hides the bottom chrome" describe block; the route steps sheet
  * (RouteStrip's `stepsOpen`) is covered by RouteNavVisibility.test.tsx. Both
  * predate #542 and aren't duplicated here.

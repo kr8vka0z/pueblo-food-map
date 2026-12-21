@@ -6,7 +6,7 @@
 
 This file describes the current design only. Build narratives, superseded
 designs and incident write-ups that used to live here were moved on
-2026-09-24 to the atlas-kb note "PFM ARCHITECTURE History — 2026-09-24
+2026-09-24 to the infra-kb note "PFM ARCHITECTURE History — 2026-09-24
 Trim" (alongside the "PFM AGENTS History — …" notes). Most source files also
 carry a header comment with the detailed WHY; this file links to them rather
 than repeating them.
@@ -44,7 +44,7 @@ Browser
         ├── EventCardBody.tsx  (the event card, lazy; phone = inside BottomSheet,
         │     desktop = inside DesktopSidePanel via EventPanel.tsx — "Event card")
         ├── BottomSheet.tsx  (mobile: the card sheet; ScrollSheet.tsx moves it,
-        │     vaul only while a walking route is on — "Phone card sheet")
+        │     and a fixed bottom RouteStrip bar shows while a walking route is on — "Phone card sheet")
         ├── ScrollSheet.tsx  (the native-scroll sheet with CSS scroll snap, #923)
         ├── VenueCardBody.tsx  (the place card's content, one copy for both
         │     shells — variant "sheet" in BottomSheet, "panel" in
@@ -296,7 +296,7 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
   `venue_observations` (migration `0021`) records what a source said about one
   field of one venue and when, apart from the published record: fetch rows
   from the refresh job, and **pins** — source `venue_direct`, written when an
-  admin saves the edit form with "The venue told us" ticked (PATCH
+  admin saves the edit form with "The place told us" ticked (PATCH
   `/api/admin/venues/[id]`, `pinWrites` in `adminVenueEditSql.ts`: the
   hours/contact fields the save changed, or every filled one if none did;
   never for blessing boxes). The newest pin per (venue, field) is live. A
@@ -411,6 +411,36 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
   logged (an add needs coordinates). The reader never supersedes 0022's
   hand-checked `website` cards. Each run ends with one `SUMMARY
   website-reader:` line in the journal.
+- **SNAP and WIC list check (Venue Data Rebuild step 4, #938,
+  `scripts/refresh/benefitLists.ts`).** Monthly, from its own workflow
+  (`refresh-snap-wic.yml`, `--only snap_wic`), not the weekly job. Compares
+  `accepts_snap` / `accepts_wic` on grocery, convenience and farm venues
+  against two public lists: USDA's retailer-locator feature service on
+  ArcGIS for SNAP (currently authorized stores only, one query for State CO,
+  County PUEBLO; not the yearly historical zip on the data page, which is up
+  to a year stale), and the Google My Maps KML that coloradowic.gov's
+  find-a-store page links for WIC (no coordinates, so in-county is a ZIP
+  list and matching is name + street number). The WIC map id is pinned and
+  checked against the page each run. Any failed, refused, truncated or empty
+  download writes nothing for that list and fails the job; the other list
+  still writes. Matching reuses Care and Share's `nameScore`/`streetKey` and
+  distance thresholds (no phone rule): **listed** (list yes, map no/unknown)
+  proposes the tick; **maybe listed** (only an uncertain match, map
+  no/unknown) proposes it with `needs_review`; a **shared** match (a record
+  equally likely to be two of our venues, on a venue the map already ticks)
+  is also a `maybe_listed` `needs_review` card but changes no field:
+  approving it only links the record to that venue (`venue_id_aliases`);
+  **not listed** (map yes, nothing on the list) is a
+  review-only card that changes no field, because dropping off a list never
+  means "doesn't accept". Only location evidence (same street number, or
+  within 50 m, or 150 m with a half-matching name) stops a "not listed"
+  card, so a chain's same-name store elsewhere can't hide a drop-off, and a
+  record one venue matches strongly is never offered to another. Agreeing
+  stores write the date-only "still listed" row (no card). A list missing
+  ≥ max(5, 20%) of the map's ticked stores is treated as a bad read (the
+  abnormal-drop guardrail). Cards carry the tick in column form (0/1/null),
+  so approve's stale check matches the stored row; `applyApprovedProposal`
+  applies `accepts_snap`/`accepts_wic` for these two sources only.
 - **The automatic switch (`src/lib/sourceSwitch.ts`, migration `0023`).**
   Per (source, field), counted from `change_proposals` history: each
   human-approved update that applied something adds one per field;
@@ -429,9 +459,9 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
   switchable (`SWITCH_SOURCES`), except `website`'s `url` (a site the reader
   found is always a person's call); Plentiful/OSM are narrowed in step 5.
   Hand-loaded `website` rows (0022's fixes, 0025's seed) are not counted.
-  The review queue shows each pair's count via
-  `SourceSwitchPanel` (`GET /api/admin/source-switch`, a separate fetch so
-  the Places page's own reads stay one parallel batch).
+  The Places page shows each pair's count via
+  `SourceSwitchPanel`, read in the page's one parallel batch of reads; a
+  failed switch read leaves the panel out instead of failing the page.
 - **`linkHealth.ts`** checks each stored `url` (HEAD, falling back to GET)
   and proposes clearing it only on 404/410 — never on 403 (often a bot-block
   of the checker), 429, 5xx or timeout, which are logged only.
@@ -443,13 +473,16 @@ chunked-write gotchas: AGENTS.md "Automated venue-refresh pipeline".
 - **Review:** the Places tab (`src/app/(site)/admin/places/page.tsx`,
   `VenueListView.tsx`'s "To review" column, `ProposalCard.tsx`,
   `api/admin/proposals/[id]/{approve,reject}`, #390, plus bulk
-  `approve-date-only`) — originally a standalone `/admin/flags` queue
+  `approve-date-only`, and `api/admin/review/batch`, #992, which runs up to
+  100 proposal and submission decisions in order through the same
+  `src/lib/adminReviewActions.ts` functions the single routes use, one
+  item's failure never stopping the rest) — originally a standalone `/admin/flags` queue
   (`ProposalsReviewView.tsx`), folded into Places by #674, which now
   redirects there — is the only HUMAN-facing code path that turns a
   real-change proposal into a `venues` mutation — the ingestion job's own
   opt-in auto-apply lane (#543, above) is the one machine exception. How it
   handles the
-  supersede race, stale applies and rejection memory: atlas-kb "PFM AGENTS
+  supersede race, stale applies and rejection memory: infra-kb "PFM AGENTS
   History — Venue-Refresh Pipeline", "Change-proposal review queue (#390)".
   A reject saves the card's optional reason in `change_proposals.review_reason`
   (#904, migration `0028`, null when none was given); the admin doesn't show it.
@@ -494,6 +527,10 @@ driven by one prod-only 5-minute cron. All the branching lives in
   the UNIQUE-constraint and resubscribe risks).
 - **Refresh alerts (09:30 UTC daily)** — see above; a separate slot so the
   two daily jobs never collide.
+- **Dashboard snapshot warm (#992, hourly at minute 0)** —
+  `refreshDashboardSnapshot` (`src/lib/dashboardSnapshot.ts`) for the
+  default `30d` period, with the analytics tokens read from the env binding;
+  see "Analytics snapshot" under the admin Dashboard.
 
 Each daily job checks its own time gate on every tick and runs once a day,
 so D1 isn't queried 288 times a day. Each job has its own `ctx.waitUntil`,
@@ -906,7 +943,11 @@ string is stripped (`redact_query_string: true`), because alert confirm/stop
 links carry a live subscription token in `?t=`. Cloudflare's per-request
 invocation records are off, because they store every request header, client
 IP included. Measured on a probe Worker 2026-10-22: no headers and no IP
-appear in the stored events.
+appear in the stored events. Since #971, `custom-worker.ts` and
+`src/instrumentation.ts` also copy scrubbed server errors (`src/lib/posthogError.ts`)
+and console/logger lines (`src/lib/posthogLogs.ts`) to PostHog Error Tracking and
+PostHog Logs, and `src/lib/posthogServerEvent.ts` emits anonymous server counts
+(random UUID, `$process_person_profile: false`, `$geoip_disable: true`).
 
 ---
 
@@ -925,8 +966,8 @@ performance:
   must stay in a Client Component — `ssr: false` is silently ignored in
   Server Components.
 - **Code-split (#202).** `HomePageClient.tsx` dynamic-imports `MapWrapper`
-  (`SplashScreen` is a static import since the mobile-LCP fix), moving ~200KB of synchronous JS (vaul,
-  Radix, geolocation hooks, venue data) out of the blocking parse window to
+  (`SplashScreen` is a static import since the mobile-LCP fix), moving synchronous JS (geolocation
+  hooks, venue data, sheet controls) out of the blocking parse window to
   cut TBT on throttled phones.
 - **Deferred (#226).** `next/dynamic` fetches its chunk the moment the
   component first *renders*, so `useDeferredMapLoad`
@@ -986,7 +1027,7 @@ re-run cost ~3 min per deploy and let flaky tests block green changes).
 **One scoped exception:** a `publish-bot` PR whose merge-base diff touches
 *exactly* `src/data/published-venues.ts` skips lint, design:lint,
 design:drift, the full test suite (replaced by a published-data/venue-shape
-subset), the Python scraper self-tests, and the blocking production `npm audit`
+subset), the Python scraper self-tests, and the blocking production `bun audit`
 in "Dependency CVE Audit"; typecheck and build always run. The diff check, not
 the branch name, is the safety property — see the comment in
 `.github/actions/detect-data-only/action.yml`, the step both workflows share.
@@ -1003,7 +1044,8 @@ version — plus the PR list), has Claude write the plain-language CHANGELOG.md
 section (the run fails unless that is the only file changed, and unless
 `scripts/release/check-push-target.sh` confirms `origin` still pushes to this
 repo — the model step shares the checkout that holds the write token), then bumps
-`package.json`/lock itself and opens `Release vX.Y.Z` from `release/vX.Y.Z`
+`package.json` itself (`bun.lock` does not store the root version) and opens
+`Release vX.Y.Z` from `release/vX.Y.Z`
 into `main`. `main` requires linear history, so it is squash-merged; that
 triggers `deploy-prod.yml`. Once the smoke checks pass, two independent jobs
 run: `release` tags `vX.Y.Z` and publishes the GitHub Release from that
@@ -1031,15 +1073,20 @@ because the `dev` ruleset requires the same checks as `main` (delete that
 ruleset and auto-merge silently becomes merge-on-open). A consequence: a
 dependency bump, security bumps included, waits on `dev` until the next
 release. Any new workflow that pushes to `main` must avoid `GITHUB_TOKEN`. Incident history:
-atlas-kb "PFM ARCHITECTURE History — 2026-09-24 Trim".
+infra-kb "PFM ARCHITECTURE History — 2026-09-24 Trim".
 
 **Security fixes.** Dependabot *security* updates always target `main` (they
 ignore `target-branch`), so they are off in repo settings and `security-fix.yml`
 replaces them: daily it runs `scripts/security/audit-fix.sh` on `dev`, which
-applies `npm audit fix --package-lock-only --omit=dev --min-release-age=3` with a
-pinned npm 11 (npm 10 hides production packages from the audit, #752/#753;
-build tools are left to Dependabot; a version under 3 days old is never locked,
-since the PR merges with no human). If the required "Dependency CVE Audit"
+checks the required production gate (`scripts/security/audit-prod.mjs`, running
+`bun audit --prod`) first and, only when prod fails, applies
+`bun audit fix --lockfile-only --ignore-scripts --minimum-release-age=259200`
+(build-tool-only advisories are skipped while production is clean and left to
+weekly Dependabot; when production is red, Bun's `audit fix` upgrades vulnerable
+dev-only packages in `bun.lock` in the same PR, so a bundled dev-tool bump that
+breaks lint or build falls back to a hand fix using the issue's recipe; a version
+under 3 days old is never locked, since the PR merges with no human). If the
+required "Dependency CVE Audit"
 command passes on the fixed lockfile it opens an auto-merging
 `fix/security-advisories` PR into `dev` with an App token, reusing only a
 same-repo PR (`--head` matches by branch name, so a fork PR could otherwise be
@@ -1259,7 +1306,7 @@ Map Menu item (phone drawer or desktop side panel) → MapWrapper.startTour dire
 
 ## Blessing Boxes
 
-Full design: atlas-kb `projects/Pueblo Food Map/Blessing Boxes Build Plan.md`.
+Full design: infra-kb `projects/Pueblo Food Map/Blessing Boxes Build Plan.md`.
 
 - **Boxes are live, not published.** A box is a `venues` row with
   `category: 'blessing_box'` plus a `blessing_boxes` row. The Publish
@@ -1362,7 +1409,19 @@ review** (see "Shared events" below).
   not instructions. Model: `@cf/meta/llama-3.3-70b-instruct-fp8-fast` (on
   Cloudflare's JSON-mode list); a four-field call measured about 33 neurons
   against the free 10,000 per day (roughly 300 clicks), and usage past that bills at Workers Paid
-  rates. Only `EventForm` (admin tree) reaches this; nothing public imports it.
+  rates. Only `EventForm` (admin tree) and `/api/agent/events/translate` reach this; nothing public imports it.
+- **Scoped Agent Events API** (`/api/agent/events`, `/api/agent/events/[id]`,
+  `/api/agent/events/[id]/archive`, `/api/agent/events/[id]/flyer`,
+  `/api/agent/events/translate`, `/api/agent/geocode`; `src/lib/eventsApiAuth.ts`,
+  `src/lib/eventRouteHandlers.ts`). Lets the owner's local CLI (`pfm-events`)
+  manage events without direct D1 writes while keeping Better Auth untouched as
+  the sole gate for `/admin` and `/api/admin/*`. Authenticates only via
+  `Authorization: Bearer <token>` against the Worker runtime secret
+  `EVENTS_API_TOKEN` (constant-time HMAC-SHA256 comparison via `hmacHex` +
+  `timingSafeEqualHex`, fail-closed 401 when unset or `< 32` chars, never reads cookies). Shares the exact create, edit,
+  archive, flyer, translate, and geocode handlers with `/api/admin/*`, ignores
+  `submission_id`, and logs mutations under `actor_email = "events-api"` (no
+  `@`, so `/admin/activity` groups them under "Automatic").
 - **Tests** run the routes and the feed against real SQLite built from the
   migration files (`src/lib/sqliteD1.testutil.ts`).
 
@@ -1488,9 +1547,10 @@ review** (see "Shared events" below).
   render loop). Clamped text in the sheet (About, a place's notes) is
   `pointer-events: none`: on iOS Safari a flick that starts on text whose
   overflow is clipped never scrolls (found on the simulator). The map page's
-  document never scrolls. Walking-route mode (#509) is still the vaul drawer
-  (`snapPoints` strip / full card, `dismissible={false}`) until the route
-  strip moves too.
+  document never scrolls. Walking-route mode (#509/#976) uses a fixed bottom
+  `RouteStrip` bar (`[data-bottom-sheet][data-route-strip-sheet]`) when
+  collapsed and swaps to `ScrollSheet` when the user taps "Show card" (swiping
+  down or pressing Escape collapses back to the route strip instead of closing).
 - **Animated close** (#882 preview feedback: the card "disappeared super
   fast"). Closing clears the selection, and `MapWrapper` used to key the
   sheet on the selected id or `"empty"`, so a close remounted it and the
@@ -1498,12 +1558,12 @@ review** (see "Shared events" below).
   opens (from nothing, or a different item), so switching pins still gets a
   fresh sheet and a close keeps the same one. `BottomSheet` derives `open`
   from its props but renders the last non-null venue / event / box /
-  event-here line, held until the close is over (`SHEET_CLOSE_MS`, or vaul's
-  `onAnimationEnd(false)` in route mode), then dropped; while closing the
-  content is `inert`. Swipe-down, Close and Escape all end in the track's
-  smooth scroll to 0. There is no scrim to fade. While a walk route is
-  active nothing changed: clearing the route flips back from vaul to the
-  scroll sheet.
+  event-here line, held until the close is over (`SHEET_CLOSE_MS`), then
+  dropped; while closing the content is `inert`. Swipe-down, Close and Escape
+  all end in the track's smooth scroll to 0. There is no scrim to fade. While a
+  walk route is active, tapping "Show card" opens `ScrollSheet` and swiping
+  down / Escape collapses back to the fixed route strip; clearing the route
+  returns cleanly to the normal card.
 - **Action button** (#882, replaced the "More information" link).
   `eventAction()` (`src/lib/eventCard.ts`, pure) turns `link_url` +
   `link_label(_custom/_es)` into the href (only if `safeUrl()` accepts it; no
@@ -1730,8 +1790,9 @@ it a draft and publishes it.
   `preview` mode, fed from the form. Empty fields show grey placeholders, the
   action button and Get directions are faded non-links until there is a link /
   an address, and Share / Add to calendar are left out. Desktop: beside the form
-  (sticky). Phone: a Preview button beside "Send for review" opens it in a vaul
-  sheet ("Preview — not on the map yet", "Back to editing"). The card, the
+  (sticky). Phone: a Preview button beside "Send for review" opens it in a native
+  `<dialog>` bottom sheet ("Preview (not on the map yet)", "Back to editing") with
+  `useOverlayRegistration` and `useScrollLock` for iOS Safari. The card, the
   sheet and the address-check results carry `NO_CAPTURE_CLASS`
   (`ph-no-capture`, `src/lib/analytics.ts`): they show unsent personal text,
   which `maskAllInputs` doesn't cover, so autocapture skips them and replay
@@ -1769,7 +1830,13 @@ it a draft and publishes it.
   `EVENT_FLYERS`; the dot in that prefix fails the public flyer route's id
   pattern, so a pending flyer has no public URL. The admin sees it through
   `GET /api/admin/event-submissions/[id]/flyer` (session only, `no-store`). An
-  upload never followed by a submit stays in the bucket (no cleanup yet).
+  R2 lifecycle rule (`expire-pending-submissions`, #885) on both
+  `pfm-event-flyers` and `pfm-event-flyers-staging` expires objects under
+  `pending.submissions/` after 30 days, cleaning up abandoned uploads and
+  dismissed submissions. Converting copies the flyer to the event's own key and
+  deletes the pending object; a submission left pending past 30 days loses its
+  flyer (converting then makes a draft without one), so submissions must be
+  reviewed within 30 days.
 - **Admin.** The Events tab lists pending submissions under "Sent in by the
   public" (`EventSubmissionsList`), each with one three-dot menu
   (`AdminRowMenu`) holding its two actions. **"Make it a draft event"**
@@ -1797,16 +1864,18 @@ it a draft and publishes it.
 ## Admin panel
 
 Original design record: `docs/admin/cloudflare-native-admin-spec.md`. Per-slice build
-narratives (#253–#259, #390): atlas-kb "PFM AGENTS History — Admin Auth"
+narratives (#253–#259, #390): infra-kb "PFM AGENTS History — Admin Auth"
 and "PFM ARCHITECTURE History — 2026-09-24 Trim".
 
 ### The shape every admin surface follows
 
-- **Auth:** Better Auth is the sole gate (a 6-digit email code typed on the
-  sign-in page, #684, + passkey; one-email allowlist). **`getAdminDb()` (`src/lib/adminDb.ts`) is the only way to
+- **Auth:** Better Auth is the sole browser gate (a 6-digit email code typed on the
+  sign-in page, #684, + passkey; one-email allowlist) for `/admin` and `/api/admin/*`. **`getAdminDb()` (`src/lib/adminDb.ts`) is the only way for admin code to
   reach the `ADMIN_DB` binding** and calls `requireAdminSession()` first, so
   no page or route — including a client-side navigation a layout guard would
-  miss — reads admin data without a live session. Mutating `/api/admin/*`
+  miss — reads admin data without a live session. (The sole non-browser
+  exception is the scoped events-only agent API under `/api/agent/**`, which
+  fetches `ADMIN_DB` through `authorizeEventsApi()`.) Mutating `/api/admin/*`
   routes also call `requireAdminOrigin()` (CSRF, `src/lib/adminOrigin.ts`),
   through the shared `authorizeAdminWrite()` (`adminDb.ts`: session first,
   then Origin).
@@ -1830,8 +1899,9 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   opens in its place, and the request is sent only from the box's own
   action button, the same gate the browser pop-up gave. Used by Remove from
   map, Archive this venue, Publish, Approve all date-only updates, Archive
-  event and Remove this flyer. `useAdminStep` in the same file gives the
-  change cards' reason steps and the event form's Cancel event step the
+  event, Remove this flyer, Dismiss on a shared event and the forms' "Leave
+  without saving?" (`useUnsavedGuard`). `useAdminStep` in the same file gives the
+  change cards' reason steps and the event form's Mark event cancelled step the
   same focus handling; Escape closes a step through the step's own Cancel
   (so what was typed is cleared) and does nothing while its request runs.
   The four change cards share one reason step, `AdminRejectStep`, in the
@@ -1873,9 +1943,13 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   session read (`getAdminDb()`), then its D1 reads. Each D1 call is a round
   trip to the WNAM primary, so a page's reads run in one `Promise.all`, never
   one `await` after another (the venue edit page's only real dependencies are
-  the venue row and the suggestion lookup). The Dashboard's Cloudflare and
-  PostHog calls start in that same `Promise.all`. `admin/loading.tsx` shows the
-  header (`AdminNavSkeleton`) plus "Loading…" during client navigation (it also wraps `/admin/login`).
+  the venue row and the suggestion lookup). The Dashboard awaits no outside
+  call before first paint (#992): its analytics come from a D1 snapshot read
+  in that same `Promise.all`, and the GitHub publish-bot status streams in
+  (see the Dashboard below). `admin/loading.tsx` shows the
+  header (`AdminNavSkeleton`) plus bone-tinted shimmer skeleton blocks (with an
+  `sr-only` "Loading…" status region) during client navigation (it also wraps
+  `/admin/login`).
   Because that shell streams before the page's session check, a first
   full-page request to a guarded admin URL answers 200 (noindex) and redirects
   or renders forbidden/not-found on the client instead of a 307/403/404 (this
@@ -1908,7 +1982,7 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   email, a wrong/expired/used-up code, a failed passkey, passkey added/removed;
   never blocks a sign-in, never stores a token) — and `audit_log`, whose
   `session_id` ties each action to its sign-in. Actor without an `@`
-  (`refresh-pipeline`, `refresh-pipeline-ai`) → an "Automatic" group; human rows from before `0017`
+  (`refresh-pipeline`, `refresh-pipeline-ai`, `events-api`) → an "Automatic" group; human rows from before `0017`
   → a per-person "before sign-ins were recorded" group. Filters are a GET
   form (person, activity type, date range in America/Denver, place/box
   name); paging is "Show older" (`?until=`, 300 rows per source). Both tables
@@ -1930,8 +2004,9 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   `/admin/places?show=review`, and the third is pending photos + sponsor
   requests, linking to `/admin/boxes?show=review`), a **Visitors** section reading
   Cloudflare's GraphQL Analytics API server-side (`cfAnalytics.ts` — the
-  ONLY source of unique-visitor numbers in this app; PostHog keeps
-  no ID past the browser tab and makes no person profiles — AGENTS.md
+  in-app admin dashboard's visitor total source, while PostHog uses a first-party
+  anonymous cookie with `person_profiles: "never"` for funnels, retention, replay,
+  errors, and logs — AGENTS.md
   "Scheduled jobs and observability", PostHog bullet), a **Blessing boxes** numbers section reusing
   `boxStats.ts` (the
   same math the public Boxes page uses), and a **Map data health** section
@@ -1941,6 +2016,23 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   SVG/CSS — no chart library. A Cloudflare API failure or missing token
   degrades ONLY the Visitors section to "unavailable right now"; every
   other section renders from D1 regardless.
+  **Analytics snapshot (#992).** The Visitors and map-usage sections
+  (`src/components/DashboardAnalyticsSections.tsx`) render from
+  `dashboard_snapshots` (migration `0029`, one row per section and period,
+  key `visitors:v1:30d` / `mapUsage:v1:30d`; the `v1` is bumped when a
+  payload type changes shape), read by `src/lib/dashboardSnapshot.ts`.
+  Under 1 hour old: used as is. 1 to 24 hours: shown with a quiet "Updated
+  <time>" and refreshed after the response (`ctx.waitUntil`). In production
+  an hourly warm job (`src/lib/scheduledTasks.ts`, the cron's minute-0 tick)
+  refreshes the default `30d` period, so it is always under an hour old; the
+  cron is production only, so staging relies on the 1 to 24 hour band and
+  its "Updated" line. Older or missing: both sections stream in live inside Suspense behind a skeleton,
+  together, because the map section's shares divide by Cloudflare's visitor
+  count. A refresh stores only the sections that came back, so an outage
+  never overwrites a good row. A missing table reads as no snapshot and the
+  write is dropped. The GitHub publish-bot banner also streams in (Suspense,
+  fallback nothing). Each render logs one `admin_dashboard_timing` line
+  (period, auth and D1 ms, fresh/stale/live, snapshot age; nothing personal).
 - **`/admin/places` — venue list** (`VenueListView`). All `venues` rows —
   draft, published, archived — filtered and searched entirely client-side
   (low hundreds of rows). Each row shows ONE status (#673, replacing an old
@@ -1952,7 +2044,8 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
   (a "last checked" bump alone never flags a place), never true for a
   blessing box (boxes are live without publishing) or on staging (which can
   never Publish — `isProductionWorker()`, `publishVenues.ts`). A status key
-  above the table explains all four in plain language. Read-only itself;
+  in a fold below the list explains all five tags (these four and Suggested
+  new place) in plain language. Read-only itself;
   each row's NAME is the link to its edit page (#672) — an archived row's
   name stays plain text (editing an archived venue 409s). A "Live · edits
   waiting" place's edit page shows a "Waiting to publish" box: every
@@ -2053,6 +2146,28 @@ and "PFM ARCHITECTURE History — 2026-09-24 Trim".
 - **Refresh proposals (#390) — folded into the Places tab by #674.**
   `/admin/flags` now just redirects to `/admin/places?show=review`. See
   "Automated venue-refresh pipeline" above.
+- **Review deck on Places (#992, #1004).** Under `?show=review`
+  `ReviewQueue` (`src/components/ReviewQueue.tsx`) opens a full-screen
+  `<dialog>` (`showModal()`) over the page: one card per pending item, in
+  the filtered groups' order, drawn by `ReviewListing.tsx` as the place's
+  listing with the change marked. The drag is `src/lib/useSwipeCard.ts`
+  (pure `releaseOutcome` / `releaseSpeed`, unit-tested). Approve, Reject,
+  Archive, Restore, Add as draft and Done never navigate: the card leaves,
+  and `useReviewOutbox` (`src/lib/useReviewOutbox.ts`) sends the decisions
+  as one `POST /api/admin/review/batch` (4 s after the last, at most 10 s
+  after the oldest, at once on pagehide, hidden tab or unmount with
+  `keepalive`; 100 per request), then calls `router.refresh()` once. The
+  deck is the items minus what the outbox holds (`deckOrder`), so the
+  refresh dropping a decided item changes nothing on screen; a failed item
+  comes back first with its message. Skip and its Undo are client state.
+  Add a reason takes a queued reject back out (`undo`) and decides it again
+  with the reason. Fix link, a public new-place suggestion, and the Edit
+  links in Details still open their pages, after `settle()`; X, Escape and
+  the back gesture also wait for `settle()`, then leave review mode. A link
+  out, the X and Back to Places first send a reject held by an open reason
+  box, with its typed reason (Escape with the box open only closes the box
+  and queues the plain reject). Leaving stays in the deck when that `settle()` adds a key to the
+  outbox's `failedKeys()`, so the failed card is shown; a second press leaves.
 - **`/admin/boxes` — Blessing Boxes tab.** `AdminBoxesMap` (a small
   dedicated `react-map-gl` component, not the public `Map.tsx`) with pins
   colored by status, "Needs help now" / "Gone quiet" lists, an 8-week

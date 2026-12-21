@@ -1,27 +1,9 @@
 "use client";
 
 /**
- * FilterPanel — left side panel behind the SearchBar's Filters button (#513).
- *
- * Replaces CategoryDropdown (the search-focus browse list): filters are no
- * longer tied to focusing the search box, and category selection is
- * multi-select (a Set) instead of one-at-a-time. Mockup: Kyle picked option C
- * (side panel, checklist) — "Search Filters Redesign - Mockups.html" — with
- * the panel sliding from the LEFT (Atlas's call: the button that opens it
- * replaced the magnifier on the left of the search bar, so the panel opens
- * from the same side it's summoned from).
- *
- * Controlled component — every filter value and every mutation is a prop.
- * MapWrapper's useMapFilters pipeline is the single source of truth, so
- * checking a box here applies the filter immediately (map updates live,
- * visible beside the dimmed panel) rather than staging a draft to "apply" on
- * close. "Show N places" therefore only closes the panel; it doesn't commit
- * anything that wasn't already committed.
- *
- * Close paths (issue #513): ×, Escape, tapping the dimmed map, swipe left.
- * Focus trap + body-scroll-lock while open reuse the same recipe as
- * HamburgerMenu.tsx (the app's other full-height overlay panel) — see that
- * file's comments for the reasoning behind each piece.
+ * Controlled left side panel for map filters (`useMapFilters` is the single source of truth;
+ * switches apply immediately, so "Show N places" only closes the panel).
+ * Close paths: ×, Escape, dimmed backdrop click, swipe left.
  */
 
 import { useCallback, useEffect, useRef } from "react";
@@ -35,8 +17,6 @@ import { useLastOpen, usePresence } from "@/lib/usePresence";
 import { track, EVENTS } from "@/lib/analytics";
 import type { VenueCategory } from "@/types/venue";
 
-// Same order the old CategoryDropdown's BROWSE_CATEGORIES used (legend order,
-// blessing_box last — the 8th category, Blessing Boxes slice 1).
 const CATEGORIES: VenueCategory[] = [
   "pantry",
   "grocery",
@@ -49,24 +29,14 @@ const CATEGORIES: VenueCategory[] = [
 ];
 
 const TITLE_ID = "filter-panel-title";
-// Horizontal drag distance (px) that counts as a deliberate swipe-left, not
-// an incidental brush of the panel — matches the touch-target/gesture
-// tolerances used elsewhere in this app's mobile review passes.
 const SWIPE_CLOSE_THRESHOLD_PX = 50;
-// #917 round 3 (Kyle: "way too fast"): the panel slides in from the left in
-// 300 ms and out in 250 ms on --ease-out-circ, the dim fading with it.
 const CLOSE_MS = 250;
-// All focusable elements inside the panel for the Tab trap — same selector
-// shape as HamburgerMenu.tsx's FOCUSABLE, narrowed to what this panel
-// actually renders: buttons, including every row's role="switch" (#917: the
-// kind-of-place rows are switches now, no tick boxes).
 const FOCUSABLE = "button:not([disabled])";
 
 interface FilterPanelProps {
   open: boolean;
   onClose: () => void;
   locale?: Locale;
-  /** Live count of venues matching the CURRENT filter state — "Show N places". */
   resultCount: number;
 
   filterOpenNow: boolean;
@@ -79,33 +49,21 @@ interface FilterPanelProps {
   onToggleWic: () => void;
   wicCount?: number;
 
-  /** Multi-select category filter — null/empty means "no category filter." */
   selectedCategories: Set<VenueCategory> | null;
   onToggleCategory: (cat: VenueCategory) => void;
-  /** Places of each kind (#917), shown on its row like the Show only counts. */
   categoryCounts?: Partial<Record<VenueCategory, number>>;
 
-  /**
-   * "Events" switch (#761): show only special events. Optional so the panel is
-   * unchanged for any caller without events; the row appears only when there
-   * are events to show (or the filter is somehow still on, so it can be turned off).
-   */
   filterEvents?: boolean;
   onToggleEvents?: () => void;
   eventsCount?: number;
 
-  /** "Clear all" — categories + the three switches only, never the search query. */
+  /** Clears filter toggles only (preserves search query). */
   onClearAll: () => void;
 
-  /**
-   * False while the guided tour (#159) holds the panel open to show it: the
-   * tour's own dialog owns focus and Tab then, and this panel's initial focus
-   * and Tab trap would pull focus out of it. Default true.
-   */
+  /** False while the guided tour holds the panel open so the tour dialog keeps focus/Tab. */
   trapFocus?: boolean;
 }
 
-/** One toggle row (Show only, or a kind of place): icon, label (+ optional count) and a switch control. */
 function SwitchRow({
   icon,
   label,
@@ -121,14 +79,11 @@ function SwitchRow({
   count?: number;
   checked: boolean;
   onClick: () => void;
-  /** False for the kind-of-place rows: the tour highlights the union of matches, and its step is the Show only rows. */
+  /** False on kind-of-place rows so the guided tour only highlights the Show-only rows. */
   tourTarget?: boolean;
 }) {
   return (
-    // #233: the row is the switch's hit area — `relative` here (not on the
-    // switch) makes the switch's `before:inset-0` overlay span the full
-    // 48px row, so a thumb on the label toggles it.
-    // data-tour: the guided tour's Filters step highlights these rows (#159).
+    // `relative` on the row lets the switch's `before:inset-0` span the full 48px row tap target.
     <div data-tour={tourTarget ? "filter-switch-row" : undefined} className="relative flex items-center gap-3 px-5 py-2.5 min-h-12">
       {icon}
       <span className="flex-1 text-sm font-medium text-[var(--color-ink-700)]">{label}</span>
@@ -143,8 +98,6 @@ function SwitchRow({
         data-testid={testId}
         onClick={onClick}
         className={
-          // #917 R5: knob and fill slide together in 250 ms on --ease-out-circ
-          // (live 150 ms was too fast to see).
           "inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-250 ease-out-circ " +
           "before:absolute before:inset-0 " +
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] focus-visible:ring-offset-2 " +
@@ -163,12 +116,7 @@ function SwitchRow({
   );
 }
 
-/**
- * While the panel slides out it shows what it showed when it closed:
- * MapWrapper resets the events count to 0 on close, which would drop the
- * Events row and change the footer mid-slide (#922 review). `open`, `onClose`
- * and `trapFocus` stay live.
- */
+/** Snapshots props while sliding out so `eventsCount` resetting on close doesn't shift the layout mid-exit. */
 export default function FilterPanel(props: FilterPanelProps) {
   const shown = useLastOpen(props.open, props);
   return <FilterPanelView {...shown} open={props.open} onClose={props.onClose} trapFocus={props.trapFocus} />;
@@ -200,9 +148,6 @@ function FilterPanelView({
   const { locale: ctxLocale } = useLocale();
   const locale = localeProp ?? ctxLocale;
 
-  // #542: full-height 85vw side panel with a full-screen dimmed backdrop at
-  // EVERY width (no desktop-narrower variant, unlike HamburgerMenu below) —
-  // always hides BottomNav while open.
   useOverlayRegistration(open);
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -214,8 +159,6 @@ function FilterPanelView({
     returnFocusRef.current?.focus();
   }, [onClose]);
 
-  // ── Escape closes (#527: only when this panel is the TOPMOST overlay —
-  // see overlayRegistry.ts's own header) ───────────────────────────────────
   const handleEscape = useCallback(
     (e: KeyboardEvent) => {
       e.preventDefault();
@@ -225,18 +168,9 @@ function FilterPanelView({
   );
   useOverlayEscape(open, handleEscape);
 
-  // ── Focus trap + initial focus + body scroll lock ────────────────────────────
-  // Recipe mirrors HamburgerMenu.tsx (see its own comments for the "why" of
-  // each step) — this app's other full-height overlay panel.
   useEffect(() => {
     if (!open || !trapFocus || !panelRef.current) return;
 
-    // Unlike HamburgerMenu.tsx's own version of this capture (#545), no
-    // `!== document.body` guard is needed here: this panel's opener (the
-    // Filters button in SearchBar) is never unmounted while the panel is
-    // open — nothing hides SearchBar the way #542 hides BottomNav for the
-    // mobile Menu — so `document.activeElement` can't have already reset to
-    // `<body>` by the time this effect runs.
     if (document.activeElement instanceof HTMLElement) {
       returnFocusRef.current = document.activeElement;
     }
@@ -479,7 +413,8 @@ function FilterPanelView({
               // orange exception is --color-brand-orange/--color-brand-navy.
               "bg-[var(--color-brand-orange)] text-[var(--color-brand-navy)] " +
               "active:brightness-95 " +
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--color-brand-orange)]"
+              PRESS_FEEDBACK + " " +
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--color-brand-navy)]"
             }
           >
             {filterEvents

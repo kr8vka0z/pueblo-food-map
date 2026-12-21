@@ -48,7 +48,7 @@ import { computeCategoryBounds } from "@/lib/mapBounds";
 import { MOBILE_QUERY } from "@/lib/useMediaQuery";
 import { venues as allRealVenues } from "@/data/venues";
 
-// ─── jsdom shims real (unmocked) vaul needs — same as BottomSheet.escapeGuard.test.tsx ───
+// ─── jsdom pointer-capture shims ───
 beforeAll(() => {
   if (!Element.prototype.setPointerCapture) {
     Element.prototype.setPointerCapture = vi.fn();

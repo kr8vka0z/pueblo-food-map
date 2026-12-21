@@ -20,6 +20,7 @@ vi.mock("next/headers", () => ({ headers: vi.fn(async () => ({ get: () => null }
 vi.mock("@/lib/logger", () => ({ logAdminAuthFailure: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
   redirect: vi.fn(() => {
     throw new Error("REDIRECT");
   }),
@@ -65,11 +66,12 @@ describe("/admin/events", () => {
 
   test("lists events with an edit link to each", async () => {
     const d = db(true);
-    addEvent(d, "e1", "Turkey drive");
+    // A draft: the default view is Upcoming plus Drafts (#992), and this fixture's date is in the past.
+    addEvent(d, "e1", "Turkey drive", "draft");
     useDb(d);
     render(await AdminEventsPage());
     expect(screen.getByText("Turkey drive")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /edit turkey drive/i })).toHaveAttribute("href", "/admin/events/e1/edit");
+    expect(screen.getByRole("link", { name: "Turkey drive" })).toHaveAttribute("href", "/admin/events/e1/edit");
   });
 
   test("with no events it offers Add event", async () => {
@@ -85,10 +87,12 @@ describe("/admin/events", () => {
 });
 
 describe("/admin/events/[id]/edit", () => {
-  test("FAIL SOFT: no events table -> retry state, not a crash", async () => {
+  test("FAIL SOFT: no events table -> retry state with singular message, not 'events' (#928)", async () => {
     useDb(db(false));
     render(await EditEventPage(editProps("e1")));
     expect(screen.getByRole("button", { name: /retry/i })).toBeInTheDocument();
+    expect(screen.getByText(/couldn’t load this event\./i)).toBeInTheDocument();
+    expect(screen.queryByText(/couldn’t load events\./i)).toBeNull();
   });
 
   test("unknown id -> 404", async () => {

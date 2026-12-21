@@ -117,5 +117,31 @@ describe("EventFlyerField", () => {
       await user.click(screen.getByRole("button", { name: /remove flyer/i }));
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
+
+    test("failed remove or description save does not say 'The upload failed' (#928)", async () => {
+      const user = userEvent.setup();
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: false }), { status: 500 }));
+      render(<EventFlyerField eventId="e1" version="v1" onVersion={vi.fn()} initialFlyer={flyer} />);
+
+      await user.click(screen.getByRole("button", { name: /^remove$/i }));
+      await user.click(screen.getByRole("button", { name: /remove flyer/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/not removed/i);
+      expect(screen.getByRole("alert")).not.toHaveTextContent(/upload failed/i);
+
+      fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: false }), { status: 500 }));
+      await user.type(screen.getByLabelText(/describe the picture \(english\)/i), "Food boxes on a table");
+      await user.click(screen.getByRole("button", { name: /save description/i }));
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/not saved/i));
+      expect(screen.getByRole("alert")).not.toHaveTextContent(/upload failed/i);
+    });
+
+    test("preview image alt uses the description typed by the admin (#928)", async () => {
+      const user = userEvent.setup();
+      render(<EventFlyerField eventId="e1" version="v1" onVersion={vi.fn()} initialFlyer={flyer} />);
+
+      expect(screen.getByRole("img")).toHaveAttribute("alt", "Current flyer preview");
+      await user.type(screen.getByLabelText(/describe the picture \(english\)/i), "Tables of fresh produce");
+      expect(screen.getByRole("img")).toHaveAttribute("alt", "Tables of fresh produce");
+    });
   });
 });

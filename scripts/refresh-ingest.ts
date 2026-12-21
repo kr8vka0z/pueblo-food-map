@@ -50,7 +50,7 @@
  * same way, under actor `refresh-pipeline-ai` (proposalSql.ts).
  *
  * WHY shell out to `wrangler d1 execute` instead of a D1Database binding:
- * this runs as a plain Node process (GitHub Actions runner or a local
+ * this runs as a plain CLI process (GitHub Actions runner or a local
  * terminal), not inside a Cloudflare Worker — there's no binding to inject.
  * wrangler reads the CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID env vars.
  * In the workflow, refresh-proposals.yml fills CLOUDFLARE_API_TOKEN from the
@@ -58,10 +58,11 @@
  * token (AGENTS.md "Secrets").
  *
  * Usage:
- *   npx tsx scripts/refresh-ingest.ts --db-mode local    # local D1 (npm run preview's Miniflare SQLite)
- *   npx tsx scripts/refresh-ingest.ts --db-mode staging  # pueblo-food-map-admin-staging (dev.pueblofoodmap.com's database)
- *   npx tsx scripts/refresh-ingest.ts --db-mode remote   # PRODUCTION D1 — only ever run by the real workflow
+ *   bun scripts/refresh-ingest.ts --db-mode local    # local D1 (bun run preview's Miniflare SQLite)
+ *   bun scripts/refresh-ingest.ts --db-mode staging  # pueblo-food-map-admin-staging (dev.pueblofoodmap.com's database)
+ *   bun scripts/refresh-ingest.ts --db-mode remote   # PRODUCTION D1 — only ever run by the real workflow
  *   ... --only website   # the venue website reader alone (server timer only, ops/systemd/; see parseFlags)
+ *   ... --only snap_wic  # the monthly SNAP + WIC list check alone (refresh-snap-wic.yml)
  *
  * `local` and `remote` share the database name pueblo-food-map-admin and
  * differ only by wrangler's --local/--remote flag; `staging` is a separate
@@ -120,6 +121,18 @@ import {
   WEBSITE_SOURCE,
 } from "./refresh/website";
 import { makeFetchPage, makeGemini, readAndRemoveSecretsFile } from "./refresh/websiteIo";
+import {
+  BENEFIT_LISTS_ONLY,
+  buildBenefitListProposals,
+  fetchSnapList,
+  fetchWicList,
+  readEachList,
+  SNAP_SOURCE,
+  WIC_SOURCE,
+  type BenefitSource,
+  type BenefitVenueRow,
+  type ListFetchDeps,
+} from "./refresh/benefitLists";
 
 /**
  * The server timer (ops/systemd/) passes the Cloudflare token as a FILE
@@ -134,8 +147,8 @@ const WRANGLER_SECRETS: Record<string, string> = process.env.PFM_SECRETS_FILE ? 
 const WRANGLER_ENV: NodeJS.ProcessEnv = { ...process.env, ...WRANGLER_SECRETS };
 import { createTriageSession, runTriagePass, USD_PER_INPUT_TOKEN } from "./refresh/triage";
 
-// WHY import.meta.url: package.json is `"type": "module"` (vinext), so tsx runs this as ESM, where `__dirname` is
-// undefined. Same pattern as the other seed/load scripts.
+// WHY import.meta.url: package.json is `"type": "module"` (vinext), so ESM has no bare `__dirname`
+// (incident-2026-10-26-refresh-esm-dirname.test.ts enforces explicit declaration).
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, "..");
 // wrangler.jsonc's two D1 bindings, keyed by --db-mode. `local` and `remote`
@@ -159,15 +172,12 @@ const DATABASE_NAMES = {
 } as const;
 const LINK_HEALTH_DELAY_MS = 500; // politeness — same order of magnitude as scrape-plentiful.py's DETAIL_SLEEP
 
-// Invoke wrangler's own JS entrypoint via `node`, not `npx wrangler` —
-// execFileSync resolves a bare command against PATH with no shell, which
-// breaks on Windows for `npx` (a `.cmd` shim); the `shell: true` escape
-// hatch was tried and reverted (Node's own docs: shell:true does NOT escape
-// array args, it just concatenates them, which silently tore this file's
-// quoted SQL strings apart word-by-word). `process.execPath` is the exact
-// node binary already running this script — resolving wrangler's real bin
-// file directly sidesteps PATH/shell/.cmd entirely, identically on Windows
-// and Linux.
+// Invoke wrangler's own JS entrypoint via `"node"`, not `npx wrangler` or
+// `process.execPath` (which is Bun when this script runs under `bun`, and
+// Wrangler requires Node.js 22). `execFileSync` resolves `"node"` against PATH
+// with no shell on both Linux and Windows (a real executable, avoiding the
+// Windows `.cmd` shim issue with `npx`; `shell: true` was tried and reverted
+// because it concatenates array args and tears quoted SQL strings apart).
 const WRANGLER_BIN = join(REPO_ROOT, "node_modules", "wrangler", "bin", "wrangler.js");
 const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
 
@@ -184,22 +194,30 @@ type DbMode = keyof typeof DATABASE_NAMES;
  * (ops/systemd/) runs it instead. `--dry-run` reads everything, prints
  * what it found, and writes NOTHING (no proposals, aliases or Jev calls) —
  * the way to watch a source against a local database before trusting it.
+ * `--only snap_wic` runs just the SNAP and WIC list checks
+ * (scripts/refresh/benefitLists.ts) — the monthly refresh-snap-wic.yml job;
+ * the weekly job never reads those lists.
  */
-function parseFlags(argv: string[]): { onlyCareAndShare: boolean; onlyWebsite: boolean; dryRun: boolean } {
+function parseFlags(argv: string[]): { onlyCareAndShare: boolean; onlyWebsite: boolean; onlyBenefitLists: boolean; dryRun: boolean } {
   const idx = argv.indexOf("--only");
   const only = idx >= 0 ? argv[idx + 1] : undefined;
-  if (only !== undefined && only !== CAS_SOURCE && only !== WEBSITE_SOURCE) {
-    console.error(`FATAL: --only accepts "${CAS_SOURCE}" or "${WEBSITE_SOURCE}".`);
+  if (only !== undefined && only !== CAS_SOURCE && only !== WEBSITE_SOURCE && only !== BENEFIT_LISTS_ONLY) {
+    console.error(`FATAL: --only accepts "${CAS_SOURCE}", "${WEBSITE_SOURCE}" or "${BENEFIT_LISTS_ONLY}".`);
     process.exit(1);
   }
-  return { onlyCareAndShare: only === CAS_SOURCE, onlyWebsite: only === WEBSITE_SOURCE, dryRun: argv.includes("--dry-run") };
+  return {
+    onlyCareAndShare: only === CAS_SOURCE,
+    onlyWebsite: only === WEBSITE_SOURCE,
+    onlyBenefitLists: only === BENEFIT_LISTS_ONLY,
+    dryRun: argv.includes("--dry-run"),
+  };
 }
 
 function parseDbMode(argv: string[]): DbMode {
   const idx = argv.indexOf("--db-mode");
   const value = idx >= 0 ? argv[idx + 1] : undefined;
   if (value !== "local" && value !== "remote" && value !== "staging") {
-    console.error('FATAL: --db-mode <local|remote|staging> is required (e.g. "npx tsx scripts/refresh-ingest.ts --db-mode local").');
+    console.error('FATAL: --db-mode <local|remote|staging> is required (e.g. "bun scripts/refresh-ingest.ts --db-mode local").');
     process.exit(1);
   }
   return value;
@@ -224,7 +242,7 @@ interface WranglerD1Result<T> {
 /** Runs a read-only query via `wrangler d1 execute --json` and returns its rows. */
 function d1Query<T>(dbMode: DbMode, sql: string): T[] {
   const args = [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], wranglerLocationFlag(dbMode), "--json", "--command", sql];
-  const stdout = execFileSync(process.execPath, args, { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024, env: WRANGLER_ENV });
+  const stdout = execFileSync("node", args, { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 32 * 1024 * 1024, env: WRANGLER_ENV });
   // wrangler prints npm-notice/update-check noise on stdout ahead of the
   // JSON in some installs — find the JSON array by its opening bracket
   // rather than assuming stdout is pure JSON.
@@ -284,14 +302,14 @@ function d1ApplyFile(dbMode: DbMode, filePath: string): void {
     chunks.forEach((chunk, i) => {
       console.log(`  applying chunk ${i + 1}/${chunks.length}...`);
       execFileSync(
-        process.execPath,
+        "node",
         [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--remote", "--command", chunk],
         { cwd: REPO_ROOT, stdio: "inherit", env: WRANGLER_ENV },
       );
     });
     return;
   }
-  execFileSync(process.execPath, [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--local", "--file", filePath], {
+  execFileSync("node", [WRANGLER_BIN, "d1", "execute", DATABASE_NAMES[dbMode], "--local", "--file", filePath], {
     cwd: REPO_ROOT,
     env: WRANGLER_ENV,
     stdio: "inherit",
@@ -356,7 +374,7 @@ interface UrlRow {
 }
 
 /** Rejection keys of this source's proposals a person (not the pipeline) approved — dropAlreadyReviewed skips them. */
-function humanApprovedKeys(dbMode: DbMode, source: typeof CAS_SOURCE | typeof WEBSITE_SOURCE): Set<string> {
+function humanApprovedKeys(dbMode: DbMode, source: typeof CAS_SOURCE | typeof WEBSITE_SOURCE | BenefitSource): Set<string> {
   return new Set(
     d1Query<RejectedRow>(
       dbMode,
@@ -370,9 +388,9 @@ function humanApprovedKeys(dbMode: DbMode, source: typeof CAS_SOURCE | typeof WE
 
 async function main(): Promise<void> {
   const dbMode = parseDbMode(process.argv.slice(2));
-  const { onlyCareAndShare, onlyWebsite, dryRun } = parseFlags(process.argv.slice(2));
-  // Either single-source mode skips the Plentiful/OSM scrapes and the link-health pass.
-  const singleSource = onlyCareAndShare || onlyWebsite;
+  const { onlyCareAndShare, onlyWebsite, onlyBenefitLists, dryRun } = parseFlags(process.argv.slice(2));
+  // Every single-source mode skips the Plentiful/OSM scrapes and the link-health pass.
+  const singleSource = onlyCareAndShare || onlyWebsite || onlyBenefitLists;
   const today = new Date().toISOString().slice(0, 10);
   // GitHub keeps run_id stable across a retried Action run (only
   // run_attempt increments) — spec §6.10d's idempotency key. Local runs get
@@ -390,6 +408,7 @@ async function main(): Promise<void> {
   if (dryRun) console.log("DRY RUN — reads only; nothing will be written.");
   if (onlyCareAndShare) console.log("--only care_and_share — skipping the Plentiful/OSM scrapes and the link-health pass.");
   if (onlyWebsite) console.log("--only website — the venue website reader only (no Plentiful/OSM/Care and Share, no link-health pass).");
+  if (onlyBenefitLists) console.log("--only snap_wic — the SNAP and WIC list checks only (no Plentiful/OSM/Care and Share, no link-health pass).");
 
   // Idempotency (§6.10d): a retried Action re-POSTing under the same
   // run_id must not duplicate a whole run's proposals.
@@ -511,8 +530,9 @@ async function main(): Promise<void> {
   // any source_type, matched by alias, id, or the strong/ambiguous check in
   // scripts/refresh/careAndShare.ts. The raw-response cache lives in a temp
   // dir outside the repo and already has contact fields stripped.
-  const casCacheDir = onlyWebsite ? "" : mkdtempSync(join(tmpdir(), "pfm-care-and-share-"));
-  const cas = onlyWebsite
+  const skipCas = onlyWebsite || onlyBenefitLists;
+  const casCacheDir = skipCas ? "" : mkdtempSync(join(tmpdir(), "pfm-care-and-share-"));
+  const cas = skipCas
     ? null
     : await fetchCareAndShare({
         fetch: (url, init) => fetch(url, init),
@@ -523,7 +543,7 @@ async function main(): Promise<void> {
   let casCurrentRows: CurrentVenueRow[] = [];
   const aliasStatements: string[] = [];
   if (!cas) {
-    // --only website: Care and Share isn't read this run.
+    // --only website / snap_wic: Care and Share isn't read this run.
   } else if (!cas.ok) {
     anySourceAborted = true;
     console.error(`\ncare_and_share: ABORTED after ${cas.requests} request(s) (writes nothing for this source): ${cas.reason}`);
@@ -669,6 +689,55 @@ async function main(): Promise<void> {
     }
   }
 
+  // ── 3d: SNAP and WIC lists (Venue Data Rebuild step 4,
+  // scripts/refresh/benefitLists.ts) — only with --only snap_wic, the
+  // monthly refresh-snap-wic.yml job. Each list stands alone: one failing
+  // (download, parse, empty, or a suspiciously short list) writes nothing for
+  // that list and fails the job at the end, while the other's cards still go
+  // in, the same per-source abort as Care and Share above.
+  let benefitCurrentRows: CurrentVenueRow[] = [];
+  if (onlyBenefitLists) {
+    const benefitRows = d1Query<BenefitVenueRow>(
+      dbMode,
+      `SELECT ${CURRENT_ROW_COLUMNS}, accepts_snap, accepts_wic FROM venues WHERE status IN ('draft','published') ` +
+        "AND category IN ('grocery','convenience','farm')",
+    );
+    benefitCurrentRows = benefitRows;
+    const net: ListFetchDeps = { fetch: (url, init) => fetch(url, init), log: (m) => console.log(m) };
+    const lists = await readEachList(
+      [
+        { source: SNAP_SOURCE, read: () => fetchSnapList(net) },
+        { source: WIC_SOURCE, read: () => fetchWicList(net) },
+      ],
+      (source, got) => {
+        // Approved "maybe" matches (venue_id_aliases, written on approve) count as the same place.
+        const aliases = schemaReady
+          ? d1Query<IdAliasRow>(dbMode, `SELECT source, upstream_id, venue_id FROM venue_id_aliases WHERE source = '${source}'`)
+          : [];
+        const approvedKeys = humanApprovedKeys(dbMode, source);
+        const decidedKeys = new Set([...rejectedKeys, ...approvedKeys]);
+        const built = buildBenefitListProposals({ source, entries: got.entries, venues: benefitRows, runId, today, fetchedAt: got.fetchedAt, aliases, decidedKeys });
+        const st = built.stats;
+        console.log(
+          `\n${source}: list_in_county=${got.entries.length} compared=${st.compared} listed=${st.listed} still_listed=${st.stillListed} ` +
+            `maybe=${st.maybe} not_listed=${st.notListed} not_listed_already_decided=${st.notListedDecided}`,
+        );
+        for (const line of built.report) console.log(line);
+        if (built.aborted) return built;
+        // Rejection memory, and approval memory for the review-only "not on the list" cards (dropAlreadyReviewed).
+        const kept = dropAlreadyReviewed(
+          built.proposals.filter((p) => !rejectedKeys.has(rejectionKey(p.source, p.targetVenueId, p.diffHash))),
+          approvedKeys,
+        );
+        console.log(`${source}: proposals=${kept.length} (already-decided=${built.proposals.length - kept.length})`);
+        return { proposals: kept };
+      },
+      { log: (m) => console.log(m), error: (m) => console.error(m) },
+    );
+    if (lists.anyAborted) anySourceAborted = true;
+    allProposals = allProposals.concat(lists.proposals);
+  }
+
   // The automatic switch (src/lib/sourceSwitch.ts, migration 0023). Probed
   // like 0016/0021: without the table every pair stays proposal-only.
   const switchReady = observationsReady && tables.has("source_switch_resets");
@@ -721,12 +790,13 @@ async function main(): Promise<void> {
   if (dryRun) {
     const counts: Record<string, number> = {};
     for (const p of allProposals) {
-      const k = `${p.source}/${p.changeType}/${p.proposedDiff.fields_changed.filter((f) => f !== "last_verified").join("+") || "still-listed"}`;
+      const k = `${p.source}/${p.changeType}/${p.proposedDiff.fields_changed.filter((f) => f !== "last_verified").join("+") || (p.proposedDiff.meta?.needs_review || p.proposedDiff.meta?.match ? "review-only" : "still-listed")}`;
       counts[k] = (counts[k] ?? 0) + 1;
     }
     console.log(`\nDRY RUN — would write ${allProposals.length} proposal(s) + ${aliasStatements.length} alias(es):`);
     for (const [k, n] of Object.entries(counts).sort()) console.log(`  ${n}  ${k}`);
-    for (const p of allProposals.filter((x) => (x.source === CAS_SOURCE || x.source === WEBSITE_SOURCE) && (x.proposedDiff.fields_changed.length > 1 || x.changeType !== "update" || x.proposedDiff.meta?.needs_review))) {
+    const detailed = new Set<string>([CAS_SOURCE, WEBSITE_SOURCE, SNAP_SOURCE, WIC_SOURCE]);
+    for (const p of allProposals.filter((x) => detailed.has(x.source) && (x.proposedDiff.fields_changed.length > 1 || x.changeType !== "update" || x.proposedDiff.meta?.needs_review))) {
       console.log(`  ${p.changeType} ${p.targetVenueId}: ${JSON.stringify({ before: p.proposedDiff.before, after: p.proposedDiff.after, needs_review: p.proposedDiff.meta?.needs_review, summary: p.proposedDiff.meta?.summary })}`);
     }
     console.log("Nothing written.");
@@ -743,7 +813,7 @@ async function main(): Promise<void> {
   const triagePass = await runTriagePass({
     proposals: allProposals,
     // C&S rows overlap the plentiful ones (same venue, any source_type); dedupe by id.
-    currentRows: [...new Map([...currentByType.plentiful, ...currentByType.osm, ...casCurrentRows, ...websiteCurrentRows].map((r) => [r.id, r])).values()],
+    currentRows: [...new Map([...currentByType.plentiful, ...currentByType.osm, ...casCurrentRows, ...websiteCurrentRows, ...benefitCurrentRows].map((r) => [r.id, r])).values()],
     session,
     rejectedKeys,
     today,

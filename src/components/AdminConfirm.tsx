@@ -30,6 +30,8 @@
  *     title         the question, naming the thing ("Remove Eastside Pantry from the map?")
  *     children      optional body: what happens and what does not
  *     confirmLabel  names the action ("Remove from map"), never Yes or OK
+ *     cancelLabel   optional, the safe button's words (default Cancel; Keep editing
+ *                   when the form's own Cancel is the link being asked about)
  *     busyLabel     optional, shown on the action button while busy ("Removing…")
  *     tone          "danger" (red: removals) | "primary" (green: Publish, Approve all)
  *     busy          optional; while the request runs Cancel and Escape are off and the
@@ -147,6 +149,10 @@ type AdminRejectStepProps = {
   busy: boolean;
   confirmLabel: string;
   busyLabel: string;
+  /** The review deck's reason step: the reject is already made there, so it reads "No reason", not Cancel. */
+  cancelLabel?: string;
+  /** "primary" (green) where confirming only saves a note; the default is the red Confirm. */
+  confirmTone?: "danger" | "primary";
   onCancel: () => void;
   onConfirm: () => void;
   error?: string | null;
@@ -171,6 +177,8 @@ export function AdminRejectStep({
   busy,
   confirmLabel,
   busyLabel,
+  cancelLabel = "Cancel",
+  confirmTone = "danger",
   onCancel,
   onConfirm,
   error,
@@ -183,9 +191,14 @@ export function AdminRejectStep({
       <textarea ref={fieldRef} id={id} rows={2} value={reason} onChange={(e) => onReason(e.target.value)} className={inputClass} />
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="button" onClick={onCancel} disabled={busy} className={secondaryButtonClass}>
-          Cancel
+          {cancelLabel}
         </button>
-        <button type="button" onClick={onConfirm} {...busyButtonProps(busy)} className={dangerButtonClass}>
+        <button
+          type="button"
+          onClick={onConfirm}
+          {...busyButtonProps(busy)}
+          className={confirmTone === "primary" ? primaryButtonClass : dangerButtonClass}
+        >
           {busy ? busyLabel : confirmLabel}
         </button>
       </div>
@@ -202,6 +215,7 @@ type AdminConfirmProps = {
   title: string;
   children?: ReactNode;
   confirmLabel: string;
+  cancelLabel?: string;
   busyLabel?: string;
   tone: "danger" | "primary";
   busy?: boolean;
@@ -214,6 +228,7 @@ export default function AdminConfirm({
   title,
   children,
   confirmLabel,
+  cancelLabel = "Cancel",
   busyLabel,
   tone,
   busy = false,
@@ -252,7 +267,7 @@ export default function AdminConfirm({
           wrapped ("Remove from / map"). Full width, Cancel stays on top. */}
       <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
         <button ref={cancelRef} type="button" disabled={busy} onClick={onCancel} className={secondaryButtonClass}>
-          Cancel
+          {cancelLabel}
         </button>
         {/* The pressed button keeps focus while it works (busyButtonProps); Cancel is simply off. */}
         <button

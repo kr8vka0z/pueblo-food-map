@@ -22,6 +22,7 @@ import { CATEGORY_OPTIONS } from "@/lib/searchVenues";
 import { categoryColors } from "@/lib/categories";
 import { t, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/LocaleContext";
+import { NO_CAPTURE_CLASS } from "@/lib/analytics";
 
 interface EmptySearchPopoverProps {
   query: string;
@@ -58,8 +59,8 @@ export default function EmptySearchPopover({
         "border border-[var(--color-bone-200)]"
       }
     >
-      {/* Title */}
-      <p className="text-sm font-semibold text-[var(--color-ink-700)] mb-1">
+      {/* Title — ph-no-capture excludes echoed user search text (e.g. a home address) from session replay and autocapture (#971). */}
+      <p className={`${NO_CAPTURE_CLASS} text-sm font-semibold text-[var(--color-ink-700)] mb-1`}>
         {t("empty.noMatches", locale, { query })}
       </p>
 

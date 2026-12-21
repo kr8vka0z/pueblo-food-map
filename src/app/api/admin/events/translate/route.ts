@@ -1,44 +1,16 @@
 /**
  * POST /api/admin/events/translate — "Suggest Spanish" for the admin event
- * form (#757). Body: the English values of any of name, host, description,
- * what_to_bring, cancel_note. Reply: `{ ok: true, suggestions: { name_es, ... } }`
- * for the fields sent. The text is machine-made and unreviewed; this route
- * saves nothing, reads no event row and writes no audit entry.
- *
- * Auth: same as the other event routes (authorizeAdminWrite: session, then
- * Origin check). A model failure is 502 and a missing AI binding (local dev)
- * is 503, both `{ ok: false, error, message }` so the form can show `message`.
+ * form (#757). Auth: authorizeAdminWrite (session, then Origin check).
+ * Implementation shared with /api/agent/events/translate in
+ * src/lib/eventRouteHandlers.ts.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
-import { getCloudflareContext } from "@/lib/cloudflareContext";
+import type { NextRequest } from "next/server";
 import { adminWriteAccess } from "@/lib/adminAuthErrors";
-import { suggestSpanish, TranslateError, validateTranslateRequest } from "@/lib/eventTranslate";
+import { handleTranslateEvent } from "@/lib/eventRouteHandlers";
 
 export async function POST(req: NextRequest): Promise<Response> {
   const denied = await adminWriteAccess(req);
   if (denied instanceof Response) return denied;
-
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ ok: false, error: "Bad request" }, { status: 400 });
-  }
-  const validation = validateTranslateRequest(body);
-  if (!validation.ok) {
-    return NextResponse.json({ ok: false, errors: validation.errors }, { status: 422 });
-  }
-
-  try {
-    const { env } = await getCloudflareContext({ async: true });
-    const suggestions = await suggestSpanish(env.AI, validation.fields);
-    return NextResponse.json({ ok: true, suggestions });
-  } catch (err) {
-    const unavailable = err instanceof TranslateError && err.code === "unavailable";
-    return NextResponse.json(
-      { ok: false, error: unavailable ? "unavailable" : "translate_failed", message: "The Spanish suggestion could not be made." },
-      { status: unavailable ? 503 : 502 },
-    );
-  }
+  return handleTranslateEvent(req);
 }

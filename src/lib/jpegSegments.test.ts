@@ -155,3 +155,11 @@ describe("stripMetadataSegments", () => {
     expect(Array.from(stripped)).toEqual(Array.from(noExif));
   });
 });
+
+describe("readJpegDimensions — SOF bounded by its own segment", () => {
+  test("throws InvalidJpegError when the SOF segment is too short to hold height and width", () => {
+    // A 2-byte-payload SOF0 followed by a real SOS: height/width would come from the SOS header.
+    const shortSof = new Uint8Array([0xff, 0xd8, ...segment(0xc0, [8, 0]), ...segment(0xda, [1, 1, 0, 0, 63, 0]), 0x12, 0xff, 0xd9]);
+    expect(() => readJpegDimensions(shortSof.buffer as ArrayBuffer)).toThrow(InvalidJpegError);
+  });
+});

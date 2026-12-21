@@ -14,10 +14,10 @@
  * reports are admin-only, never public). Each row gets a Hide/Unhide toggle
  * calling POST /api/admin/box-checkins/[id]/visibility (that route's own
  * atomic db.batch() writes the flip AND its audit_log row together — this
- * component fires the request and, on success, calls router.refresh() so
- * the Server Component page re-fetches the row list, same convention
- * ArchiveVenueButton and SubmissionsReviewView already use rather than
- * holding a local copy of the list to reconcile by hand).
+ * component fires the request and, on success, redraws that one row from
+ * the response's visibility/hidden_by/hidden_at, same as
+ * HostAlertsAdminPanel; a router.refresh() would re-run the whole edit
+ * page's D1 reads to change one badge).
  *
  * No permission levels (Kyle's decision) — any signed-in admin can toggle
  * any row; the audit_log entry IS the accountability record, not a role
@@ -25,9 +25,10 @@
  */
 
 import { useId, useState } from "react";
-import { useRouter } from "next/navigation";
 import { parseAdminNeeds, type AdminCheckinRow } from "@/lib/blessingBoxes";
 import { t } from "@/lib/i18n";
+import { TIME_ZONE } from "@/lib/eventTime";
+import { busyButtonProps } from "@/components/formClasses";
 import { emptyStateClass, failureLineClass, secondaryButtonClass, tagClass } from "@/lib/adminCardStyles";
 
 interface BoxCheckinsAdminPanelProps {
@@ -44,14 +45,18 @@ export const KIND_LABEL: Record<AdminCheckinRow["kind"], string> = {
   problem: "Problem report",
 };
 
-const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+// Pin Pueblo time so Workers SSR (UTC) and Pueblo browsers never disagree on hydration.
+const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short", timeZone: TIME_ZONE });
 const HIDE_WORDS = ["Hide", "Saving…", "Unhide"];
 
+type VisibilityFields = Pick<AdminCheckinRow, "visibility" | "hidden_by" | "hidden_at">;
+
 export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPanelProps) {
-  const router = useRouter();
   const idPrefix = useId();
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [errorId, setErrorId] = useState<number | null>(null);
+  // Per-row result of a successful toggle, laid over the server's rows.
+  const [overrides, setOverrides] = useState<Record<number, VisibilityFields>>({});
 
   async function toggleVisibility(row: AdminCheckinRow) {
     // One check-in at a time: a second row's press would take over pendingId
@@ -67,7 +72,11 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
         body: JSON.stringify({ visibility: nextVisibility }),
       });
       if (res.status === 200) {
-        router.refresh();
+        const data = (await res.json()) as VisibilityFields;
+        setOverrides((prev) => ({
+          ...prev,
+          [row.id]: { visibility: data.visibility, hidden_by: data.hidden_by, hidden_at: data.hidden_at },
+        }));
         return;
       }
       setErrorId(row.id);
@@ -89,7 +98,8 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
 
   return (
     <ul className="divide-y divide-[var(--color-bone-200)]">
-      {checkins.map((row) => {
+      {checkins.map((serverRow) => {
+        const row = { ...serverRow, ...overrides[serverRow.id] };
         // The button's name says which check-in it acts on ("Hide Filled
         // Sep 17, 2026, 12:00 PM") through aria-labelledby pointing at this
         // row's visible kind and date, never an aria-label built from text.
@@ -97,15 +107,17 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
         const kindId = `${idPrefix}-${row.id}-kind`;
         const dateId = `${idPrefix}-${row.id}-date`;
         return (
-          <li key={row.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
+          // #992 D2-16: the button at the row's right end at every width; a
+          // full-width Hide under each check-in outweighed the check-in on a phone.
+          <li key={row.id} className="flex items-start justify-between gap-3 py-3">
+            <div className="min-w-0">
               <p className="text-sm font-medium text-[var(--color-ink-700)]">
                 <span id={kindId}>{KIND_LABEL[row.kind]}</span>
                 {row.kind === "problem" && <span className={`ml-2 ${tagClass("attention")}`}>Admin only</span>}
                 {row.visibility === "hidden" && <span className={`ml-2 ${tagClass("quiet")}`}>Hidden</span>}
               </p>
               <p className="text-xs text-[var(--color-ink-400)]">
-                <span id={dateId} className="whitespace-nowrap">{dateFormatter.format(new Date(row.created_at))}</span>
+                <span id={dateId} className="whitespace-nowrap tabular-nums">{dateFormatter.format(new Date(row.created_at))}</span>
                 {row.hidden_by && ` · hidden by ${row.hidden_by}`}
               </p>
               {row.note && <p className="mt-1 text-sm text-[var(--color-ink-700)]">{row.note}</p>}
@@ -124,17 +136,15 @@ export default function BoxCheckinsAdminPanel({ checkins }: BoxCheckinsAdminPane
                 </p>
               )}
             </div>
-            {/* WHY aria-disabled, not disabled: a natively disabled button
-                drops keyboard focus to the top of the page; this one keeps
-                it, and the click is ignored while its request runs. */}
+            {/* WHY busyButtonProps: keeps keyboard focus while ignoring presses during the request. */}
             <button
               id={buttonId}
               type="button"
               aria-labelledby={`${buttonId} ${kindId} ${dateId}`}
               onClick={() => {
-                if (pendingId !== row.id) void toggleVisibility(row);
+                void toggleVisibility(row);
               }}
-              aria-disabled={pendingId === row.id || undefined}
+              {...busyButtonProps(pendingId === row.id)}
               className={`${secondaryButtonClass} shrink-0`}
             >
               {/* All three words in one grid cell, so the button keeps the width

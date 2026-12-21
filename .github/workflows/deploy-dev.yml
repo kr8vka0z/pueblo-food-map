@@ -69,38 +69,40 @@ jobs:
       # Same pinned-SHA third-party actions as deploy-prod.yml — a mutable
       # tag could be repointed to malicious code; a SHA cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # 22 (same as ci.yml, shared cache): wrangler >=4.x refuses to run on Node <22
+          bun-version: 1.4.4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # 22 (same as ci.yml): wrangler >=4.x refuses to run on Node <22
           # (hard version check at startup, observed in run 29660459443).
-          # Matches ToastHoster's deploy workflows.
           node-version: 22
-          cache: npm
-      # Reuse node_modules when the lockfile is unchanged (see ci.yml).
-      - id: nm-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
-      - if: steps.nm-cache.outputs.cache-hit != 'true'
-        run: npm ci
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
       # Fast gate only. The full test suite is NOT re-run here: nothing lands
       # on `dev` without ci.yml's required "Lint, typecheck, build" check
       # (full suite) passing first — ruleset 22116897. Re-running it cost ~3
       # min per deploy and let a flaky test block an already-green change.
-      - run: npm run lint && npm run design:drift && npm run typecheck
-      # D1 remote migrations are NOT applied by `wrangler deploy` — must run explicitly against the staging database on every
-      # deploy that could carry a schema change. `--env staging` resolves
-      # the env.staging ADMIN_DB binding (pueblo-food-map-admin-staging) via
-      # wrangler.jsonc, not the top-level prod binding.
-      - run: npx wrangler d1 migrations apply pueblo-food-map-admin-staging --remote --env staging
+      - run: bun run lint && bun run design:drift && bun run typecheck
+      # Build BEFORE applying remote staging D1 migrations so a compile failure
+      # never mutates the staging database without a matching Worker deploy.
       # CLOUDFLARE_ENV=staging makes the build resolve wrangler.jsonc's
       # env.staging block (worker `pueblo-food-map-staging`, route
       # dev.pueblofoodmap.com, staging D1/R2, no cron) and flatten it into
       # dist/server/wrangler.json. `wrangler deploy` then reads that file via
       # .wrangler/deploy/config.json, so it takes no --env (adding one is an error).
-      - run: CLOUDFLARE_ENV=staging npx vite build
-      - run: npx wrangler deploy
+      - run: CLOUDFLARE_ENV=staging bunx vite build
+      # D1 remote migrations are NOT applied by `wrangler deploy` — must run explicitly against the staging database on every
+      # deploy that could carry a schema change. `--env staging` resolves
+      # the env.staging ADMIN_DB binding (pueblo-food-map-admin-staging) via
+      # wrangler.jsonc, not the top-level prod binding.
+      - run: bunx wrangler d1 migrations apply pueblo-food-map-admin-staging --remote --env staging
+      - run: bunx wrangler deploy
       # Post-deploy smoke check, the same script as deploy-prod.yml's
       # (scripts/smoke.sh: what it checks and why). Staging had none once, so a
       # next / OpenNext bump (the stack before vinext) that 404'd every venue

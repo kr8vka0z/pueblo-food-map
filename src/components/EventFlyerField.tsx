@@ -24,8 +24,8 @@
 import { useEffect, useRef, useState } from "react";
 import { shrinkFlyerToJpeg, UnsupportedImageError } from "@/lib/imageResize";
 import type { PublicFlyer } from "@/lib/events";
-import { dangerButtonClass, secondaryButtonClass } from "@/lib/adminCardStyles";
-import { busyButtonProps, errorClass, fieldGroupClass, hintClass, inputClass, labelClass } from "@/components/formClasses";
+import { dangerButtonClass, groupTitleClass, secondaryButtonClass } from "@/lib/adminCardStyles";
+import { busyButtonProps, errorClass, hintClass, inputClass, labelClass } from "@/components/formClasses";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
 
 export interface EventFlyerFieldProps {
@@ -43,6 +43,12 @@ const WRONG_TYPE = "That file isn't a JPEG, PNG or WebP image. Choose a differen
 
 type Busy = null | "uploading" | "saving" | "removing";
 
+const FAILED_ACTION: Record<Exclude<Busy, null>, string> = {
+  uploading: "The upload failed",
+  saving: "The description was not saved",
+  removing: "The flyer was not removed",
+};
+
 export default function EventFlyerField({ eventId, version, onVersion, initialFlyer = null }: EventFlyerFieldProps) {
   const [flyer, setFlyer] = useState<PublicFlyer | null>(initialFlyer);
   const [alt, setAlt] = useState(initialFlyer?.alt ?? "");
@@ -56,6 +62,11 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
   const focusChooseNext = useRef(false);
   // An effect, not a focus call in remove(): after a removal the pressed Remove is gone, so focus goes to
   // "Choose image" once the confirm has closed and the request has finished.
+  // A new event's Save draft lands on its edit page at #flyer (#992): focus
+  // Choose image, which also scrolls it into view, so the next step is one press.
+  useEffect(() => {
+    if (window.location.hash === "#flyer") chooseRef.current?.focus();
+  }, []);
   useEffect(() => {
     if (busy === null && !asking && focusChooseNext.current) {
       focusChooseNext.current = false;
@@ -65,8 +76,8 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
 
   if (eventId === undefined || version === undefined) {
     return (
-      <fieldset className={fieldGroupClass}>
-        <legend className={`${labelClass} px-1`}>Flyer or photo</legend>
+      <fieldset id="flyer">
+        <legend className={`${groupTitleClass} mb-2`}>Flyer or photo</legend>
         <p className="text-sm text-[var(--color-ink-500)]">Save the event first, then add a flyer here.</p>
       </fieldset>
     );
@@ -100,9 +111,9 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
         setNotice(done);
         return true;
       }
-      setError(data?.errors?.flyer ?? data?.errors?.flyer_alt ?? data?.errors?.flyer_alt_es ?? data?.message ?? "The upload failed. Try again.");
+      setError(data?.errors?.flyer ?? data?.errors?.flyer_alt ?? data?.errors?.flyer_alt_es ?? data?.message ?? `${FAILED_ACTION[busyState]}. Try again.`);
     } catch {
-      setError("The upload failed. Check your connection and try again.");
+      setError(`${FAILED_ACTION[busyState]}. Check your connection and try again.`);
     } finally {
       setBusy(null);
     }
@@ -156,8 +167,9 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
   }
 
   return (
-    <fieldset className={`space-y-3 ${fieldGroupClass}`}>
-      <legend className={`${labelClass} px-1`}>
+    // id="flyer": a new event's Save draft lands here (#992). A plain group, no box, like the form's other groups.
+    <fieldset id="flyer" className="space-y-3">
+      <legend className={`${groupTitleClass} mb-2`}>
         Flyer or photo <span className={hintClass}>(optional)</span>
       </legend>
 
@@ -165,7 +177,7 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
         // eslint-disable-next-line @next/next/no-img-element -- admin preview of a just-uploaded file; the key in ?v busts the cache on replace
         <img
           src={`${endpoint}?v=${encodeURIComponent(flyer.src)}`}
-          alt="Current flyer preview"
+          alt={alt.trim() || flyer.alt || "Current flyer preview"}
           width={flyer.width}
           height={flyer.height}
           className="max-h-72 w-auto max-w-full rounded-[var(--radius-md)] border border-[var(--color-bone-200)] bg-[var(--color-bone-100)] object-contain"
@@ -232,13 +244,13 @@ export default function EventFlyerField({ eventId, version, onVersion, initialFl
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-end">
         <div>
           <label htmlFor="event-flyer-alt" className={labelClass}>
-            Describe the picture (English)
+            Describe the picture (English) <span className={hintClass}>(optional)</span>
           </label>
           <input id="event-flyer-alt" type="text" value={alt} maxLength={200} onChange={(e) => setAlt(e.target.value)} className={inputClass} />
         </div>
         <div>
           <label htmlFor="event-flyer-alt-es" className={labelClass}>
-            Describe the picture (Spanish) <span className={hintClass}>(optional)</span>
+            Describe the picture (Spanish)
           </label>
           <input id="event-flyer-alt-es" type="text" lang="es" value={altEs} maxLength={200} onChange={(e) => setAltEs(e.target.value)} className={inputClass} />
         </div>

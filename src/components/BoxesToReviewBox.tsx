@@ -2,7 +2,7 @@
  * BoxesToReviewBox — the /admin/boxes tab's "To review" summary box (issue
  * #677, "fold Photo review and Sponsor requests into the Blessing Boxes
  * tab"): "N to review: X photos (Y reported by a visitor) and Z sponsor
- * requests," with a "Show them" link that applies the table's own "To
+ * requests," with a "Review N boxes" link (#992; was "Show them") that applies the table's own "To
  * review" filter via `?show=review` (src/app/(site)/admin/boxes/page.tsx reads it
  * server-side into AllBoxesTable's `initialShowReview` prop — same
  * `?show=review` convention #674 established for the Places tab's
@@ -18,7 +18,8 @@
 
 import Link from "next/link";
 import { pluralize } from "@/lib/pluralize";
-import { cardSlimClass, primaryButtonClass } from "@/lib/adminCardStyles";
+import { BOXES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
+import { cardSlimClass, secondaryButtonClass } from "@/lib/adminCardStyles";
 
 export interface BoxesToReviewBoxProps {
   /** Boxes with at least one photo or sponsor request pending — the "N" in the summary line, and what the "To review" chip/column count matches. */
@@ -42,13 +43,16 @@ export default function BoxesToReviewBox({
   return (
     <div className={cardSlimClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[var(--color-ink-700)]">
+        <p className="text-sm font-semibold tabular-nums text-[var(--color-ink-700)]">
           {reviewingBoxCount} to review: {pluralize(photosCount, "photo")}
           {flaggedPhotosCount > 0 && ` (${flaggedPhotosCount} reported by a visitor)`} and{" "}
           {pluralize(sponsorRequestsCount, "sponsor request")}
         </p>
-        <Link href="/admin/boxes?show=review" className={primaryButtonClass}>
-          Show them
+        {/* #992: the same first button as the Places summary box, saying what
+            it shows. The list scrolls its count line to the top and focuses it
+            (AllBoxesTable); scroll={false} so the framework doesn't undo that. */}
+        <Link href={BOXES_REVIEW_HREF} scroll={false} className={secondaryButtonClass}>
+          Review {reviewingBoxCount} {reviewingBoxCount === 1 ? "box" : "boxes"}
         </Link>
       </div>
     </div>

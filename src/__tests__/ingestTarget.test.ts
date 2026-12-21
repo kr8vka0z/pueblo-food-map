@@ -4,7 +4,7 @@
  * unit-tested for directly.
  */
 import { describe, test, expect } from "vitest";
-import { ingestTarget } from "@/lib/ingestTarget";
+import { ingestTarget, isAdminIngestBypass } from "@/lib/ingestTarget";
 
 describe("ingestTarget", () => {
   test("/ingest/static/* forwards to the PostHog assets host", () => {
@@ -26,5 +26,49 @@ describe("ingestTarget", () => {
   test("a path outside /ingest is not a proxy target", () => {
     expect(ingestTarget("/venues")).toBeNull();
     expect(ingestTarget("/ingesttypo/e/")).toBeNull();
+  });
+});
+
+describe("isAdminIngestBypass", () => {
+  test("allows same-origin /admin and /admin/* referers so admin error capture works from excluded home IPs", () => {
+    expect(
+      isAdminIngestBypass(
+        new Request("https://pueblofoodmap.com/ingest/e/", {
+          headers: { Referer: "https://pueblofoodmap.com/admin" },
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isAdminIngestBypass(
+        new Request("https://pueblofoodmap.com/ingest/e/", {
+          headers: { Referer: "https://pueblofoodmap.com/admin/places?show=review" },
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  test("rejects missing referer, public routes, /admin-like prefix tricks, and cross-origin referers", () => {
+    expect(isAdminIngestBypass(new Request("https://pueblofoodmap.com/ingest/e/"))).toBe(false);
+    expect(
+      isAdminIngestBypass(
+        new Request("https://pueblofoodmap.com/ingest/e/", {
+          headers: { Referer: "https://pueblofoodmap.com/food-pantries" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isAdminIngestBypass(
+        new Request("https://pueblofoodmap.com/ingest/e/", {
+          headers: { Referer: "https://pueblofoodmap.com/admin-fake" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isAdminIngestBypass(
+        new Request("https://pueblofoodmap.com/ingest/e/", {
+          headers: { Referer: "https://evil.example/admin/places" },
+        }),
+      ),
+    ).toBe(false);
   });
 });

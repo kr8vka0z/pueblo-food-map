@@ -42,6 +42,7 @@ import PageNav, { PAGE_NAV_CLEARANCE } from "@/components/PageNav";
 import SiteFooter from "@/components/SiteFooter";
 import FaqSection from "@/components/FaqSection";
 import CategoryLabel from "@/components/CategoryLabel";
+import HubVenueLink, { type VenueHubName } from "@/components/HubVenueLink";
 import { faqItemsFor } from "@/lib/faqItems";
 
 const PLACE_LINK_CLASS =
@@ -75,7 +76,7 @@ function HubShell({
       <div className="flex-1 w-full max-w-lg mx-auto px-4 py-8 space-y-8">
         <div>
           <h1
-            className="text-3xl font-normal text-[var(--color-ink-900)]"
+            className="text-3xl font-normal text-balance text-[var(--color-ink-900)]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {heading}
@@ -93,20 +94,27 @@ function HubShell({
 function PlaceItem({
   venue,
   locale,
+  hub,
   href,
   children,
 }: {
   venue: Venue;
   locale: Locale;
+  hub: VenueHubName;
   href?: string;
   children?: ReactNode;
 }) {
   const address = hubAddress(venue);
   return (
     <li>
-      <Link href={href ?? localizedHref(`/venue/${venue.id}`, locale)} className={PLACE_LINK_CLASS}>
+      <HubVenueLink
+        href={href ?? localizedHref(`/venue/${venue.id}`, locale)}
+        venueId={venue.id}
+        hub={hub}
+        className={PLACE_LINK_CLASS}
+      >
         {venue.name}
-      </Link>
+      </HubVenueLink>
       {address && <p className={DETAIL_CLASS}>{address}</p>}
       {children}
     </li>
@@ -128,7 +136,7 @@ export function FoodPantriesHub({ locale, venues }: { locale: Locale; venues: Ve
       <JsonLd data={buildVenueListJsonLd(pantries, locale)} />
       <ul className="space-y-4">
         {pantries.map((v) => (
-          <PlaceItem key={v.id} venue={v} locale={locale}>
+          <PlaceItem key={v.id} venue={v} locale={locale} hub="food_pantries">
             <HoursLine venue={v} locale={locale} />
           </PlaceItem>
         ))}
@@ -153,7 +161,7 @@ export function SnapWicHub({ locale, venues }: { locale: Locale; venues: Venue[]
         {t("hubs.snapWic.note", locale)} {t("hubs.snapWic.apply", locale)}{" "}
         <Link
           href={localizedHref("/resources", locale)}
-          className="inline-flex items-center min-h-12 font-semibold text-[var(--color-sage-600)] underline"
+          className="inline-flex items-center min-h-12 font-semibold text-[var(--color-sage-600)] underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
         >
           {t("resources.heading", locale)}
         </Link>
@@ -167,7 +175,7 @@ export function SnapWicHub({ locale, venues }: { locale: Locale; venues: Venue[]
             ...(v.accepts_wic === true ? [t("badge.wic", locale)] : []),
           ];
           return (
-            <PlaceItem key={v.id} venue={v} locale={locale}>
+            <PlaceItem key={v.id} venue={v} locale={locale} hub="snap_wic_stores">
               {/* #917, R3: the category and SNAP/WIC as one colored label under the address. */}
               <CategoryLabel
                 category={v.category}
@@ -216,7 +224,7 @@ export function BlessingBoxesHub({
       {showList ? (
         <ul className="space-y-4">
           {sorted.map((b) => (
-            <PlaceItem key={b.id} venue={b} locale={locale} href={boxDeepLink(b.id, locale)}>
+            <PlaceItem key={b.id} venue={b} locale={locale} hub="blessing_boxes" href={boxDeepLink(b.id, locale)}>
               {b.box.status !== "unknown" && (
                 <p className={DETAIL_CLASS + " mt-0.5"}>
                   {t("box.status", locale)}: {t(`box.status.${b.box.status}`, locale)}
@@ -251,7 +259,7 @@ export function CommunityGardensHub({ locale, venues }: { locale: Locale; venues
           </h2>
           <ul className="space-y-4">
             {items.map((v) => (
-              <PlaceItem key={v.id} venue={v} locale={locale}>
+              <PlaceItem key={v.id} venue={v} locale={locale} hub="community_gardens">
                 <HoursLine venue={v} locale={locale} />
               </PlaceItem>
             ))}

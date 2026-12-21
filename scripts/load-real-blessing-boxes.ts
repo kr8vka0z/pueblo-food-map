@@ -4,7 +4,7 @@
  * scripts/generated/ (gitignored, derivable from this committed script) and
  * never touches D1 itself.
  *
- * Source list: atlas-kb/projects/Pueblo Food Map/Blessing Boxes - Initial
+ * Source list: infra-kb/projects/Pueblo Food Map/Blessing Boxes - Initial
  * Location List.md — 27 real locations from Kyle's Google My Maps layer
  * (2026-09-18). "216 W Routt" is intentionally NOT here: that box is
  * already live via migrations/0006_convert_routt_blessing_box.sql.
@@ -29,7 +29,6 @@
  *
  * RUN — one-time, human-reviewed:
  *   bun run scripts/load-real-blessing-boxes.ts
- * (or: bunx tsx scripts/load-real-blessing-boxes.ts)
  * This only WRITES the files below; review them, then apply with wrangler
  * yourself (staging or prod — your call, not this script's). Remote writes
  * go as chunked `--command` calls, never `--file`, which routes through D1's

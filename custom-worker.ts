@@ -18,11 +18,21 @@
 // scheduled()-handler signature needs — none of which is `Element` or collides with DOM.
 import type { ExecutionContext, ExportedHandler, ScheduledController } from "@cloudflare/workers-types/experimental";
 import { runScheduledTasks } from "./src/lib/scheduledTasks";
-import { ingestRequest, ingestTarget } from "./src/lib/ingestTarget";
+import { ingestRequest, ingestTarget, isAdminIngestBypass } from "./src/lib/ingestTarget";
 import { isExcludedIp } from "./src/lib/ipMatch";
 import { applyHostIndexingPolicy } from "./src/lib/indexingHost";
 import handler from "vinext/server/fetch-handler";
 import { runWithRequestCf } from "./src/lib/cloudflareContext";
+import { installConsoleErrorCapture, reportError, requestPath } from "./src/lib/posthogError";
+import { installConsoleLogCopy } from "./src/lib/posthogLogs";
+import { dispatchServerEvent } from "./src/lib/posthogServerEvent";
+import { setLoggerEventSink } from "./src/lib/logger";
+
+// #971: copy scrubbed console.error lines to PostHog Error Tracking, copy all
+// scrubbed console lines to PostHog Logs, and wire logger.ts server events.
+installConsoleErrorCapture();
+installConsoleLogCopy();
+setLoggerEventSink(dispatchServerEvent);
 
 export default {
   // /ingest proxy (#485): PostHog's project setting "Discard client IP data"
@@ -38,7 +48,11 @@ export default {
     const url = new URL(request.url);
     const target = ingestTarget(url.pathname, url.search);
     if (target !== null) {
-      if (isExcludedIp(request.headers.get("CF-Connecting-IP"), env.ANALYTICS_EXCLUDED_IPS)) {
+      const domReq = request as unknown as Request;
+      if (
+        isExcludedIp(request.headers.get("CF-Connecting-IP"), env.ANALYTICS_EXCLUDED_IPS) &&
+        !isAdminIngestBypass(domReq)
+      ) {
         return new Response(null, { status: 204 });
       }
       // Forward the method and body as-is, to the PostHog host+path, with only
@@ -57,15 +71,23 @@ export default {
       // exact same real Workers-runtime object; the mismatch is structural
       // typing only (their ReadableStream generics disagree), not a real
       // incompatibility.
-      return fetch(ingestRequest(target, request as unknown as Request));
+      return fetch(ingestRequest(target, domReq));
     }
     // Every host but pueblofoodmap.com (dev., *.workers.dev) gets
     // `X-Robots-Tag: noindex` — src/lib/indexingHost.ts has the why. The
     // canonical host's response is returned untouched.
     // runWithRequestCf: makes request.cf readable from getCloudflareContext() (src/lib/cloudflareContext.ts).
+    // requestPath: lets console.error / PostHog logs carry the scrubbed page path.
     // `as never`: workers-types' Request/ExecutionContext vs the lib.dom-typed handler signature; same objects at runtime.
-    const response = await runWithRequestCf(request.cf, () =>
-      handler.fetch(request as never, env as never, ctx as never),
+    const response = await requestPath.run(url.pathname, () =>
+      runWithRequestCf(request.cf, async () => {
+        try {
+          return await handler.fetch(request as never, env as never, ctx as never);
+        } catch (err) {
+          reportError(err, { source: "request", path: url.pathname });
+          throw err;
+        }
+      }),
     );
     return applyHostIndexingPolicy(response, url.hostname);
   },
@@ -96,6 +118,11 @@ export default {
   // inside `vite build`) means vitest can never import custom-worker.ts directly, so nothing here can carry
   // test coverage; see scheduledTasks.ts's own header for the full reasoning.
   async scheduled(event: ScheduledController, env: CloudflareEnv, ctx: ExecutionContext) {
-    runScheduledTasks(event, env, ctx);
+    try {
+      runScheduledTasks(event, env, ctx);
+    } catch (err) {
+      reportError(err, { source: "scheduled", path: "/__scheduled" });
+      throw err;
+    }
   },
 } satisfies ExportedHandler<CloudflareEnv>;

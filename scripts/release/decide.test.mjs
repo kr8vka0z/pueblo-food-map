@@ -62,8 +62,8 @@ describe("decideCut", () => {
 
 describe("isMaintenanceOnly", () => {
   test("true only when every changed file is a dependency or CI file", () => {
-    expect(isMaintenanceOnly(["package.json", "package-lock.json", ".github/workflows/ci.yml"])).toBe(true);
-    expect(isMaintenanceOnly(["package-lock.json", "src/app/page.tsx"])).toBe(false);
+    expect(isMaintenanceOnly(["package.json", "bun.lock", ".github/workflows/ci.yml"])).toBe(true);
+    expect(isMaintenanceOnly(["bun.lock", "src/app/page.tsx"])).toBe(false);
     expect(isMaintenanceOnly(["scripts/package.json"])).toBe(false);
     expect(isMaintenanceOnly([])).toBe(false);
   });

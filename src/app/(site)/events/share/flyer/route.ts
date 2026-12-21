@@ -11,10 +11,10 @@
  * by the honeypot, the pre-parse size gate, and its own D1 counters (per IP
  * and site-wide, separate scopes from the submit's so a re-picked flyer
  * doesn't eat the sender's submit budget).
- * ponytail: a flyer uploaded and never submitted stays in the bucket
- * (at most 100 x 200 KB an hour). Upgrade path: an R2
- * lifecycle rule expiring `pending.submissions/` after 30 days, or the
- * scheduled job deleting pending keys no event_submissions row names.
+ * Abandoned uploads (picked but never submitted) and dismissed submissions'
+ * pending objects expire automatically after 30 days via the R2 lifecycle
+ * rule `expire-pending-submissions` on `pfm-event-flyers` and
+ * `pfm-event-flyers-staging` (#885).
  */
 
 import { NextRequest, NextResponse } from "next/server";

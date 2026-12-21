@@ -41,6 +41,7 @@ import {
   claimAlertRecipients,
   claimFilledAlertRecipients,
   confirmSubscription,
+  countActiveAlertSubscribers,
   notifyBoxAlerts,
   removeHostSubscriptionStatement,
   resubscribeByToken,
@@ -855,5 +856,24 @@ describe("stopSubscriptionByToken / resubscribeByToken", () => {
       prepare: () => ({ bind: () => ({ first: async () => ({ id: 1 }), run: async () => ({}) }) }),
     } as unknown as D1Database;
     expect(await resubscribeByToken(db, "tok", "secret")).toBe("resubscribed");
+  });
+});
+
+describe("countActiveAlertSubscribers", () => {
+  test("returns the distinct active confirmed subscriber count, defaulting null rows to 0", async () => {
+    let seenSql = "";
+    const db = {
+      prepare: (sql: string) => {
+        seenSql = sql;
+        return { first: async () => ({ n: 7 }) };
+      },
+    } as unknown as D1Database;
+    expect(await countActiveAlertSubscribers(db)).toBe(7);
+    expect(seenSql).toContain("COUNT(DISTINCT a.email)");
+    expect(seenSql).toContain("a.confirmed_at IS NOT NULL AND a.unsubscribed_at IS NULL");
+    expect(seenSql).toContain("v.category = 'blessing_box' AND v.status != 'archived'");
+
+    const emptyDb = { prepare: () => ({ first: async () => null }) } as unknown as D1Database;
+    expect(await countActiveAlertSubscribers(emptyDb)).toBe(0);
   });
 });

@@ -5,7 +5,7 @@ Rebuild step 3, `scripts/refresh/website.ts`) on the home server every Monday
 at 02:00 Mountain time, after the GitHub weekly refresh. It writes review
 proposals to the **production** database, so it only ever runs code from
 `origin/main`: `run.sh` resets a dedicated checkout to `origin/main` and runs
-`npm ci` before each run.
+`bun install --frozen-lockfile` before each run.
 
 Why not GitHub Actions: Gemini is reached through the Antigravity CLI (`agy`)
 under Kyle's Google login on this server, which GitHub's hosted runners can't
@@ -39,7 +39,7 @@ Nothing sources the file, so the token is in no process environment (a
 same-user process can read another's `/proc/<pid>/environ`), and agy is started with every `CLOUDFLARE_*`/`OP_*` variable removed.
 
 A run by hand with the token exported in your shell (e.g. the staging run)
-puts it in node's starting environment. To keep that path closed too, write
+puts it in the reader's starting environment. To keep that path closed too, write
 the two values to a 0600 file in the same `NAME='value'` form and pass
 `PFM_SECRETS_FILE=<file>` instead of exporting them; the reader deletes it.
 

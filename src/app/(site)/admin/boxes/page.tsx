@@ -1,9 +1,10 @@
 /**
  * /admin/boxes — the Blessing Boxes tab (admin dashboard build, approved
  * mockup Direction B "boxes first"). Everything blessing-boxes-specific
- * that doesn't belong on the Dashboard's general to-do list: an 8-week
- * reports chart and the full box table (status filters, search, Sponsor
- * filter, sort — src/components/AllBoxesTable.tsx). #678 removed the
+ * that doesn't belong on the Dashboard's general to-do list: the full box
+ * table (status filters, search, Sponsor filter, sort —
+ * src/components/AllBoxesTable.tsx), then an 8-week reports chart folded
+ * under it (#992). #678 removed the
  * status map + color key that used to sit above the chart (the table's own
  * status filter + "Needs attention first" default sort already carries that
  * "does this need attention" information, and #671 removed this tab's old
@@ -28,13 +29,12 @@
  * "To review" column/chip/sort (#677).
  *
  * `?show=review` (same convention #674 established for /admin/places) pre-
- * selects the table's "To review" chip. AllBoxesTable's `initialShowReview`
- * prop only seeds its OWN internal `useState` on first mount — clicking
- * BoxesToReviewBox's "Show them" link navigates to this SAME route with a
- * new query, and React would otherwise keep the already-mounted
- * AllBoxesTable instance (and its stale filter state) rather than re-run
- * that initializer. The `key` below forces a remount exactly when `show`
- * flips, so "Show them" actually shows them.
+ * selects the table's "To review" chip, and filter/sort/search params
+ * (`status`, `sponsor`, `sort`, `q`) hydrate the initial view. AllBoxesTable
+ * mirrors interactive filter changes into the URL and subscribes to live
+ * `useSearchParams()` updates so same-route links (like BoxesToReviewBox's
+ * "Review N boxes" or clicking the Blessing Boxes nav tab) always re-sync the
+ * table without remounting it.
  */
 
 import { headers } from "next/headers";
@@ -50,16 +50,20 @@ import AdminNav from "@/components/AdminNav";
 import BoxesToReviewBox from "@/components/BoxesToReviewBox";
 import BoxReportsChart from "@/components/BoxReportsChart";
 import AllBoxesTable from "@/components/AllBoxesTable";
-import { cardClass, pageBodyClass, pageTitleClass, sectionTitleClass } from "@/lib/adminCardStyles";
+import { ChevronDown } from "lucide-react";
+import { cardSlimClass, foldSummaryClass, pageBodyClass, pageTitleClass, sectionTitleClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
 
 /** The chart's own window — src/lib/adminDashboard.ts's bucketCheckinsByWeek default. */
 const CHART_WEEKS = 8;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+export const metadata = adminPageMetadata("Blessing Boxes", "/admin/boxes");
+
 export default async function BoxesPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ show?: string }>;
+  searchParams?: Promise<{ show?: string; status?: string; sponsor?: string; sort?: string; q?: string }>;
 } = {}) {
   const now = new Date();
   // Window start for the 8-week chart — same boundary bucketCheckinsByWeek's
@@ -90,13 +94,17 @@ export default async function BoxesPage({
   const reviewByVenueId = groupBoxReviewItems(photos, adopters);
   const reviewingBoxCount = Object.keys(reviewByVenueId).length;
   const flaggedPhotosCount = photos.filter((p) => p.status === "flagged").length;
-  const { show } = searchParams ? await searchParams : {};
+  const { show, status, sponsor, sort, q } = searchParams ? await searchParams : {};
   const showReview = show === "review";
+  const boxesCountNote =
+    inServiceCount < boxHealthEntries.length
+      ? `${boxHealthEntries.length} total, ${inServiceCount} in service`
+      : `${inServiceCount} in service`;
 
   return (
-    <main className="min-h-screen bg-[var(--color-bone-50)]">
+    <div className="min-h-screen bg-[var(--color-bone-50)]">
       <AdminNav email={identity.email} active="boxes" counts={navCounts} showActivity={identity.isOwner === true} />
-      <div className={pageBodyClass}>
+      <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
         <h2 className={pageTitleClass}>Blessing Boxes</h2>
 
         <BoxesToReviewBox
@@ -107,24 +115,35 @@ export default async function BoxesPage({
         />
 
         {/* Sections are h3: the page title above is this page's h2 (#926 decision 5). */}
-        <section className={cardClass}>
-          <h3 className={sectionTitleClass}>Box reports, last 8 weeks</h3>
-          <div className="mt-3">
-            <BoxReportsChart buckets={weeklyBuckets} />
-          </div>
-        </section>
-
         <section>
-          <h3 className={`${sectionTitleClass} mb-3`}>All boxes ({inServiceCount} in service)</h3>
-          {/* key forces a remount on `?show=review` — see this file's own header. */}
+          <h3 className={`${sectionTitleClass} mb-3`}>All boxes ({boxesCountNote})</h3>
           <AllBoxesTable
-            key={showReview ? "review" : "all"}
             entries={boxHealthEntries}
             reviewByVenueId={reviewByVenueId}
             initialShowReview={showReview}
+            initialStatusFilter={status}
+            initialSponsorFilter={sponsor}
+            initialSort={sort}
+            initialSearch={q}
           />
         </section>
-      </div>
-    </main>
+
+        {/* Below the list and folded, closed by default (#992): used less
+            than daily, and it pushed the list below the first screen. */}
+        <details className={`${cardSlimClass} group`}>
+          <summary className={foldSummaryClass}>
+            <span>Box reports, last 8 weeks</span>
+            <ChevronDown
+              size={18}
+              aria-hidden="true"
+              className="shrink-0 text-[var(--color-ink-500)] transition-transform duration-150 group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-2 border-t border-[var(--color-bone-200)] pt-3">
+            <BoxReportsChart buckets={weeklyBuckets} />
+          </div>
+        </details>
+      </main>
+    </div>
   );
 }

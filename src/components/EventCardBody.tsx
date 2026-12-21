@@ -1,68 +1,10 @@
 "use client";
 
 /**
- * EventCardBody — the promotional card for one special event (#759, umbrella
- * #156), rendered INSIDE the map's two existing card shells the way
- * BoxCardBody is: BottomSheet on a phone (`layout="sheet"`) and the desktop
- * side panel (`layout="panel"`, via EventPanel). Loaded lazily by both, so a
- * visitor who never opens an event pays nothing for it.
- *
- * Order, top to bottom (owner-approved redesign #882, which replaced #759's
- * order): flyer slot, status badge, name, "Hosted by", When, About (cut to 3
- * lines with "Read more"), the green action button, then Where (venue name in
- * bold above the address), a highlighted "What to bring" box, Share + Add to
- * calendar, and the large orange Get directions button LAST. The flyer (#760)
- * is EventFlyer: absent when the event has none or it fails to load, and the
- * card is complete without it. On the phone it sits at the top of the
- * below-the-fold section (see "Phone").
- *
- * Phone: the sheet's first, always-visible view is the badge, name, When,
- * About (3 lines) and the action button; in `layout="sheet"` the flyer /
- * Where / What to bring / Share / Calendar / Get directions follow in the
- * below-the-fold section, which keeps its full height and sits under the
- * screen edge while collapsed (the sheet slides on vaul snap points, #882;
- * same grab-bar mechanics as the box card, #666/#667). The flyer is the one
- * phone/desktop order difference: above the badge it pushed the badge and
- * name down mid-swipe (#882 preview feedback).
- *
- * About: clamped to 3 lines so the action button stays in the phone's first
- * view at 360px. "Read more" shows only when the text is actually cut, and is
- * the ONLY thing that unclamps it: expanding the sheet (swipe, grab bar) keeps
- * it at 3 lines (#882 preview feedback). On a collapsed sheet "Read more" also
- * expands the sheet; collapsing clamps it again. About unclamps at once and
- * the sheet slides to its new fully-open height (BottomSheet re-measures).
- *
- * Action button (#882, replaces the old "More information" link): full-width
- * sage-600 fill, white label, the site name under it in sage-100 (5.25:1 on
- * the fill), a chevron at the end. Wording, icon key and site name come from
- * eventAction() (eventCard.ts), shared with the event page and calendar file.
- * It renders wherever the old link did, ended or cancelled cards included.
- *
- * Badge: the countdown re-renders off the map's shared once-a-minute clock
- * (useMinuteClock — one timer for pins and card). It is plain text with no
- * live region on purpose: a minute-by-minute change must not be announced.
- * Its words carry the meaning, so it is not color-only.
- *
- * Ended or cancelled (a shared link opened late): "This event has ended" or
- * "Cancelled" + the admin's note, a way to see places open now, and NO Get
- * directions / Share / Add to calendar.
- *
- * Plain text only: every event string is rendered as a React text node (never
- * HTML), and the action button only renders if safeUrl() says http(s).
- *
- * Preview (#883, `preview`): the public "Share an event" page renders this
- * same card from the form's current values, before the event exists. Empty
- * fields show grey placeholder text instead of disappearing; the action
- * button and Get directions show faded and do nothing until there is a link /
- * an address; no close button, badge-less until there are valid times, and
- * none of the things that need a real event (Share, Add to calendar, "See
- * places open now"). Directions never link in a preview: there is no pin yet.
- * Default rendering (preview off) is unchanged.
- *
- * Directions reuse src/lib/googleMapsUrl.ts (one URL builder, no travel
- * mode so the visitor picks); distance reuses haversineMiles/formatMiles.
- * Orange + navy on the button is the same owner approval as the event pin
- * (DESIGN.md) and clears contrast (7.8:1).
+ * Special-event card body rendered inside `BottomSheet` (`layout="sheet"`),
+ * `EventPanel` (`layout="panel"`), and the public "Share an event" live preview
+ * (`preview={true}`, showing muted placeholders for unfilled fields). Plain text
+ * only; action URLs are gated on `safeUrl()`.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -98,25 +40,22 @@ import { useMinuteClock } from "@/lib/useMinuteClock";
 export interface EventCardBodyProps {
   event: PublicEventDetail;
   locale: Locale;
-  /** The visitor's real position, or null (never the Pueblo-center fallback): distance only shows when known. */
+  /** Visitor's real position (never the Pueblo-center fallback), or null. */
   userLocation: { lat: number; lng: number } | null;
-  /** DOM id of the name heading (a focus target, tabIndex -1). */
   headingId: string;
   onClose: () => void;
-  /** Ended/cancelled: switch to the existing "Open now" filter and close the card. */
   onSeeOpenNow: () => void;
-  /** "sheet" = phone bottom sheet (clipped peek under the first view); "panel" = desktop side panel. */
   layout?: "sheet" | "panel";
-  /** "sheet" only — whether the below-the-fold section is fully shown (BottomSheet's grab-bar state). */
+  /** "sheet" only: grab-bar expanded state. */
   expanded?: boolean;
-  /** "sheet" only — tapping the clipped preview expands, same action as the grab bar. */
+  /** "sheet" only: expand when tapping the collapsed peek or "Read more". */
   onRequestExpand?: () => void;
-  /** "sheet" only — id of the below-the-fold wrapper, for the grab bar's aria-controls. */
+  /** "sheet" only: id referenced by the grab bar's `aria-controls`. */
   detailSectionId?: string;
-  /** "sheet" only — the sheet is sliding closed with this card still showing; return focus now. */
+  /** "sheet" only: return focus as soon as the close animation starts. */
   closing?: boolean;
   className?: string;
-  /** The public "Share an event" live preview (#883): placeholders for empty fields, see header. */
+  /** Renders placeholders for empty fields on the public "Share an event" page. */
   preview?: boolean;
 }
 
@@ -157,7 +96,6 @@ export default function EventCardBody({
   const now = useMinuteClock();
   const text = localizeEvent(event, locale);
   const cancelled = event.status === "cancelled";
-  // A preview with no valid times yet has no badge and no When; it still shows as upcoming.
   const timeless = preview && !(Date.parse(event.ends_at) > Date.parse(event.starts_at));
   const badge = eventBadge(event, now, locale);
   const active = !cancelled && (timeless || badge.phase !== "ended");
@@ -165,16 +103,13 @@ export default function EventCardBody({
   const action = eventAction(event, locale);
   const placeholder = (key: string) => <span className="italic text-[var(--color-ink-400)]">{t(`events.card.preview.${key}`, locale)}</span>;
   const isSheet = layout === "sheet";
-  // Alt: the admin's text in the page's language, else their English text, else the event name.
   const flyer = event.flyer ? (
     <EventFlyer key={event.flyer.src} flyer={event.flyer} alt={eventText(event.flyer.alt, event.flyer.alt_es, locale) || text.name} />
   ) : null;
 
-  // ── Focus (sheet only; DesktopSidePanel does this itself for the panel) ────
-  // On open, move focus to the heading so a keyboard / screen-reader user lands
-  // in the card; on close, return it to the pin that opened it. The pin is read
-  // BEFORE focus moves (layout effect) and, because Safari doesn't focus a
-  // tapped <button>, falls back to the currently selected pin.
+  // Sheet focus management (DesktopSidePanel handles panel focus). Capture the
+  // opening pin before moving focus; Safari doesn't focus tapped buttons, so
+  // fall back to the active event pin.
   const returnFocusRef = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!isSheet) return;
@@ -184,8 +119,7 @@ export default function EventCardBody({
         ? focused
         : document.querySelector<HTMLElement>('.pfm-event-pin[aria-pressed="true"]');
   }, [isSheet]);
-  // `closing`: the sheet keeps this card on screen while it slides away
-  // (#882), so focus goes back when the close STARTS, not when it unmounts.
+  // Return focus when `closing` flips true (while the sheet is still sliding away).
   useEffect(() => {
     if (!isSheet || closing) return;
     document.getElementById(headingId)?.focus({ preventScroll: true });
@@ -195,14 +129,8 @@ export default function EventCardBody({
     };
   }, [isSheet, headingId, closing]);
 
-  // ── About clamp ───────────────────────────────────────────────────────────
-  // Clamped until "Read more" (sheet and panel alike). "Read more" only
-  // appears when the clamp actually cuts text.
-  // ponytail: measured once per text/clamp change, not on resize — the card's
-  // width is fixed per device; a rotated phone keeps the first answer.
-  // Only "Read more" opens it, on the sheet too (#882 preview feedback: a
-  // swipe up to see the rest of the card must not also unclamp About).
-  // Collapsing the sheet clamps it again, so the next swipe up shows it clamped.
+  // Only "Read more" unclamps About (expanding the sheet leaves it clamped);
+  // collapsing the sheet re-clamps it.
   const [aboutOpen, setAboutOpen] = useState(false);
   const [prevExpanded, setPrevExpanded] = useState(expanded);
   if (expanded !== prevExpanded) {
@@ -211,10 +139,8 @@ export default function EventCardBody({
   }
   const aboutClamped = !aboutOpen;
   const aboutRef = useRef<HTMLParagraphElement | null>(null);
-  // Whether the text runs past 3 lines, measured only while clamped and kept
-  // while open, so "Read more" appears/disappears in the SAME render as the
-  // clamp flips. A second render would change the section's height after the
-  // height animation below had already measured it, and end it with a jump.
+  // Measured only while clamped so "Read more" toggles in the same render as the clamp flip.
+  // ponytail: not re-measured on viewport resize or orientation change; add a ResizeObserver if needed.
   const [aboutOverflows, setAboutOverflows] = useState(false);
   useLayoutEffect(() => {
     const el = aboutRef.current;
@@ -222,7 +148,6 @@ export default function EventCardBody({
   }, [aboutClamped, text.description]);
   const aboutCut = aboutClamped && aboutOverflows;
 
-  // ── Share ─────────────────────────────────────────────────────────────────
   const [copied, setCopied] = useState(false);
   const [manualLink, setManualLink] = useState<string | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -232,9 +157,7 @@ export default function EventCardBody({
   async function handleShare() {
     void track(EVENTS.EVENT_SHARED, { eventId: event.id });
     const url = eventShareUrl(event.id, locale);
-    const result = await shareLink({ url, title: text.name, text: `${text.name} — Pueblo Food Map` });
-    // Neither a share sheet nor a clipboard: show the link to copy by hand
-    // instead of a button that silently does nothing.
+    const result = await shareLink({ url, title: text.name, text: `${text.name}: Pueblo Food Map` });
     if (result === "unsupported") setManualLink(url);
     if (result !== "copied") return;
     if (copiedTimer.current !== null) clearTimeout(copiedTimer.current);
@@ -245,16 +168,15 @@ export default function EventCardBody({
     }, 2000);
   }
 
-  // ── Pieces ─────────────────────────────────────────────────────────────────
   const badgeClass = cancelled
     ? "border-[var(--color-clay-500)] bg-[var(--color-clay-100)] text-[var(--color-clay-700)]"
     : badge.phase === "live"
-      ? // Louder than upcoming: filled navy, like the live pin label.
-        "border-[var(--color-event-pin)] bg-[var(--color-event-outline)] text-[var(--color-bone-50)] font-bold"
+      ? "border-[var(--color-event-pin)] bg-[var(--color-event-outline)] text-[var(--color-bone-50)] font-bold"
       : badge.phase === "upcoming"
         ? "border-[var(--color-event-outline)] bg-[var(--color-bone-50)] text-[var(--color-event-outline)]"
         : "border-[var(--color-bone-300)] bg-[var(--color-bone-200)] text-[var(--color-ink-700)]";
 
+  // Countdown badge intentionally omits aria-live so minute ticks aren't announced.
   const topRow = preview && timeless ? null : (
     <div className="flex items-start justify-between gap-3">
       <p
@@ -273,8 +195,6 @@ export default function EventCardBody({
           onClick={onClose}
           aria-label={t("events.card.closeAria", locale)}
           className={
-            // #882: on the phone sheet it is hidden until keyboard focus (the sheet
-            // closes by swiping down); the desktop panel keeps the visible ×.
             (isSheet ? HIDDEN_UNTIL_FOCUS + " " : "-mr-3 -mt-2 ") +
             "flex h-12 w-12 shrink-0 items-center justify-center rounded-md " +
             "text-[var(--color-ink-500)] transition-colors hover:bg-[var(--color-sage-100)] touch-manipulation " +
@@ -306,7 +226,6 @@ export default function EventCardBody({
     </div>
   );
 
-  // Ended / cancelled: the note (cancelled) or help text (ended) right under the name.
   const statusNote = cancelled ? (
     <p className="whitespace-pre-line text-sm font-medium text-[var(--color-clay-700)]">
       {text.cancelNote || t("events.card.cancelledNoNote", locale)}
@@ -360,11 +279,7 @@ export default function EventCardBody({
       <p
         ref={aboutRef}
         className={
-          // pointer-events-none while clamped: on iOS Safari a flick that starts
-          // on a box whose overflowing text is clipped never scrolls the sheet's
-          // content (iOS simulator: a flick down on the clamped About stayed
-          // put, the same flick on the text a line below scrolled). The touch
-          // then lands on the section instead, which scrolls normally.
+          // pointer-events-none while clamped: on iOS Safari a flick starting on clipped overflowing text won't scroll the sheet.
           "whitespace-pre-line text-sm leading-relaxed text-[var(--color-ink-700)]" +
           (aboutClamped ? " line-clamp-3 pointer-events-none" : "")
         }
@@ -379,7 +294,7 @@ export default function EventCardBody({
             if (isSheet && !expanded) onRequestExpand?.();
           }}
           className={
-            // The ::before strip takes the tap target to 48px without adding height to the first view.
+            // ::before extends the tap target to 48px without adding vertical height to the first view.
             "relative mt-1 py-1 text-sm font-semibold text-[var(--color-sage-600)] underline underline-offset-2 " +
             "before:absolute before:inset-x-0 before:-inset-y-2.5 hover:text-[var(--color-sage-700)] touch-manipulation " +
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)]"
@@ -392,8 +307,6 @@ export default function EventCardBody({
   ) : null;
 
   const ActionIcon = action ? ACTION_ICONS[action.kind] : null;
-  // Ended/cancelled: hidden like Share and Calendar (Kyle, 2026-11-03), so it never stacks on "See places open now".
-  // Preview with no link yet: the button's look, faded, with what to add instead of the site name.
   const previewKind = EVENT_LINK_LABELS.find((l) => l === event.link_label && l !== "custom") ?? "website";
   const PreviewIcon = ACTION_ICONS[previewKind];
   const actionButton =
@@ -428,7 +341,6 @@ export default function EventCardBody({
         <ActionIcon size={22} aria-hidden className="shrink-0" />
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block text-base font-bold">{action.label}</span>
-          {/* sage-100 on sage-600 = 5.25:1. */}
           <span className="block truncate text-xs text-[var(--color-sage-100)]">{action.site}</span>
         </span>
         <ChevronRight size={18} aria-hidden className="shrink-0" />
@@ -469,7 +381,6 @@ export default function EventCardBody({
       rel="noopener noreferrer"
       aria-label={t("events.card.directionsAria", locale, { name: text.name })}
       className={
-        // Orange + navy: the owner-approved event exception (DESIGN.md), 7.8:1.
         "flex min-h-14 w-full items-center justify-center gap-2 rounded-[var(--radius-md)] " +
         "bg-[var(--color-event-pin)] px-4 py-3 text-base font-bold text-[var(--color-event-outline)] " +
         "transition-colors touch-manipulation " +
@@ -491,6 +402,7 @@ export default function EventCardBody({
         </button>
         <button
           type="button"
+          data-attr="event-calendar"
           onClick={() => {
             void track(EVENTS.EVENT_CALENDAR_ADDED, { eventId: event.id, surface: "map" });
             downloadEventCalendar(event, locale);
@@ -501,8 +413,7 @@ export default function EventCardBody({
           {t("events.card.calendar", locale)}
         </button>
       </div>
-      {/* Always mounted, outside the button: a live region that appears together
-          with its text is announced unreliably; one whose text changes is not. */}
+      {/* Always mounted outside the button so screen readers announce text changes reliably. */}
       <span className="sr-only" role="status">{copied ? t("events.card.shareCopied", locale) : ""}</span>
       {manualLink && (
         <p className="text-sm text-[var(--color-ink-700)]">
@@ -528,12 +439,9 @@ export default function EventCardBody({
     </button>
   ) : null;
 
-  // ── Layouts ────────────────────────────────────────────────────────────────
   if (isSheet) {
     return (
       <div className={`flex flex-col ${className}`}>
-        {/* First view (always visible): badge, name, When, About (3 lines) and the action
-            button. Nothing is inserted above the badge, so expanding never shifts it. */}
         <div className="flex flex-col gap-3 px-5 pt-2">
           {topRow}
           {heading}
@@ -543,22 +451,16 @@ export default function EventCardBody({
           {actionButton}
           {openNowButton}
         </div>
-        {/* Below the fold. Since #882 the sheet slides (vaul snap points), so
-            this keeps its full height (no clip, no fade) and collapsed just
-            means it sits below the screen edge with `data-peek-px` showing.
-            `inert` while collapsed so Tab and screen readers can't reach the
-            half-shown buttons; a tap still falls through to the expand handler. */}
+        {/* Full height so ScrollSheet measures it; `data-peek-px` sets the collapsed peek. */}
         <div
           id={detailSectionId}
           data-peek-px="96"
           onClick={!expanded ? onRequestExpand : undefined}
           className={"relative px-5 pt-3 " + (expanded ? "" : "cursor-pointer")}
         >
+          {/* `inert` while collapsed hides half-shown controls from Tab/AT while taps still bubble to expand. */}
           <div className="flex flex-col gap-4" inert={!expanded}>
-            {/* Phone: the flyer sits at the top of this section, not above the
-                badge (#882 preview feedback: there it pushed the badge and
-                name down mid-swipe). Always rendered, so nothing appears
-                mid-motion; its box reserves the image's aspect ratio. */}
+            {/* Flyer sits below the fold on phone so it never shifts the badge/name mid-swipe. */}
             {flyer}
             {whereBlock}
             {bringBlock}

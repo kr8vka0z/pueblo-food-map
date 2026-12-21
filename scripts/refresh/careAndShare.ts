@@ -1,6 +1,6 @@
 /**
  * careAndShare.ts — the Care and Share Food Bank reader (Venue Data Rebuild
- * step 2; atlas-kb "PFM Venue Data Rebuild Plan 2026-10-25", "Sources").
+ * step 2; infra-kb "PFM Venue Data Rebuild Plan 2026-10-25", "Sources").
  * Care and Share is the named authority for hours, address, phone and
  * website of the pantries and meal sites it partners with.
  *
@@ -141,7 +141,7 @@ function toCasSchedule(raw: Record<string, unknown>): CasSchedule | null {
 let countyRing: [number, number][] | null = null;
 function countyOutline(): [number, number][] {
   if (!countyRing) {
-    // WHY import.meta.url: package.json is "type": "module", so tsx runs this as ESM where `__dirname` doesn't exist
+    // WHY import.meta.url: package.json is "type": "module", so ESM has no bare `__dirname`
     // (vitest shims it, which is how the bare form passed tests and crashed the 2026-10-26 and 11-02 scheduled runs).
     const geo = JSON.parse(readFileSync(new URL("../../public/data/pueblo-county-boundary.geojson", import.meta.url), "utf-8")) as {
       features: { geometry: { type: string; coordinates: [number, number][][] } }[];

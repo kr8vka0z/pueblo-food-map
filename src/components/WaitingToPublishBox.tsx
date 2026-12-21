@@ -28,9 +28,11 @@
  */
 
 import { Fragment } from "react";
+import { ChevronDown } from "lucide-react";
 import { categoryLabels } from "@/lib/categories";
 import { formatFieldValue } from "@/components/ProposalCard";
-import { clayNoticeClass, keepTogetherClass } from "@/lib/adminCardStyles";
+import { clayNoticeClass, focusRingClass, keepTogetherClass } from "@/lib/adminCardStyles";
+import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import type { VenueCategory } from "@/types/venue";
 
 export interface WaitingToPublishChange {
@@ -84,11 +86,27 @@ export default function WaitingToPublishBox({ changes }: WaitingToPublishBoxProp
     .filter((c) => c.onMapNow !== c.afterPublish);
   if (shown.length === 0) return null;
 
+  // #992 D2-9: folded closed, the count in its one line, so a long list of
+  // changes no longer pushes the form a screen down; "Changed by" once when
+  // one person made them all, instead of the same line under every field.
+  const oneWho = shown.every((c) => c.who === shown[0].who) ? shown[0].who : null;
+  const count = `${shown.length} ${shown.length === 1 ? "change" : "changes"} waiting to publish`;
+
   return (
-    <div className={clayNoticeClass}>
-      <p className="font-semibold">Waiting to publish</p>
-      <p className="mt-1">These changes won&apos;t show on the public map until the next Publish.</p>
-      <dl className="mt-3 flex flex-col gap-3">
+    <details className={`group ${clayNoticeClass}`}>
+      <summary
+        className={
+          `-mx-2 flex min-h-12 touch-manipulation cursor-pointer list-none items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 ` +
+          `font-semibold transition-colors duration-150 hover:bg-[var(--color-sage-100)] ${PRESS_FEEDBACK} ${focusRingClass} ` +
+          `[&::-webkit-details-marker]:hidden`
+        }
+      >
+        <span>{count}</span>
+        <ChevronDown size={18} aria-hidden="true" className="shrink-0 transition-transform duration-150 group-open:rotate-180" />
+      </summary>
+      <p className="mt-1">These changes won&rsquo;t show on the public map until the next Publish.</p>
+      {oneWho && <p className="mt-1 text-xs text-[var(--color-ink-500)]">Changed by {oneWho}</p>}
+      <dl className="mt-3 mb-2 flex flex-col gap-3">
         {shown.map((change) => (
           <div key={change.field}>
             <dt className="font-semibold">{change.label}</dt>
@@ -100,11 +118,11 @@ export default function WaitingToPublishBox({ changes }: WaitingToPublishBoxProp
               <span className="font-medium">
                 <ValueText field={change.field} text={change.afterPublish} struck={false} />
               </span>
-              <span className="block text-xs text-[var(--color-ink-500)]">Changed by {change.who}</span>
+              {!oneWho && <span className="block text-xs text-[var(--color-ink-500)]">Changed by {change.who}</span>}
             </dd>
           </div>
         ))}
       </dl>
-    </div>
+    </details>
   );
 }

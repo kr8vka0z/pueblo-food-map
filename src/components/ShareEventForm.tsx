@@ -23,8 +23,7 @@
  * WHY the link travels as `link_url`: `website` is PublicForm's honeypot key.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Drawer } from "vaul";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Eye } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { t, type Locale } from "@/lib/i18n";
@@ -34,8 +33,9 @@ import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { PUBLIC_EVENT_LINK_LABELS } from "@/lib/adminEventValidation";
 import type { GeocodeMatch } from "@/lib/censusGeocode";
 import { safeUrl } from "@/lib/safeUrl";
-import { NO_CAPTURE_CLASS } from "@/lib/analytics";
+import { EVENTS, NO_CAPTURE_CLASS, track } from "@/lib/analytics";
 import { shrinkFlyerToJpeg, UnsupportedImageError } from "@/lib/imageResize";
+import { useOverlayRegistration, useScrollLock } from "@/lib/overlayRegistry";
 import PublicForm, { Field, PrivacyNote, type FieldErrors } from "@/components/PublicForm";
 import ShareEventPreview from "@/components/ShareEventPreview";
 
@@ -88,6 +88,16 @@ const EMPTY: ShareEventValues = {
 type AddressCheck = "found" | "multiple" | "none" | "error" | "stale";
 
 const SECTION = "pt-4 border-t border-[var(--color-bone-200)] text-[11px] font-semibold uppercase tracking-wider text-[var(--color-ink-400)]";
+
+/** Postel's law (#959): accept bare domain URLs like "example.org/event" by prepending https://. */
+export function normalizeEventLinkUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) return trimmed;
+  // Require a dot in the host segment so gibberish like "not a url" still fails safeUrl.
+  if (/^[^\s/]+\.[^\s/]+/.test(trimmed)) return `https://${trimmed}`;
+  return trimmed;
+}
 
 export default function ShareEventForm() {
   const pathname = usePathname();
@@ -226,7 +236,8 @@ export default function ShareEventForm() {
     else if (v.start && v.end <= v.start) e.end = t("shareEvent.validation.endBeforeStart", locale);
     if (!v.description.trim()) e.description = t("shareEvent.validation.descriptionRequired", locale);
     if (!v.address.trim()) e.address = t("shareEvent.validation.addressRequired", locale);
-    if (v.linkUrl.trim() && !safeUrl(v.linkUrl.trim())) e.linkUrl = t("shareEvent.validation.linkInvalid", locale);
+    const normalizedLink = normalizeEventLinkUrl(v.linkUrl);
+    if (normalizedLink && !safeUrl(normalizedLink)) e.linkUrl = t("shareEvent.validation.linkInvalid", locale);
     if (!submitterName.trim()) e.submitterName = t("shareEvent.validation.submitterNameRequired", locale);
     if (!submitterEmail.trim()) e.submitterEmail = t("shareEvent.validation.emailRequired", locale);
     else if (!EMAIL_RE.test(submitterEmail)) e.submitterEmail = t("shareEvent.validation.emailInvalid", locale);
@@ -239,19 +250,20 @@ export default function ShareEventForm() {
       return <input {...control} type="text" value={values[key]} onChange={(e) => set(key, e.target.value)} maxLength={max} {...extra} />;
     };
 
-  const card = <ShareEventPreview values={values} flyer={flyer} locale={locale} />;
+  const card = (
+    <ShareEventPreview
+      values={{ ...values, linkUrl: normalizeEventLinkUrl(values.linkUrl) }}
+      flyer={flyer}
+      locale={locale}
+    />
+  );
 
   // Phone only: Preview beside Send, pinned to the screen's bottom edge while the form is on screen.
   const submitRow = (submit: ReactNode) => (
     <div className="sticky bottom-[calc(var(--bottom-nav-clearance)+env(safe-area-inset-bottom))] z-10 -mx-4 flex gap-2 bg-[var(--color-bone-50)] px-4 py-3 md:static md:mx-0 md:p-0">
       <button
         type="button"
-        // Blur first: vaul hides the page from screen readers when the sheet opens, and Chrome refuses
-        // (console warning) while this button still holds focus behind it.
-        onClick={(e) => {
-          e.currentTarget.blur();
-          setSheetOpen(true);
-        }}
+        onClick={() => setSheetOpen(true)}
         className={
           "md:hidden inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[var(--radius-md)] " +
           "border-2 border-[var(--color-sage-600)] bg-white text-base font-semibold text-[var(--color-sage-700)] " +
@@ -275,7 +287,10 @@ export default function ShareEventForm() {
       fieldIds={FIELD_IDS}
       rateLimitField="name"
       validate={validate}
-      onSuccess={() => setSent(true)}
+      onSuccess={() => {
+        setSent(true);
+        void track(EVENTS.EVENT_SUBMITTED, { has_flyer: flyerRef.current !== null });
+      }}
       submitRow={submitRow}
       beforeSubmit={beforeSubmit}
       onFailure={(error) => {
@@ -297,31 +312,68 @@ export default function ShareEventForm() {
         address: pinRef.current?.matchedAddress ?? values.address.trim(),
         lat: pinRef.current?.lat,
         lng: pinRef.current?.lng,
-        link_url: values.linkUrl.trim() || undefined,
+        link_url: normalizeEventLinkUrl(values.linkUrl) || undefined,
         link_label: values.linkLabel,
         flyer_key: flyerRef.current?.key,
         submitter_name: submitterName.trim(),
         submitter_email: submitterEmail.trim(),
       })}
     >
-      {(errors, locale) => (
+      {(errors, locale, onBlurField) => (
         <>
           <p className={SECTION + " pt-0 border-t-0"}>{t("shareEvent.section.event", locale)}</p>
           <Field id={FIELD_IDS.name} label={t("shareEvent.name.label", locale)} required error={errors.name}>
-            {text("name", SUGGEST_VENUE_NAME, { placeholder: t("shareEvent.name.placeholder", locale) })}
+            {text("name", SUGGEST_VENUE_NAME, {
+              name: "name",
+              enterKeyHint: "next",
+              onBlur: () => onBlurField("name"),
+              placeholder: t("shareEvent.name.placeholder", locale),
+            })}
           </Field>
           <Field id={FIELD_IDS.host} label={t("shareEvent.host.label", locale)} required error={errors.host}>
-            {text("host", SUGGEST_VENUE_NAME, { placeholder: t("shareEvent.host.placeholder", locale) })}
+            {text("host", SUGGEST_VENUE_NAME, {
+              name: "host",
+              enterKeyHint: "next",
+              onBlur: () => onBlurField("host"),
+              placeholder: t("shareEvent.host.placeholder", locale),
+            })}
           </Field>
           <Field id={FIELD_IDS.date} label={t("shareEvent.date.label", locale)} required error={errors.date}>
-            {(control) => <input {...control} type="date" value={values.date} onChange={(e) => set("date", e.target.value)} />}
+            {(control) => (
+              <input
+                {...control}
+                name="date"
+                type="date"
+                value={values.date}
+                onChange={(e) => set("date", e.target.value)}
+                onBlur={() => onBlurField("date")}
+              />
+            )}
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field id={FIELD_IDS.start} label={t("shareEvent.start.label", locale)} required error={errors.start}>
-              {(control) => <input {...control} type="time" value={values.start} onChange={(e) => set("start", e.target.value)} />}
+              {(control) => (
+                <input
+                  {...control}
+                  name="start"
+                  type="time"
+                  value={values.start}
+                  onChange={(e) => set("start", e.target.value)}
+                  onBlur={() => onBlurField("start")}
+                />
+              )}
             </Field>
             <Field id={FIELD_IDS.end} label={t("shareEvent.end.label", locale)} required error={errors.end}>
-              {(control) => <input {...control} type="time" value={values.end} onChange={(e) => set("end", e.target.value)} />}
+              {(control) => (
+                <input
+                  {...control}
+                  name="end"
+                  type="time"
+                  value={values.end}
+                  onChange={(e) => set("end", e.target.value)}
+                  onBlur={() => onBlurField("end")}
+                />
+              )}
             </Field>
           </div>
           <p className="-mt-3 text-xs text-[var(--color-ink-400)]">{t("shareEvent.timeHint", locale)}</p>
@@ -335,30 +387,37 @@ export default function ShareEventForm() {
             {(control) => (
               <textarea
                 {...control}
+                name="description"
                 rows={3}
                 value={values.description}
                 onChange={(e) => set("description", e.target.value)}
+                onBlur={() => onBlurField("description")}
                 placeholder={t("shareEvent.description.placeholder", locale)}
                 maxLength={SUGGEST_NOTES}
               />
             )}
           </Field>
           <Field id="share-bring" label={t("shareEvent.bring.label", locale)}>
-            {text("whatToBring", EVENT_SHORT_TEXT, { placeholder: t("shareEvent.bring.placeholder", locale) })}
+            {text("whatToBring", EVENT_SHORT_TEXT, { name: "whatToBring", enterKeyHint: "next", placeholder: t("shareEvent.bring.placeholder", locale) })}
           </Field>
 
           <p className={SECTION}>{t("shareEvent.section.where", locale)}</p>
           <Field id="share-venue-name" label={t("shareEvent.venueName.label", locale)}>
-            {text("venueName", SUGGEST_VENUE_NAME, { placeholder: t("shareEvent.venueName.placeholder", locale) })}
+            {text("venueName", SUGGEST_VENUE_NAME, { name: "venueName", enterKeyHint: "next", placeholder: t("shareEvent.venueName.placeholder", locale) })}
           </Field>
           <Field id={FIELD_IDS.address} label={t("shareEvent.address.label", locale)} required error={errors.address}>
             {(control) => (
               <input
                 {...control}
+                name="address"
                 type="text"
+                enterKeyHint="next"
                 value={values.address}
                 onChange={(e) => editAddress(e.target.value)}
-                onBlur={() => void checkAddress()}
+                onBlur={() => {
+                  onBlurField("address");
+                  void checkAddress();
+                }}
                 placeholder={t("shareEvent.address.placeholder", locale)}
                 autoComplete="street-address"
                 maxLength={SUGGEST_ADDRESS}
@@ -411,12 +470,16 @@ export default function ShareEventForm() {
             {(control) => (
               <input
                 {...control}
+                name="linkUrl"
                 type="url"
                 inputMode="url"
                 autoCapitalize="off"
                 autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
                 value={values.linkUrl}
                 onChange={(e) => set("linkUrl", e.target.value)}
+                onBlur={() => onBlurField("linkUrl")}
                 placeholder={t("shareEvent.link.placeholder", locale)}
                 maxLength={SUGGEST_CONTACT}
               />
@@ -465,7 +528,7 @@ export default function ShareEventForm() {
               <button
                 type="button"
                 onClick={() => setFlyerBoth(null)}
-                className="mt-2 inline-flex min-h-12 items-center text-sm font-medium text-[var(--color-danger)] underline underline-offset-2"
+                className="mt-2 inline-flex min-h-12 items-center text-sm font-medium text-[var(--color-danger)] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
               >
                 {t("shareEvent.flyer.remove", locale)}
               </button>
@@ -477,10 +540,14 @@ export default function ShareEventForm() {
             {(control) => (
               <input
                 {...control}
+                name="submitterName"
                 type="text"
                 autoComplete="name"
+                spellCheck={false}
+                enterKeyHint="next"
                 value={submitterName}
                 onChange={(e) => setSubmitterName(e.target.value)}
+                onBlur={() => onBlurField("submitterName")}
                 maxLength={SUGGEST_VENUE_NAME}
               />
             )}
@@ -490,19 +557,21 @@ export default function ShareEventForm() {
             label={t("shareEvent.submitterEmail.label", locale)}
             required
             error={errors.submitterEmail}
-            hint={t("shareEvent.submitterEmail.hint", locale)}
             after={<PrivacyNote locale={locale} />}
           >
             {(control) => (
               <input
                 {...control}
+                name="submitterEmail"
                 type="email"
                 value={submitterEmail}
                 onChange={(e) => setSubmitterEmail(e.target.value)}
+                onBlur={() => onBlurField("submitterEmail")}
                 placeholder={t("shareEvent.submitterEmail.placeholder", locale)}
                 autoComplete="email"
                 autoCapitalize="off"
                 autoCorrect="off"
+                spellCheck={false}
                 enterKeyHint="send"
                 maxLength={EMAIL}
               />
@@ -512,6 +581,35 @@ export default function ShareEventForm() {
       )}
     </PublicForm>
   );
+
+  const previewOpen = sheetOpen && !sent;
+  const previewTitleId = useId();
+  const previewDialogRef = useRef<HTMLDialogElement>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  useOverlayRegistration(previewOpen);
+  useScrollLock(previewOpen);
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (!dialog) return;
+    if (previewOpen && !dialog.open) {
+      previouslyFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      dialog.showModal();
+    } else if (!previewOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [previewOpen]);
+
+  useEffect(() => {
+    const dialog = previewDialogRef.current;
+    if (!dialog) return;
+    function handleClose() {
+      setSheetOpen(false);
+      previouslyFocusedRef.current?.focus();
+    }
+    dialog.addEventListener("close", handleClose);
+    return () => dialog.removeEventListener("close", handleClose);
+  }, []);
 
   // WHY one tree for both states: PublicForm must keep its place (same parent
   // elements) when `sent` flips, or React remounts it and its thank-you
@@ -524,7 +622,7 @@ export default function ShareEventForm() {
           // A full page load on purpose: it gives the next event a fresh Turnstile token and an empty form.
           <a
             href={pathname}
-            className="inline-flex min-h-12 items-center text-sm font-semibold text-[var(--color-sage-600)] underline underline-offset-2 hover:text-[var(--color-sage-700)]"
+            className="inline-flex min-h-12 items-center text-sm font-semibold text-[var(--color-sage-600)] underline underline-offset-2 hover:text-[var(--color-sage-700)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
           >
             {t("shareEvent.another", locale)}
           </a>
@@ -543,21 +641,33 @@ export default function ShareEventForm() {
           <p className="mt-3 text-xs text-[var(--color-ink-500)]">{t("shareEvent.preview.note", locale)}</p>
         </aside>
       )}
-      <Drawer.Root open={sheetOpen && !sent} onOpenChange={setSheetOpen}>
-        <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-[1100] bg-[rgba(26,24,23,0.45)]" />
-          <Drawer.Content
-            aria-describedby={undefined}
+      <dialog
+        ref={previewDialogRef}
+        aria-labelledby={previewTitleId}
+        onClick={(e) => {
+          if (e.target === previewDialogRef.current) setSheetOpen(false);
+        }}
+        className={
+          "fixed inset-x-0 bottom-0 top-auto z-[1101] m-0 w-full max-w-none " +
+          "border-0 bg-transparent p-0 backdrop:bg-[rgba(26,24,23,0.45)] md:hidden"
+        }
+      >
+        {previewOpen && (
+          <div
             data-testid="share-preview-sheet"
-            className={`${NO_CAPTURE_CLASS} fixed inset-x-0 bottom-0 z-[1101] flex max-h-[90dvh] flex-col rounded-t-[20px] bg-[var(--color-bone-50)] outline-none md:hidden`}
+            className={`${NO_CAPTURE_CLASS} flex max-h-[90dvh] flex-col rounded-t-[20px] bg-[var(--color-bone-50)] outline-none`}
           >
-            <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-[var(--color-bone-300)]" />
-            <Drawer.Title className="mx-auto mt-2 shrink-0 rounded-full bg-[var(--color-event-outline)] px-3 py-1 text-xs font-bold text-[var(--color-bone-50)]">
+            <h2
+              id={previewTitleId}
+              className="mx-auto mt-3 shrink-0 rounded-full bg-[var(--color-event-outline)] px-3 py-1 text-xs font-bold text-[var(--color-bone-50)]"
+            >
               {t("shareEvent.preview.sheetTag", locale)}
-            </Drawer.Title>
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">{card}</div>
+            </h2>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">{card}</div>
             <div className="shrink-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2">
-              <Drawer.Close
+              <button
+                type="button"
+                onClick={() => setSheetOpen(false)}
                 className={
                   "flex h-12 w-full items-center justify-center rounded-[var(--radius-md)] border border-[var(--color-bone-300)] " +
                   "bg-white text-base font-semibold text-[var(--color-ink-700)] focus-visible:outline-none focus-visible:ring-2 " +
@@ -565,11 +675,11 @@ export default function ShareEventForm() {
                 }
               >
                 {t("shareEvent.preview.back", locale)}
-              </Drawer.Close>
+              </button>
             </div>
-          </Drawer.Content>
-        </Drawer.Portal>
-      </Drawer.Root>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

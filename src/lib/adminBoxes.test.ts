@@ -3,7 +3,7 @@
  * (not real SQLite; the SQL shape itself is already proven against real
  * migrations in adminBoxHealthQueries.sql.test.ts, and the status math is
  * already proven in boxHealth.test.ts — this file only covers the mapping/
- * degrade wiring specific to this module: fast-exit on zero boxes, mapping
+ * degrade wiring specific to this module: empty result on zero boxes, mapping
  * a latest check-in + sponsor names onto each venue, and degrading to "no
  * sponsor data" when the adopter-names read fails).
  */
@@ -29,18 +29,20 @@ function makeFakeDb(opts: {
   adopterNamesFails?: boolean;
   adopterNameRows?: { venue_id: string; display_name: string }[];
 }) {
+  const adopterNames = async () => {
+    if (opts.adopterNamesFails) throw new Error("adopter read failed");
+    return { results: opts.adopterNameRows ?? [], meta: {} };
+  };
   return {
     prepare: (sql: string) => ({
       bind: () => ({
         all: async () => {
-          if (sql.includes("box_adopters")) {
-            if (opts.adopterNamesFails) throw new Error("adopter read failed");
-            return { results: opts.adopterNameRows ?? [], meta: {} };
-          }
+          if (sql.includes("box_adopters")) return adopterNames();
           return { results: [], meta: {} };
         },
       }),
       all: async () => {
+        if (sql.includes("box_adopters")) return adopterNames();
         // Check box_checkins FIRST — SELECT_LATEST_CHECKIN_PER_BOX_SQL's own
         // WHERE clause also contains "v.category = 'blessing_box'", so the
         // venues check below would otherwise shadow it.
@@ -57,7 +59,7 @@ function makeFakeDb(opts: {
 }
 
 describe("loadBoxHealthEntries", () => {
-  test("zero boxes -> empty array, no further reads attempted", async () => {
+  test("zero boxes -> empty array", async () => {
     const db = makeFakeDb({ venues: [] });
     const entries = await loadBoxHealthEntries(db, new Date("2026-09-20T00:00:00.000Z"));
     expect(entries).toEqual([]);

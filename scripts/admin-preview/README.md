@@ -8,7 +8,7 @@ Agents: read [docs/agents/admin-preview.md](../../docs/agents/admin-preview.md) 
 
 ## Start
 
-From the repo root, after `npm ci`, with [Bun](https://bun.sh) and, for the public link,
+From the repo root, after `bun install --frozen-lockfile`, with [Bun](https://bun.sh) and, for the public link,
 [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/)
 installed:
 
@@ -36,7 +36,9 @@ running after the terminal or agent session that started them closes. They stop 
 
 ## Addresses it prints
 
-- **Local:** `http://127.0.0.1:8792/__preview/signin`. Opening it signs you in and takes you to the Dashboard.
+- **Local:** `http://127.0.0.1:8795/__preview/signin`. Opening it signs you in and takes you to the Dashboard. If another
+  service on the machine holds port 8794 or 8795, set `PFM_PREVIEW_WORKER_PORT` and `PFM_PREVIEW_PROXY_PORT` to
+  free ports before `start.sh`.
 - **Public** (unless `--no-tunnel`): a random `https://<words>.trycloudflare.com` address with
   `/__preview/signin` on the end. It stays the same while the tunnel runs (a second `start.sh` keeps it) and
   changes after `stop.sh` or `start.sh --no-tunnel`. Send it to the site's owner in chat only, never in a pull
@@ -63,8 +65,9 @@ Logs and the made-up data stay in `.wrangler/admin-preview/` (gitignored) until 
 - **Emails are not sent.** No email key exists here, so alert and sign-up emails fail quietly.
 - **Passkeys don't work.** They are tied to the real site addresses.
 - **Map tiles may be blank.** The map key only works on the real site addresses.
-- **Visitor and map-usage numbers** say "unavailable right now". No analytics keys exist here, and the proxy
-  answers the page's analytics calls itself so nothing reaches the real analytics.
+- **Visitor and map-usage numbers** are made up, for the 30-day view only, from a stored copy the seed writes at
+  start. The 7- and 90-day views, and all views a day after the start, say "unavailable right now". No analytics
+  keys exist here, and the proxy answers the page's analytics calls itself so nothing reaches the real analytics.
 - **"Suggest Spanish"** on the event form doesn't work: it would call Cloudflare's AI service, so the proxy
   refuses it.
 - **Signing out** signs out only your browser. Everyone shares one made-up session.
@@ -82,8 +85,8 @@ Logs and the made-up data stay in `.wrangler/admin-preview/` (gitignored) until 
 - Signing in is part of the made-up data (a session row in the local database). Nothing asks for or reads an
   emailed sign-in code.
 - **Its own storage.** The preview's database and file storage live in `.wrangler/admin-preview/state`, deleted
-  and recreated empty on every start. It never reads or writes the ordinary `.wrangler/state` that `npm run dev`
-  and `npm run preview` use, so nothing you have there shows through the public link. (`vite.config.ts` points
+  and recreated empty on every start. It never reads or writes the ordinary `.wrangler/state` that `bun run dev`
+  and `bun run preview` use, so nothing you have there shows through the public link. (`vite.config.ts` points
   the app at that folder only when the tool sets `PFM_ADMIN_PREVIEW_PERSIST`.)
 - **Its own secrets.** Your `.dev.vars` and `.env` files are never used by the preview's app and are never
   changed. Each start writes a fresh secrets file with exactly three entries (a random `BETTER_AUTH_SECRET`, and

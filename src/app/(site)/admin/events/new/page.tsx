@@ -21,13 +21,19 @@ import AdminNav from "@/components/AdminNav";
 import EventForm, { type EventFormValues } from "@/components/EventForm";
 import { loadPendingEventSubmission, parseSubmissionPayload } from "@/lib/eventSubmissions";
 import { utcIsoToPuebloLocal } from "@/lib/eventTime";
-import { formPageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
+import { adminShellWidthClass, formPageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
+
+export const metadata = adminPageMetadata("Add event", "/admin/events/new");
 
 export default async function NewEventPage({ searchParams }: { searchParams?: Promise<{ from?: string }> }) {
   const { from } = searchParams ? await searchParams : {};
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
-  const [venues, navCounts] = await Promise.all([loadVenueChoices(db).catch(() => [] as VenueChoice[]), loadAdminNavCounts(db)]);
-  const sub = from ? await loadPendingEventSubmission(db, from).catch(() => null) : null;
+  const [venues, navCounts, sub] = await Promise.all([
+    loadVenueChoices(db).catch(() => [] as VenueChoice[]),
+    loadAdminNavCounts(db),
+    from ? loadPendingEventSubmission(db, from).catch(() => null) : null,
+  ]);
   const p = sub ? parseSubmissionPayload(sub.payload) : null;
   const fromSubmission: { id: string; values: Partial<EventFormValues> } | null =
     sub && p
@@ -49,22 +55,24 @@ export default async function NewEventPage({ searchParams }: { searchParams?: Pr
       : null;
 
   return (
-    <main className="min-h-screen bg-[var(--color-bone-50)]">
+    <div className="min-h-screen bg-[var(--color-bone-50)]">
       <AdminNav email={identity.email} active="events" counts={navCounts} showActivity={identity.isOwner === true} />
-      <div className={formPageBodyClass}>
-        <h2 className={pageTitleClass}>Add event</h2>
-        {/* WHY a notice inside the form, not a line under the title: admin page titles carry no subtitle (#926 decision 5). */}
-        <EventForm
-          venues={venues}
-          initialValues={fromSubmission?.values}
-          submissionId={fromSubmission?.id}
-          notice={
-            fromSubmission
-              ? "Sent in by the public. We couldn’t find the address on the map: press Find location or pick a place, then save the draft. The flyer is added when you save."
-              : undefined
-          }
-        />
-      </div>
-    </main>
+      <main id="admin-main" tabIndex={-1} className={adminShellWidthClass}>
+        <div className={formPageBodyClass}>
+          <h2 className={pageTitleClass}>Add event</h2>
+          {/* WHY a notice inside the form, not a line under the title: admin page titles carry no subtitle (#926 decision 5). */}
+          <EventForm
+            venues={venues}
+            initialValues={fromSubmission?.values}
+            submissionId={fromSubmission?.id}
+            notice={
+              fromSubmission
+                ? "Sent in by the public. We couldn’t find the address on the map: press Find location or pick a place, then save the draft. The flyer is added when you save."
+                : undefined
+            }
+          />
+        </div>
+      </main>
+    </div>
   );
 }

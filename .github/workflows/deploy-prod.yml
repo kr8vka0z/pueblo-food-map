@@ -7,7 +7,7 @@
 # Deploys the TOP-LEVEL wrangler.jsonc config (prod worker `pueblo-food-map`,
 # route pueblofoodmap.com) via `vite build` (vinext), which flattens the
 # top-level config into dist/server/wrangler.json, then a plain
-# `npx wrangler deploy` (no --env). Gated by lint, design:drift and typecheck
+# `bunx wrangler deploy` (no --env). Gated by lint, design:drift and typecheck
 # here; the full test suite already ran as the PR's required ci.yml check.
 # Mirrors deploy-dev.yml's structure and pinned-action SHAs so prod and dev
 # stay easy to diff against each other.
@@ -69,32 +69,32 @@ jobs:
       # Same pinned-SHA third-party actions as deploy-dev.yml — a mutable
       # tag could be repointed to malicious code; a SHA cannot.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          # 22 (same as ci.yml, shared cache): wrangler >=4.x refuses to run on Node <22
+          bun-version: 1.4.4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # 22 (same as ci.yml): wrangler >=4.x refuses to run on Node <22
           # (hard version check at startup, observed in run 29660459443).
-          # Matches ToastHoster's deploy workflows.
           node-version: 22
-          cache: npm
-      # Reuse node_modules when the lockfile is unchanged (see ci.yml).
-      - id: nm-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: node_modules
-          key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
-      - if: steps.nm-cache.outputs.cache-hit != 'true'
-        run: npm ci
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
       # Fast gate only. The full test suite is NOT re-run here: nothing lands
       # on `main` without a PR whose required "Lint, typecheck, build" check
       # (ci.yml, full suite) passed — ruleset 17480895. Re-running it cost ~3
       # min per deploy and let a flaky test block an already-green change.
-      - run: npm run lint && npm run design:drift && npm run typecheck
+      - run: bun run lint && bun run design:drift && bun run typecheck
       # No CLOUDFLARE_ENV: the build flattens the top-level wrangler.jsonc config
       # (prod worker `pueblo-food-map`, route pueblofoodmap.com) into
       # dist/server/wrangler.json, and `wrangler deploy` finds it through
       # .wrangler/deploy/config.json. Do not add --env or CLOUDFLARE_ENV here.
-      - run: npx vite build
-      - run: npx wrangler deploy
+      - run: bunx vite build
+      - run: bunx wrangler deploy
       # Post-deploy smoke check (scripts/smoke.sh: what it checks and why), against
       # the direct Worker origin, which bypasses the zone/CDN cache and Bot Fight
       # Mode. --canonical-host adds the prod-only check that pueblofoodmap.com
@@ -132,7 +132,7 @@ jobs:
     steps:
       - name: Mint a GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
@@ -203,7 +203,7 @@ jobs:
     steps:
       - name: Mint a GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}

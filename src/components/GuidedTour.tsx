@@ -40,6 +40,7 @@ import type mapboxgl from "mapbox-gl";
 import type { Locale } from "@/lib/i18n";
 import { claimEscape, raiseOverlay, useOverlayStackId } from "@/lib/overlayRegistry";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { EVENTS, track } from "@/lib/analytics";
 import { prefersReducedMotion } from "@/lib/useMediaQuery";
 import { TOUR_COPY, placeTooltip, tourReducer, tourSteps, type Rect } from "@/lib/guidedTour";
 
@@ -156,26 +157,34 @@ export default function GuidedTour({
   }, [mapboxMap, snapshotCamera]);
 
   // ── Finish ──────────────────────────────────────────────────────────────────
-  const finish = useCallback(() => {
-    if (closedRef.current) return;
-    closedRef.current = true;
-    if (mapboxMap && cameraRef.current) mapboxMap.jumpTo(cameraRef.current);
-    onClose();
-    // The launcher may not exist yet (BottomNav remounts a frame or more after
-    // the card closes on a phone) — retry per frame, same pattern as
-    // HamburgerMenu's restoreFocus.
-    const restore = (framesLeft: number) => {
-      const el = document.querySelector<HTMLElement>(returnFocusSelector);
-      if (el) el.focus();
-      else if (framesLeft > 0) requestAnimationFrame(() => restore(framesLeft - 1));
-    };
-    requestAnimationFrame(() => restore(20));
-  }, [mapboxMap, onClose, returnFocusSelector]);
+  const finish = useCallback(
+    (outcome: "completed" | "skipped" = "skipped") => {
+      if (closedRef.current) return;
+      closedRef.current = true;
+      if (outcome === "completed") {
+        void track(EVENTS.TOUR_COMPLETED, { total });
+      } else {
+        void track(EVENTS.TOUR_SKIPPED, { step: index + 1, total });
+      }
+      if (mapboxMap && cameraRef.current) mapboxMap.jumpTo(cameraRef.current);
+      onClose();
+      // The launcher may not exist yet (BottomNav remounts a frame or more after
+      // the card closes on a phone) — retry per frame, same pattern as
+      // HamburgerMenu's restoreFocus.
+      const restore = (framesLeft: number) => {
+        const el = document.querySelector<HTMLElement>(returnFocusSelector);
+        if (el) el.focus();
+        else if (framesLeft > 0) requestAnimationFrame(() => restore(framesLeft - 1));
+      };
+      requestAnimationFrame(() => restore(20));
+    },
+    [index, total, mapboxMap, onClose, returnFocusSelector],
+  );
 
   const go = useCallback(
     (action: "next" | "back") => {
       const nextIndex = tourReducer(index, action, total);
-      if (nextIndex === null) finish();
+      if (nextIndex === null) finish("completed");
       else setIndex(nextIndex);
     },
     [index, total, finish],
@@ -442,14 +451,6 @@ export default function GuidedTour({
         aria-describedby="tour-step-body"
         // Focus stays on Next as steps change, so the dialog itself is the
         // live region: each new step's counter/title/body is read out.
-        // WHY on the dialog and not a separate sr-only region: the phone
-        // card (BottomSheet) is a vaul drawer, and vaul 1.1.2 never passes
-        // its modal={false} on to Radix, so an open card runs Radix's modal
-        // hideOthers(), which sets aria-hidden on everything outside the card
-        // except aria-live regions (whole subtree) and their ancestors (not
-        // their siblings). A live region beside or inside the tooltip left
-        // the buttons aria-hidden on the card step: gone for screen readers
-        // and role lookups (found on real Android Chrome, PR #785).
         aria-live="polite"
         onKeyDown={onDialogKeyDown}
         className="absolute top-0 left-0 flex flex-col gap-2 p-4 bg-[var(--color-bone-50)] border border-[var(--color-bone-200)] rounded-[var(--radius-lg)] elevation-2 text-[var(--color-ink-700)]"
@@ -469,7 +470,7 @@ export default function GuidedTour({
           {!isLast && (
             <button
               type="button"
-              onClick={finish}
+              onClick={() => finish("skipped")}
               className={
                 "min-h-12 px-3 -my-2 rounded-[var(--radius-md)] text-base font-medium text-[var(--color-ink-700)] underline underline-offset-2 " +
                 "transition-colors duration-150 hover:bg-[var(--color-sage-100)] hover:text-[var(--color-ink-900)] " +

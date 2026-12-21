@@ -26,6 +26,7 @@ import {
 import AdminNav from "@/components/AdminNav";
 import ActivityLog from "@/components/ActivityLog";
 import { pageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
+import { adminPageMetadata } from "@/lib/site";
 
 /** The filter fields the form sends; "until" is paging, not a filter. */
 const FILTER_KEYS = ["person", "type", "from", "to", "q"];
@@ -40,6 +41,8 @@ function olderHref(filters: ActivityFilters, until: string): string {
   params.set("until", until);
   return `/admin/activity?${params.toString()}`;
 }
+
+export const metadata = adminPageMetadata("Activity", "/admin/activity");
 
 export default async function ActivityPage({
   searchParams,
@@ -64,9 +67,9 @@ export default async function ActivityPage({
   const nextUntil = page.nextUntil;
 
   return (
-    <main className="min-h-screen bg-[var(--color-bone-50)]">
+    <div className="min-h-screen bg-[var(--color-bone-50)]">
       <AdminNav email={identity.email} active="activity" counts={navCounts} showActivity />
-      <div className={pageBodyClass}>
+      <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
         <h2 className={pageTitleClass}>Activity</h2>
         <ActivityLog
           days={days}
@@ -75,7 +78,7 @@ export default async function ActivityPage({
           olderHref={nextUntil ? olderHref(filters, nextUntil) : null}
           filtered={filtered}
         />
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

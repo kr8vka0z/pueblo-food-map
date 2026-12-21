@@ -25,6 +25,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkFormRateLimit } from "@/lib/formRateLimit";
 import { logFormFailure } from "@/lib/logger";
+import { dispatchServerEvent, SERVER_EVENTS } from "@/lib/posthogServerEvent";
 import { parsePublicPost } from "@/lib/publicRequest";
 import { sendResendEmail } from "@/lib/emailSend";
 import { validateEventSubmission, type EventSubmissionPayload } from "@/lib/adminEventValidation";
@@ -125,5 +126,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     logFormFailure("event", "send_failed", { message: err instanceof Error ? err.message : "unknown error" });
   }
 
+  dispatchServerEvent(SERVER_EVENTS.FORM_SUBMITTED, { form: "event" });
   return NextResponse.json({ ok: true });
 }

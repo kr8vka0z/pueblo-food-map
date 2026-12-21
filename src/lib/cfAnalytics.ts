@@ -33,16 +33,12 @@
  * these "Adaptive" datasets are sampled per query, and one query keeps both
  * periods on the same sample (a narrower query can return a different count).
  *
- * Cached ~1h per period, module-scope. ponytail: per-isolate only — resets
- * on a Worker cold start, which just means one cache miss, fine at this
- * traffic volume since a miss is 2-3 Cloudflare calls (through
- * analyticsFetch.ts's limiter, 8s timeout and one retry). Upgrade path if this ever needs
- * cross-isolate consistency: a KV or D1-backed cache keyed the same way.
+ * No cache here: every call hits Cloudflare. The Dashboard keeps the last
+ * good result in D1 instead (src/lib/dashboardSnapshot.ts, #992).
  */
 
 import { getCloudflareContext } from "@/lib/cloudflareContext";
 import {
-  ANALYTICS_CACHE_TTL_MS,
   MS_PER_DAY,
   createFetchLimiter,
   fetchWithRetry,
@@ -232,13 +228,6 @@ export function buildVisitorsAnalytics(
   };
 }
 
-const cache = new Map<DashboardPeriod, { expiresAt: number; data: VisitorsAnalytics }>();
-
-/** Test-only escape hatch — vitest can't otherwise clear this module's private cache between period assertions. */
-export function _clearVisitorsAnalyticsCacheForTests(): void {
-  cache.clear();
-}
-
 /**
  * Returns null on ANY failure — missing token, missing account var, a
  * network error, a timeout, or a malformed Cloudflare response — which is
@@ -252,11 +241,9 @@ export async function loadVisitorsAnalytics(
   period: DashboardPeriod,
   now: Date = new Date(),
   limit: FetchLimiter = createFetchLimiter(),
+  // scheduled() passes its env binding's secret (AGENTS.md "Runtime reads").
+  token: string | undefined = process.env.CF_ANALYTICS_API_TOKEN,
 ): Promise<VisitorsAnalytics | null> {
-  const cached = cache.get(period);
-  if (cached && cached.expiresAt > now.getTime()) return cached.data;
-
-  const token = process.env.CF_ANALYTICS_API_TOKEN;
   if (!token) return null;
 
   let accountTag: string | undefined;
@@ -292,9 +279,7 @@ export async function loadVisitorsAnalytics(
       Promise.all(pageloadRanges.map(([since, until]) => limit(() => fetchPageloadRows(token, accountTag, since, until, deadline.signal)))),
       limit(() => fetchMobileLcpP75(token, accountTag, currentStartStr, todayStr, deadline.signal)),
     ]);
-    const data = buildVisitorsAnalytics(rowSets.flat(), currentStartStr, phoneLcpMs);
-    cache.set(period, { expiresAt: now.getTime() + ANALYTICS_CACHE_TTL_MS, data });
-    return data;
+    return buildVisitorsAnalytics(rowSets.flat(), currentStartStr, phoneLcpMs);
   } catch {
     return null;
   } finally {

@@ -2,12 +2,13 @@
 /**
  * Guards against bare `__dirname` / `__filename` in repo code.
  *
- * package.json is `"type": "module"`, so tsx runs scripts as ESM, where those
- * two names don't exist. vitest shims them, so a test that imports the file
- * passes while the real run crashes. That happened to the weekly venue refresh
- * on 2026-10-26 and 11-02 (`scripts/refresh/careAndShare.ts`, fixed in #892,
- * spec #893): it crashed before writing anything, two weeks running. A file
- * may use either name only after defining it itself, e.g.
+ * package.json is `"type": "module"`, so ESM scripts have no bare `__dirname`
+ * or `__filename` (they crashed under tsx before the Bun migration). vitest
+ * shims them, so a test that imports the file passes while a real ESM run
+ * crashes. That happened to the weekly venue refresh on 2026-10-26 and 11-02
+ * (`scripts/refresh/careAndShare.ts`, fixed in #892, spec #893): it crashed
+ * before writing anything, two weeks running. A file may use either name only
+ * after defining it itself, e.g.
  * `const __dirname = dirname(fileURLToPath(import.meta.url))`.
  */
 import { globSync, readFileSync } from "node:fs";
@@ -38,7 +39,13 @@ describe("incident-2026-10-26-refresh-esm-dirname: no bare __dirname/__filename 
   test("every file that uses __dirname or __filename declares it", () => {
     const files = globSync(["scripts/**/*.{ts,tsx,mts,mjs,js}", "src/**/*.{ts,tsx,mts,mjs,js}"], {
       cwd: ROOT,
-      exclude: (f) => f.includes("node_modules") || f.includes("/generated/") || /\.test\.tsx?$/.test(f),
+      // Exclude ephemeral probe files written/unlinked by scripts/check-design-drift.test.mjs
+      // and scripts/check-banned.test.mjs so concurrent Vitest runs don't race on ENOENT.
+      exclude: (f) =>
+        f.includes("node_modules") ||
+        f.includes("/generated/") ||
+        /__\w+Probe\.tsx?$/.test(f) ||
+        /\.test\.tsx?$/.test(f),
     });
     const offenders = files.filter((f) => undeclaredUses(f).length > 0);
     expect(offenders).toEqual([]);

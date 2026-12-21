@@ -163,13 +163,28 @@ INSERT INTO change_proposals (id, source, target_venue_id, change_type, proposed
   (900016, 'website', 'test-soup-kitchen-01', 'update',
    '{"before":{"phone":"719-555-0108"},"after":{"phone":"719-555-0118","last_verified":"2026-11-10"},"fields_changed":["phone","last_verified"],"meta":{"summary":"The contact page lists a new phone number (made up).","source_url":"https://example.org/soup-kitchen/contact","pins":[{"field":"phone","pinned_at":"2026-10-01T15:00:00.000Z","note":"made-up manager Pat, by phone","age_days":43,"stale":false}]}}',
    'pv-h16', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days'), 'needs_human', NULL, 'jev-preview', strftime('%Y-%m-%dT%H:%M:%fZ','now','-2 days')),
-  -- USDA SNAP list and Colorado WIC list
+  -- SNAP and WIC list checks (scripts/refresh/benefitLists.ts), in the exact shape it writes:
+  -- the tick in column form (0/1/null), meta.benefit_list, and needs_review on the two cards for a person.
+  -- "listed": USDA's list has this store, the map says no
   (900017, 'usda_snap', 'test-corner-store-01', 'update',
-   '{"before":{"accepts_snap":false},"after":{"accepts_snap":true,"last_verified":"2026-11-10"},"fields_changed":["accepts_snap","last_verified"]}',
+   '{"before":{"last_verified":"2026-07-18","accepts_snap":0},"after":{"last_verified":"2026-11-13","accepts_snap":1},"fields_changed":["accepts_snap","last_verified"],"meta":{"fetched_at":"2026-11-13T07:00:00.000Z","benefit_list":{"field":"accepts_snap","finding":"listed","entry":{"name":"Test Corner Store 4410 (made up)","address":"822 E Abriendo Ave, Pueblo, CO 81004","name_score":1,"same_street":true,"distance_m":12}}}}',
    'pv-h17', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), NULL, NULL, NULL, NULL),
+  -- "maybe": only an uncertain match (same street number, different name), map says no
+  (900020, 'usda_snap', 'test-gas-and-grab-01', 'update',
+   '{"before":{"last_verified":"2026-07-18","accepts_snap":null},"after":{"last_verified":"2026-11-13","accepts_snap":1},"fields_changed":["accepts_snap","last_verified"],"meta":{"fetched_at":"2026-11-13T07:00:00.000Z","benefit_list":{"field":"accepts_snap","finding":"maybe_listed","entry":{"name":"Northern Fuel Mart 2207 (made up)","address":"3300 W Northern Ave, Pueblo, CO 81005","name_score":0,"same_street":true,"distance_m":31}},"needs_review":["not sure this is the same place"],"match":{"upstream_id":"usda-pv-7001"}}}',
+   'pv-h20', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), NULL, NULL, NULL, NULL),
+  -- "not on the list": the map says yes, USDA's list has nothing; changes no field
+  (900021, 'usda_snap', 'test-value-grocery-01', 'update',
+   '{"before":{"last_verified":"2026-07-18"},"after":{"last_verified":"2026-11-13"},"fields_changed":["last_verified"],"meta":{"fetched_at":"2026-11-13T07:00:00.000Z","benefit_list":{"field":"accepts_snap","finding":"not_listed"},"needs_review":["not on the list"]}}',
+   'pv-h21', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), NULL, NULL, NULL, NULL),
+  -- "maybe" on a store the map already ticks: one list record also looks like another of our places; changes no field
+  (900022, 'usda_snap', 'test-downtown-grocery-01', 'update',
+   '{"before":{"last_verified":"2026-07-18"},"after":{"last_verified":"2026-11-13"},"fields_changed":["last_verified"],"meta":{"fetched_at":"2026-11-13T07:00:00.000Z","benefit_list":{"field":"accepts_snap","finding":"maybe_listed","entry":{"name":"Union Avenue Grocery 5150 (made up)","address":"310 S Union Ave, Pueblo, CO 81003","name_score":0.5,"same_street":false,"distance_m":28}},"needs_review":["this list record also looks like another of our places"],"match":{"upstream_id":"usda-pv-7002"}}}',
+   'pv-h22', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), NULL, NULL, NULL, NULL),
+  -- WIC "listed": Colorado WIC's map has this store (no coordinates there, so no distance)
   (900018, 'cdphe_wic', 'test-fresh-market-01', 'update',
-   '{"before":{"accepts_wic":false},"after":{"accepts_wic":true,"last_verified":"2026-11-10"},"fields_changed":["accepts_wic","last_verified"]}',
-   'pv-h18', 'preview-run-1', 1, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), 'needs_human', NULL, 'jev-preview', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days')),
+   '{"before":{"last_verified":"2026-07-18","accepts_wic":0},"after":{"last_verified":"2026-11-13","accepts_wic":1},"fields_changed":["accepts_wic","last_verified"],"meta":{"fetched_at":"2026-11-13T07:00:00.000Z","benefit_list":{"field":"accepts_wic","finding":"listed","entry":{"name":"TEST FRESH MARKET #12 (MADE UP)","address":"2400 N ELIZABETH ST, PUEBLO, CO 81003","name_score":1,"same_street":true,"distance_m":null}}}}',
+   'pv-h18', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), NULL, NULL, NULL, NULL),
   -- second rename / move (OpenStreetMap), untriaged: a rename is still "Likely rename"
   (900019, 'osm', 'test-edible-park-01', 'update',
    '{"before":{"name":"Test Edible Park","address":"700 Goodnight Ave, Pueblo, CO 81004"},"after":{"name":"Test Edible Park North","address":"720 Goodnight Ave, Pueblo, CO 81004","last_verified":"2026-11-10"},"fields_changed":["name","address","last_verified"],"meta":{"rename":{"from_id":"osm-way-pv-500","to_id":"osm-way-pv-501"}}}',
@@ -182,6 +197,16 @@ INSERT INTO change_proposals (id, source, target_venue_id, change_type, proposed
   (900099, 'osm', 'test-victory-garden-01', 'update',
    '{"before":{"last_verified":"2026-07-18"},"after":{"last_verified":"2026-11-10"},"fields_changed":["last_verified"]}',
    'pv-h99', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'), NULL, NULL, NULL, NULL);
+-- A monthly-hours-only place with a waiting website card: its preview box must show the monthly hours (#940).
+INSERT INTO venues (id, name, category, lat, lng, address, hours_weekly, hours_irregular, phone, source, last_verified, status, source_type, outside_county, created_by, updated_by) VALUES
+  ('pv-monthly-pantry', 'Preview Monthly Pantry (made up)', 'pantry', 38.2541, -104.6262, '700 Preview Ave, Pueblo, CO 81004', NULL,
+   '[{"recurrence":"monthly_ordinal","ordinal":4,"weekday":"tue","slots":["11:00-12:00"]}]', NULL, 'preview-seed', date('now','-20 days'), 'published', 'plentiful', 0, 'dana@example.org', 'dana@example.org');
+INSERT INTO change_proposals (id, source, target_venue_id, change_type, proposed_diff, diff_hash, run_id, anomaly, status, created_at) VALUES
+  (900023, 'website', 'pv-monthly-pantry', 'update',
+   '{"before":{"phone":null},"after":{"phone":"719-555-0144","last_verified":"2026-11-14"},"fields_changed":["phone","last_verified"],"meta":{"source_url":"https://preview-monthly.example.org/contact","summary":"The contact page lists this phone number; the map had none."}}',
+   'pv-h23', 'preview-run-1', 0, 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 days'));
+-- The "maybe" SNAP card's store has an unknown tick (most real ones do), so the card shows "Not known".
+UPDATE venues SET accepts_snap = NULL WHERE id = 'test-gas-and-grab-01';
 UPDATE change_proposals SET reviewed_by = 'dana@example.org', reviewed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-8 days'), applied_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-8 days') WHERE id = 900090;
 
 -- A detail the venue told us (shown next to the website proposal above and on the edit page).
@@ -264,3 +289,36 @@ INSERT INTO audit_log (id, actor_email, entity, entity_id, action, before_json, 
   (900914, 'refresh-pipeline', 'venue', 'test-soup-kitchen-01', 'update', '{"last_verified":"2026-07-01"}', '{"last_verified":"2026-07-18"}', strftime('%Y-%m-%dT%H:%M:%fZ','now','-4 days','+2 minutes'), NULL),
   -- a change with no recorded sign-in
   (900915, 'dana@example.org', 'venue', 'test-urban-farm-01', 'update', '{"operator":"Test Farm Co"}', '{"operator":"Test Farm Collective"}', strftime('%Y-%m-%dT%H:%M:%fZ','now','-12 days'), NULL);
+
+-- ── Dashboard analytics snapshot (30 days only), so Visitors and map usage show made-up numbers ──
+-- Shapes match VisitorsAnalytics (cfAnalytics.ts) and MapUsageAnalytics (posthogQuery.ts). Fetched "now", so
+-- the Dashboard uses them as is for an hour; after that its background refresh finds no analytics keys and keeps
+-- them, and after 24 hours the sections say "unavailable" again. Other periods have no row: "unavailable".
+INSERT INTO dashboard_snapshots (key, payload, fetched_at) VALUES
+  ('visitors:v1:30d', json_object(
+    'visits', 412, 'previousVisits', 365, 'pageviews', 1180, 'previousPageviews', 1032,
+    'phoneSharePct', 71.4, 'phoneLcpMs', 2100,
+    'dailyVisitors', json_array(
+      json_object('date', date('now','-6 days'), 'visits', 11), json_object('date', date('now','-5 days'), 'visits', 16),
+      json_object('date', date('now','-4 days'), 'visits', 9),  json_object('date', date('now','-3 days'), 'visits', 14),
+      json_object('date', date('now','-2 days'), 'visits', 18), json_object('date', date('now','-1 days'), 'visits', 12),
+      json_object('date', date('now'), 'visits', 5)),
+    'referrers', json_array(
+      json_object('label', 'Direct / bookmark', 'visits', 220), json_object('label', 'www.google.com', 'visits', 140),
+      json_object('label', 'm.facebook.com', 'visits', 52))
+  ), strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  ('mapUsage:v1:30d', json_object(
+    'headline', json_object('nearMeTaps', 96, 'previousNearMeTaps', 80, 'searches', 140, 'previousSearches', 151,
+      'cardsOpened', 380, 'previousCardsOpened', 344, 'localeSwitchedToEs', 21, 'previousLocaleSwitchedToEs', 17),
+    'topPlaces', json_array(
+      json_object('venueId', 'test-downtown-grocery-01', 'count', 44), json_object('venueId', 'test-soup-kitchen-01', 'count', 31),
+      json_object('venueId', 'test-heritage-farm-01', 'count', 18)),
+    'topSearches', json_array(
+      json_object('term', 'pantry', 'count', 22, 'zeroResults', json('false')),
+      json_object('term', 'diapers', 'count', 4, 'zeroResults', json('true'))),
+    'cardActions', json_object('directionsWalk', 30, 'directionsBus', 12, 'directionsDrive', 64, 'call', 25, 'website', 19,
+      'save', 8, 'share', 6, 'report', 2, 'venuePageDirections', 14, 'venuePageCall', 5),
+    'filters', json_array(json_object('filter', 'snap', 'count', 41), json_object('filter', 'open_now', 'count', 33)),
+    'location', json_object('granted', 58, 'denied', 14, 'timeout', 6, 'unavailable', 3),
+    'utmSources', json_array(json_object('source', 'flyer', 'campaign', 'library', 'sessions', 9))
+  ), strftime('%Y-%m-%dT%H:%M:%fZ','now'));

@@ -9,7 +9,7 @@
 #
 #   start.sh                production flavour (Publish bar visible; Publish itself cannot reach GitHub)
 #   start.sh --staging      staging flavour (shows "Test site: publishing is turned off here")
-#   start.sh --no-tunnel    local only, http://127.0.0.1:8792; also stops a tunnel an earlier start left running
+#   start.sh --no-tunnel    local only, http://127.0.0.1:8795; also stops a tunnel an earlier start left running
 #   start.sh --foreground   no systemd and no sudo: the parts run as background processes of this script
 #                           (for a Mac, or a Linux box without passwordless sudo); stop.sh stops them by saved PID
 #
@@ -42,8 +42,11 @@ STATE="$REPO/.wrangler/admin-preview"
 STORE="$STATE/state"
 WORKER_VARS="$STATE/worker.dev.vars"
 ALLOWED_KEYS="ADMIN_ALLOWLIST ADMIN_OWNER_EMAIL BETTER_AUTH_SECRET" # sorted; the Worker gets these and nothing else
-WORKER_PORT=8791
-PROXY_PORT=8792
+# Overridable (PFM_PREVIEW_WORKER_PORT, PFM_PREVIEW_PROXY_PORT) for a machine where another service holds these.
+export PFM_PREVIEW_WORKER_PORT="${PFM_PREVIEW_WORKER_PORT:-8794}"
+export PFM_PREVIEW_PROXY_PORT="${PFM_PREVIEW_PROXY_PORT:-8795}"
+WORKER_PORT=$PFM_PREVIEW_WORKER_PORT
+PROXY_PORT=$PFM_PREVIEW_PROXY_PORT
 U_WORKER=pfm-admin-preview-worker
 U_PROXY=pfm-admin-preview-proxy
 U_TUNNEL=pfm-admin-preview-tunnel
@@ -73,7 +76,7 @@ if [ "$TUNNEL" = 1 ]; then
   CLOUDFLARED="$(command -v cloudflared || true)"
   [ -n "$CLOUDFLARED" ] || die "cloudflared not found; install it or run with --no-tunnel"
 fi
-[ -x "$REPO/node_modules/.bin/vite" ] || die "node_modules missing; run npm ci in $REPO first"
+[ -x "$REPO/node_modules/.bin/vite" ] || die "node_modules missing; run bun install --frozen-lockfile in $REPO first"
 
 # WHY: the build tools load repo-root env files into their own process, undoing the empty environment below:
 # vite's loadEnv (.env, .env.local, .env.<mode>[.local]; the Cloudflare plugin asks it for CLOUDFLARE_*) and

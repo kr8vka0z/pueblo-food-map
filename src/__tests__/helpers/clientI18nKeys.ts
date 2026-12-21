@@ -24,6 +24,9 @@ const EXTENSIONS = [".ts", ".tsx", "/index.ts", "/index.tsx"];
 
 function listSource(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
+    // Skip ephemeral probe files written/unlinked by scripts/check-design-drift.test.mjs
+    // and scripts/check-banned.test.mjs so concurrent Vitest runs don't race on ENOENT.
+    if (/^__\w+Probe\./.test(name)) return [];
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return name === "__tests__" ? [] : listSource(path);
     return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];

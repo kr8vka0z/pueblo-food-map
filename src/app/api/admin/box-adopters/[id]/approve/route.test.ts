@@ -173,6 +173,8 @@ describe("POST /api/admin/box-adopters/[id]/approve", () => {
     const { db } = makeFakeDb(makeExistingRow({ lang: "es" }), "the-unsub-token");
     mockGetCloudflareContext.mockResolvedValue({ env: { ADMIN_DB: db } });
     await callApprove(makeRequest({ origin: ADMIN_ORIGIN }));
+    // The send runs after the response (ctx.waitUntil), so wait for it.
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const sentBody = JSON.parse((mockFetch.mock.calls[0][1] as RequestInit).body as string);
     expect(sentBody.subject).toContain("Fuiste aprobado");
     expect(sentBody.text).not.toContain("Good news");
@@ -183,9 +185,23 @@ describe("POST /api/admin/box-adopters/[id]/approve", () => {
     mockGetCloudflareContext.mockResolvedValue({ env: { ADMIN_DB: db } });
     const res = await callApprove(makeRequest({ origin: ADMIN_ORIGIN }));
     expect(res.status).toBe(200);
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     const sentBody = JSON.parse((mockFetch.mock.calls[0][1] as RequestInit).body as string);
     expect(sentBody.to).toEqual(["martinez@example.com"]);
+  });
+
+  test("the approval email goes to waitUntil and never holds up the response", async () => {
+    const { db } = makeFakeDb(makeExistingRow(), "the-unsub-token");
+    const waitUntil = vi.fn();
+    mockGetCloudflareContext.mockImplementation((opts?: { async: true }) =>
+      opts?.async ? Promise.resolve({ env: { ADMIN_DB: db } }) : { env: { ADMIN_DB: db }, ctx: { waitUntil } },
+    );
+    mockFetch.mockReturnValue(new Promise(() => {})); // Resend never answers
+    const res = await callApprove(makeRequest({ origin: ADMIN_ORIGIN }));
+    expect(res.status).toBe(200);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
+    expect((mockFetch.mock.calls[0][1] as RequestInit).body).toContain("the-unsub-token");
   });
 
   test("a failed approval email never fails the response", async () => {

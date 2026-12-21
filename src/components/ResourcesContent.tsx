@@ -24,6 +24,7 @@ import { localizedHref } from "@/lib/localizedHref";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { pageDocumentTitle } from "@/lib/site";
 import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
+import { EVENTS, track } from "@/lib/analytics";
 import SiteFooter from "@/components/SiteFooter";
 import FaqList from "@/components/FaqList";
 import { faqItemsFor } from "@/lib/faqItems";
@@ -112,7 +113,7 @@ export default function ResourcesContent({ faqJsonLd }: { faqJsonLd?: string }) 
 
       <div className="flex-1 w-full max-w-lg mx-auto px-4 py-6 space-y-3">
         <h1
-          className="text-3xl font-normal text-[var(--color-ink-900)]"
+          className="text-3xl font-normal text-balance text-[var(--color-ink-900)]"
           style={{ fontFamily: "var(--font-display)" }}
         >
           {t("resources.heading", locale)}
@@ -173,13 +174,27 @@ export default function ResourcesContent({ faqJsonLd }: { faqJsonLd?: string }) 
                 <div className="flex flex-wrap gap-2 pt-1">
                   {actions.map((a) =>
                     a.kind === "web" ? (
-                      <a key={a.href} href={a.href} target="_blank" rel="noopener noreferrer" className={ACTION_CLASS}>
+                      <a
+                        key={a.href}
+                        href={a.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        data-attr={`resource-${key}-web`}
+                        onClick={() => void track(EVENTS.RESOURCE_CLICKED, { program: key, kind: "web" })}
+                        className={ACTION_CLASS}
+                      >
                         <ExternalLink size={14} aria-hidden />
                         {t(a.labelKey ?? "resources.action.website", locale)}
                         <span className="sr-only"> {t("menu.opensInNewTab", locale)}</span>
                       </a>
                     ) : (
-                      <a key={a.href} href={a.href} className={ACTION_CLASS}>
+                      <a
+                        key={a.href}
+                        href={a.href}
+                        data-attr={`resource-${key}-${a.kind}`}
+                        onClick={() => void track(EVENTS.RESOURCE_CLICKED, { program: key, kind: a.kind })}
+                        className={ACTION_CLASS}
+                      >
                         {a.kind === "call" ? (
                           <Phone size={14} aria-hidden />
                         ) : (

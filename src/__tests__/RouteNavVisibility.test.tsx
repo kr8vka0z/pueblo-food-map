@@ -9,7 +9,7 @@
  * as the source of truth — they are what this file inverts.
  *
  * Mocking recipe (WebGL/next-dynamic/Map/DesktopVenueWindow) copied verbatim
- * from MapWrapperViewSwitch.test.tsx — see that file's own header. Unlike
+ * from MapWrapperViewAndEvents.test.tsx. Unlike
  * RouteFit.test.tsx's harness (which needs the real react-map-gl mock for
  * fitBounds assertions), this file only needs SOME map to mount so BottomSheet
  * renders — mocking `@/components/Map` directly resolves synchronously
@@ -35,10 +35,7 @@ import MapWrapper from "@/components/MapWrapper";
 import { LocaleProvider } from "@/lib/LocaleContext";
 import { venues as allRealVenues } from "@/data/venues";
 
-// jsdom shims REAL (unmocked) vaul needs — same as RouteFit.test.tsx /
-// BottomSheet.escapeGuard.test.tsx: vaul's Drawer.Content calls
-// event.target.setPointerCapture() in onPointerDown, which jsdom doesn't
-// implement.
+// jsdom pointer-capture shims (same as RouteFit.test.tsx).
 beforeAll(() => {
   if (!Element.prototype.setPointerCapture) {
     Element.prototype.setPointerCapture = vi.fn();
@@ -131,7 +128,7 @@ const ROUTE_RESPONSE = {
 
 beforeEach(() => {
   // Every media query matches -> phone layout (isMobile, below 2xl) — same
-  // one-liner MapWrapperViewSwitch.test.tsx's own §10 test uses.
+  // one-liner MapWrapperViewAndEvents.test.tsx's own §10 test uses.
   Object.defineProperty(window, "matchMedia", {
     writable: true,
     value: vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),

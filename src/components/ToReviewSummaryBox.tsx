@@ -16,25 +16,23 @@
  * else on the new Places tab a bulk action across every pending proposal
  * would make sense. Judgment call, not spec'd.
  *
- * `reviewRowCount` (places with something to review), `proposals.length`
- * (raw pending-proposal count, "from the data refresh"), and
- * `submissionCount` (raw pending-public-submission count, "from the
- * public" — #675) are reported separately rather than collapsed into one
- * number: a place can carry more than one pending item, and the two source
- * counts can legitimately overlap on the SAME row (e.g. a data-refresh
- * update proposal and a public closure report both targeting one venue), so
- * summing them would double-count that row while still under-counting the
- * two sources' own totals.
+ * The line reads "16 changes at 14 places · 11 from the data refresh, 5 from
+ * the public": the total counts items, so it is the sum of its parts (#992
+ * walk: a place total beside item parts read as a wrong sum), and the place
+ * count (`reviewRowCount`) follows it because a place can hold several items.
  *
  * Renders nothing when there's nothing pending — same "hide when empty"
  * convention WaitingToPublishBox already follows on this same page.
  */
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BULK_APPROVE_MAX_IDS, isDateOnlyUpdateProposal } from "@/lib/adminProposals";
 import type { ParsedProposal } from "@/lib/adminProposals";
-import { cardSlimClass, primaryButtonClass } from "@/lib/adminCardStyles";
+import { pluralize } from "@/lib/pluralize";
+import { PLACES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
+import { cardSlimClass, secondaryButtonClass, tapLinkClass } from "@/lib/adminCardStyles";
 import AdminConfirm, { useAdminConfirm } from "@/components/AdminConfirm";
 
 export interface ToReviewSummaryBoxProps {
@@ -53,7 +51,11 @@ type BulkApproveState =
   | { status: "done"; approved: number; skipped: number }
   | { status: "error"; message: string };
 
-export default function ToReviewSummaryBox({ reviewRowCount, proposals, submissionCount }: ToReviewSummaryBoxProps) {
+export default function ToReviewSummaryBox({
+  reviewRowCount,
+  proposals,
+  submissionCount,
+}: ToReviewSummaryBoxProps) {
   const router = useRouter();
   const [bulkState, setBulkState] = useState<BulkApproveState>({ status: "idle" });
   // On-page confirm (#926 decision 7): nothing is sent until its own
@@ -74,6 +76,7 @@ export default function ToReviewSummaryBox({ reviewRowCount, proposals, submissi
   const one = dateOnlyIds.length === 1;
   const allOrCount = one ? "1" : dateOnlyIds.length < BULK_APPROVE_MAX_IDS ? `all ${dateOnlyIds.length}` : String(BULK_APPROVE_MAX_IDS);
   const updatesWord = one ? "update" : "updates";
+  const changes = proposals.length + submissionCount;
 
   if (reviewRowCount === 0) return null;
 
@@ -125,21 +128,31 @@ export default function ToReviewSummaryBox({ reviewRowCount, proposals, submissi
   return (
     <div className={cardSlimClass}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[var(--color-ink-700)]">
-          {reviewRowCount} to review · {proposals.length} from the data refresh, {submissionCount} from the public
+        <p className="text-sm font-semibold tabular-nums text-[var(--color-ink-700)]">
+          {changes} {changes === 1 ? "change" : "changes"} at {reviewRowCount} {reviewRowCount === 1 ? "place" : "places"} ·{" "}
+          {proposals.length} from the data refresh, {submissionCount} from the public
         </p>
-        {dateOnlyIds.length > 0 && (
-          <button
-            ref={triggerRef}
-            type="button"
-            hidden={asking}
-            onClick={ask}
-            disabled={submitting}
-            className={primaryButtonClass}
-          >
-            {`Approve ${allOrCount} date-only ${updatesWord}`}
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {/* #992: the same first button as the Boxes summary box. The list
+              turns on To review, scrolls the queue's heading to the top and
+              focuses it (VenueListView); scroll={false} so the framework's own
+              scroll to the top of the page doesn't undo that. */}
+          <Link href={PLACES_REVIEW_HREF} scroll={false} className={secondaryButtonClass}>
+            Review {pluralize(reviewRowCount, "place")}
+          </Link>
+          {dateOnlyIds.length > 0 && (
+            <button
+              ref={triggerRef}
+              type="button"
+              hidden={asking}
+              onClick={ask}
+              disabled={submitting}
+              className={`${tapLinkClass} text-sm`}
+            >
+              {`Approve ${allOrCount} date-only ${updatesWord}`}
+            </button>
+          )}
+        </div>
       </div>
       {asking && dateOnlyIds.length > 0 && (
         <div className="mt-3">

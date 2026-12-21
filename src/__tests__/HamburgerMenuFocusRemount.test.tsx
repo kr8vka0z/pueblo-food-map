@@ -116,3 +116,41 @@ describe("#545 — focus after the mobile Menu closes and BottomNav remounts", (
     });
   });
 });
+
+function LateNavHarness() {
+  const [open, setOpen] = useState(false);
+  const [navVisible, setNavVisible] = useState(true);
+  const openMenu = () => {
+    setOpen(true);
+    setNavVisible(false);
+  };
+  const closeMenu = () => {
+    setOpen(false);
+    setTimeout(() => setNavVisible(true), 40);
+  };
+  return (
+    <>
+      <HamburgerMenu locale="en" open={open} onClose={closeMenu} view="top" />
+      {navVisible && (
+        <button data-testid="nav-top" onClick={openMenu}>
+          Menu
+        </button>
+      )}
+    </>
+  );
+}
+
+describe("#545 — focus returns even when the nav item remounts late", () => {
+  test("close → nav reappears ~40ms later → focus lands on it, not <body>", async () => {
+    render(<LateNavHarness />);
+    fireEvent.click(screen.getByTestId("nav-top"));
+    await waitFor(() => expect(screen.getByRole("menu")).toBeDefined());
+    expect(screen.queryByTestId("nav-top")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /close menu/i }));
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByTestId("nav-top"));
+    });
+  });
+});

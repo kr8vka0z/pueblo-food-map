@@ -1,21 +1,9 @@
 "use client";
 
 /**
- * VenueCardBody — the place card's content for an ordinary venue (not a
- * blessing box; that is BoxCardBody), shared by both shells (#725):
- *   - variant "sheet": BottomSheet on a phone. The card starts with the
- *     action row (VenueActionRow, #917), which also carries the keyboard-only
- *     close X; everything below Get directions sits in a detail section that
- *     peeks at the screen edge until the grab bar expands it (#666).
- *   - variant "panel": DesktopVenueWindow on a computer. Always shows the
- *     full details (#732, Kyle 2026-10-24: the old Show/Hide details toggle
- *     and its collapsed copy of the card are gone). The action row and its ×
- *     live in the panel's pinned top (DesktopVenueWindow), so the card
- *     starts at the name.
- *
- * One block order for both. The size differences between the two (smaller
- * text and icons on desktop, compact hours table) are deliberate and kept as
- * per-variant classes; the phone card renders exactly as it did before.
+ * Place card body for non-box venues, shared by `BottomSheet` (`variant="sheet"`,
+ * collapsible detail section) and `DesktopVenueWindow` (`variant="panel"`, always
+ * expanded with its action row pinned above).
  */
 
 import { X, MapPin, Clock, CircleHelp, ExternalLink } from "lucide-react";
@@ -41,17 +29,16 @@ interface VenueCardBodyProps {
   variant: "sheet" | "panel";
   locale: Locale;
   walk?: Walk;
-  /** An upcoming/live event tied to this place (#759): one line that opens its card. */
   eventHere?: EventHere | null;
-  /** "sheet" only: the keyboard-only close X at the end of the action row. */
+  /** "sheet" only: keyboard-only close button at the end of the action row. */
   onClose?: () => void;
-  /** "sheet" only: whether the detail section shows in full or as the clipped peek (#666). */
+  /** "sheet" only: grab-bar expanded state. */
   expanded?: boolean;
-  /** "sheet" only: tapping the clipped peek expands it — same action as the grab bar. */
+  /** "sheet" only: expand when tapping the collapsed detail peek. */
   onRequestExpand?: () => void;
-  /** "sheet" only: the detail section's id, for the grab bar's aria-controls. */
+  /** "sheet" only: detail section id for the grab bar's `aria-controls`. */
   detailSectionId?: string;
-  /** "panel" only: the heading's id. DesktopSidePanel focuses it and the dialog's aria-labelledby points at it. */
+  /** "panel" only: heading id focused by DesktopSidePanel and referenced by `aria-labelledby`. */
   nameId?: string;
 }
 
@@ -68,7 +55,6 @@ export default function VenueCardBody({
   nameId,
 }: VenueCardBodyProps) {
   const sheet = variant === "sheet";
-  // The panel never clips: on a computer the card always shows full details.
   const open = !sheet || expanded;
   const status = computeVenueOpenStatus(venue);
   const nextOccurrence = venue.hours_irregular ? nextIrregularOccurrence(venue.hours_irregular) : null;
@@ -80,7 +66,6 @@ export default function VenueCardBody({
 
   const details = (
     <>
-      {/* Address — never the OSM placeholder text */}
       <div className={sheet ? "flex gap-2.5" : "flex gap-2"}>
         <MapPin size={sheet ? 16 : 14} className="text-[var(--color-ink-400)] shrink-0 mt-0.5" aria-hidden />
         <div>
@@ -93,7 +78,6 @@ export default function VenueCardBody({
         </div>
       </div>
 
-      {/* SNAP/WIC detail badges */}
       {(venue.accepts_snap || venue.accepts_wic) && (
         <div className="flex flex-wrap gap-2">
           {venue.accepts_snap && (
@@ -109,7 +93,6 @@ export default function VenueCardBody({
         </div>
       )}
 
-      {/* Full weekly + monthly hours (#400) — today highlighted + aria-current */}
       {(venue.hours_weekly || venue.hours_irregular) && (
         <section aria-label={t("detail.hours", locale)}>
           <h3 className={sectionHeading}>{t("detail.hours", locale)}</h3>
@@ -117,8 +100,7 @@ export default function VenueCardBody({
         </section>
       )}
 
-      {/* See full details on Plentiful (#128) — Plentiful-sourced venues only.
-          safeUrl: venue.url comes from OSM (anyone can edit); reject non-http(s). */}
+      {/* safeUrl rejects non-http(s) URLs from untrusted OSM data. */}
       {venue.source.toLowerCase().includes("plentiful") && safeUrl(venue.url) && (
         <a
           href={safeUrl(venue.url)!}
@@ -126,10 +108,8 @@ export default function VenueCardBody({
           rel="noopener noreferrer"
           onClick={() => void track(EVENTS.WEBSITE_CLICKED, { venueId: venue.id, surface: "map" })}
           className={
-            // min-h-12: one line of text + py-3 is 46px on wide phones; the floor is 48 (#659).
             "flex items-center justify-between gap-2 w-full min-h-12 " +
             (sheet ? "px-4 py-3 " : "px-3 py-2.5 ") +
-            // #534: sage-500 is DESIGN.md's documented border for this chip shape.
             "rounded-[var(--radius-md)] border border-[var(--color-sage-500)] " +
             "bg-[var(--color-sage-50)] text-sm font-medium text-[var(--color-sage-700)] " +
             "hover:bg-[var(--color-sage-100)] transition-colors " +
@@ -146,16 +126,8 @@ export default function VenueCardBody({
   );
 
   return (
-    // Panel: no top padding, the pinned action row above it (DesktopVenueWindow) ends 12px above the name.
-    // Sheet: no top padding either (#917 round 3, Kyle: "too big of a gap"). The
-    // grab bar's wrapper ends 4px under its 48px button and the action buttons'
-    // -m-1 reaches 4px above the row, so the two tap boxes meet edge to edge
-    // and the icons sit 14px under the grab bar's tap box. Closer would make
-    // the boxes overlap.
+    // No top padding: on sheet the action row's -m-1 tap boxes meet the grab bar's tap box edge-to-edge.
     <div className={sheet ? "flex flex-col px-5 pb-[max(1rem,env(safe-area-inset-bottom))] gap-3" : "flex flex-col px-4 pb-4 gap-3"}>
-      {/* Phone (#917, R4): the action row is the card's first line, 12px
-          above the name, so the name runs the full width. It ends with a
-          close button hidden until keyboard focus (#882), which takes no room. */}
       {sheet && (
         <VenueActionRow
           venue={venue}
@@ -167,7 +139,6 @@ export default function VenueCardBody({
                 onClick={onClose}
                 aria-label={t("detail.close", locale)}
                 className={
-                  // #882: hidden on the phone (the sheet closes by swiping down), shown on keyboard focus.
                   HIDDEN_UNTIL_FOCUS + " flex items-center justify-center w-12 h-12 rounded-md " +
                   "text-[var(--color-ink-500)] hover:bg-[var(--color-sage-100)] transition-colors " +
                   PRESS_FEEDBACK + " " +
@@ -182,8 +153,7 @@ export default function VenueCardBody({
       )}
       <h2
         id={nameId}
-        // The panel's heading is focused directly by DesktopSidePanel (#682
-        // 8b), so it needs tabIndex={-1} without joining the Tab order.
+        // Programmatically focused by DesktopSidePanel without entering Tab order.
         tabIndex={nameId ? -1 : undefined}
         className="text-xl font-normal text-[var(--color-ink-900)] leading-tight outline-none"
         style={{ fontFamily: "var(--font-display)" }}
@@ -191,7 +161,6 @@ export default function VenueCardBody({
         {venue.name}
       </h2>
 
-      {/* Category label (#917, R3): colored words on their own line under the name. */}
       <CategoryLabel
         category={venue.category}
         label={t(`category.full.${venue.category}`, locale)}
@@ -203,7 +172,6 @@ export default function VenueCardBody({
 
       {eventHere && <EventHereLine {...eventHere} />}
 
-      {/* Operator attribution */}
       {venue.operator && (
         <p className="text-xs text-[var(--color-ink-500)] -mt-1">
           {t("operator.operated_by", locale)}{" "}
@@ -211,17 +179,14 @@ export default function VenueCardBody({
             href="https://pueblofoodproject.org/"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-semibold text-[var(--color-ink-700)] hover:text-[var(--color-sage-600)] transition-colors"
+            className="font-semibold text-[var(--color-ink-700)] hover:text-[var(--color-sage-600)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
           >
             {venue.operator}
           </a>
         </p>
       )}
 
-      {/* Distance + hours today. Each item stays on one line and the row wraps
-          as a unit (#917 round 3, Kyle: "these are dropping lines"): at 390 in
-          Spanish "1.2 mi de ti" and "Horario desconocido — llama antes" each
-          broke onto two lines; now a long one drops whole to the next line. */}
+      {/* whitespace-nowrap per item so long Spanish strings wrap as whole units rather than mid-phrase. */}
       <div className={`flex flex-wrap items-center ${sheet ? "gap-x-4 gap-y-1 text-sm" : "gap-x-3 gap-y-1 text-xs"} text-[var(--color-ink-500)]`}>
         {venue.distanceMiles !== undefined && (
           <span className={`flex items-center whitespace-nowrap ${sheet ? "gap-1.5" : "gap-1"}`}>
@@ -239,9 +204,7 @@ export default function VenueCardBody({
               : t("badge.closedToday", locale)}
           </span>
         )}
-        {/* Board review finding #1: a "no_hours" venue survives the "Open now"
-            filter — this label says why there's no open/closed read, with a
-            different icon (not Clock) so it's never mistaken for "open". */}
+        {/* Distinct icon from Clock because "no_hours" venues pass the "Open now" filter. */}
         {status && status.state === "no_hours" && (
           <span className={`flex items-center whitespace-nowrap ${sheet ? "gap-1.5" : "gap-1"} text-[var(--color-ink-700)] font-medium`}>
             <CircleHelp size={iconSm} aria-hidden className="text-[var(--color-ink-700)]" />
@@ -249,25 +212,19 @@ export default function VenueCardBody({
           </span>
         )}
       </div>
-      {/* #400: monthly-schedule next-occurrence — see VenueCard's own comment. */}
       {nextOccurrence && (
         <p className={`${sheet ? "text-sm" : "text-xs"} text-[var(--color-ink-500)]`}>
           {t("hours.irregular.next", locale, { when: formatIrregularOccurrence(nextOccurrence, locale) })}
         </p>
       )}
 
-      {/* Notes — suppressed for OSM artifacts and Plentiful's auto-generated
-          boilerplate (src/lib/venueNotes.ts). Two lines on a phone; in full
-          on a computer, which has the room. pointer-events-none with the clamp:
-          on iOS Safari a flick that starts on clipped overflowing text never
-          scrolls the sheet (see EventCardBody's About). */}
+      {/* pointer-events-none while clamped: on iOS Safari a flick starting on clipped overflowing text won't scroll the sheet. */}
       {displayNotes && (
         <p className={`text-sm text-[var(--color-ink-700)] leading-relaxed${sheet ? " line-clamp-2 pointer-events-none" : ""}`}>
           {displayNotes}
         </p>
       )}
 
-      {/* Direction buttons (#134) — Walk (in-app route) / Bus / Drive. */}
       <DirectionButtons
         venue={venue}
         onWalk={walk?.onWalk ?? (() => {})}
@@ -281,21 +238,14 @@ export default function VenueCardBody({
         onStepChange={walk?.onStepChange}
       />
 
-      {/* Detail section. Phone (#666): always mounted at full height. Since
-          #882 the sheet itself slides (vaul snap points), so collapsed means
-          this sits mostly below the screen edge with its top `data-peek-px`
-          showing; tapping that peek expands. No clip or fade any more: the
-          content must keep its real height for the sheet to measure. */}
+      {/* Full height so ScrollSheet measures it; `data-peek-px` sets the collapsed peek. */}
       <div
         id={detailSectionId}
         data-peek-px="64"
         onClick={open ? undefined : onRequestExpand}
         className={"relative flex flex-col gap-4 pt-1 " + (open ? "" : "cursor-pointer")}
       >
-        {/* `inert` while collapsed (#683 review): hides the half-shown
-            controls from Tab and screen readers, and lets a tap fall through
-            to the wrapper's expand handler. `contents` keeps the children as
-            the wrapper's flex items. */}
+        {/* `inert` while collapsed hides half-shown controls from Tab/AT while taps still bubble to expand. */}
         <div className="contents" inert={!open}>
           {details}
         </div>

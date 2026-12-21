@@ -8,17 +8,19 @@
  * attention", replacing the old "Needs help now" / "Gone quiet" lists and
  * status map). Filtering/sorting happen entirely in the browser on the
  * page's own already-fetched `entries` — at most a few dozen rows, so no
- * new query or URL state is worth the complexity (task spec).
+ * extra D1 query is needed; active filters are mirrored into the URL via
+ * `history.replaceState` and kept in sync with `useSearchParams()` so links
+ * and Back/Forward reproduce the exact view.
  *
  * "use client" (converted from a server component in #671): the filter bar
- * needs real interactive state. Same "table wrapped in overflow-x-auto, no
- * card/table breakpoint swap" mobile pattern VenueListView.tsx already
- * established for /admin/places, rather than inventing a second responsive
- * convention for this app's other admin table.
+ * needs real interactive state. Below 72rem the rows stack the same way
+ * VenueListView.tsx's do on /admin/places (#992), so no list scrolls sideways.
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { BOXES_REVIEW_HREF, useReviewLinkJump } from "@/lib/useReviewLinkJump";
 import { NEEDS_HELP_STATUSES, type BoxHealthEntry, type BoxHealthStatus } from "@/lib/boxHealth";
 import type { BoxReviewSummary } from "@/lib/adminBoxes";
 import {
@@ -33,9 +35,11 @@ import {
   tableLinkRowClass,
   tableWrapClass,
   tagClass,
+  tapLinkClass,
   type TagTone,
 } from "@/lib/adminCardStyles";
-import { inputClass } from "@/components/formClasses";
+import { inputClass, searchClearButtonClass, searchInputClass } from "@/components/formClasses";
+import { X } from "lucide-react";
 import AdminSegmented from "@/components/AdminSegmented";
 import { openRowLink } from "@/lib/rowLinkClick";
 
@@ -43,8 +47,16 @@ export interface AllBoxesTableProps {
   entries: BoxHealthEntry[];
   /** #677: this venue's pending photo/sponsor-request summary, keyed by venueId — grouped once by adminBoxes.ts's groupBoxReviewItems() from the tab's own already-fetched review queues. Optional/undefined is the same as "nothing to review anywhere" (no venue has an entry). */
   reviewByVenueId?: Record<string, BoxReviewSummary>;
-  /** #677: `?show=review` pre-selects the "To review" chip — set server-side from the URL (src/app/(site)/admin/boxes/page.tsx), never parsed client-side. Same convention as VenueListView's own initialShowReview (#674). */
+  /** #677: `?show=review` pre-selects the "To review" chip — set server-side from the URL (src/app/(site)/admin/boxes/page.tsx). */
   initialShowReview?: boolean;
+  /** Optional `?status=` value from the URL. */
+  initialStatusFilter?: string;
+  /** Optional `?sponsor=` value from the URL. */
+  initialSponsorFilter?: string;
+  /** Optional `?sort=` value from the URL. */
+  initialSort?: string;
+  /** Optional `?q=` search value from the URL. */
+  initialSearch?: string;
 }
 
 // One label/tag per status — a table row has room to spell the status out.
@@ -184,12 +196,11 @@ function matchesSearch(entry: BoxHealthEntry, query: string): boolean {
  * The "To review" column cell (#677): a small thumbnail + "New photo"
  * (pending) or "Photo reported (N×)" (flagged), and/or "Sponsor request" +
  * the applicant's public name — the two lines stack when a venue has both.
- * Blank (no badge, no "—") when there's nothing to review, same "empty
- * means nothing" convention this table's other cells don't bother marking
- * explicitly either.
+ * "None" in ink 500 when there's nothing to review, like Places (DESIGN.md
+ * Lists and tables); hidden on a stacked row, where it would say nothing.
  */
 function ReviewCell({ summary }: { summary: BoxReviewSummary | undefined }) {
-  if (!summary) return null;
+  if (!summary) return <span className="text-[var(--color-ink-500)] max-[72rem]:hidden">None</span>;
   return (
     <div className="flex flex-col gap-1.5">
       {summary.photo && (
@@ -198,6 +209,9 @@ function ReviewCell({ summary }: { summary: BoxReviewSummary | undefined }) {
           <img
             src={`/api/admin/box-photos/${summary.photo.id}/preview`}
             alt=""
+            width={32}
+            height={32}
+            loading="lazy"
             className="h-8 w-8 flex-none rounded-[var(--radius-sm)] object-cover border border-[var(--color-bone-200)]"
           />
           <span className="text-xs font-medium text-[var(--color-ink-700)]">
@@ -214,23 +228,146 @@ function ReviewCell({ summary }: { summary: BoxReviewSummary | undefined }) {
   );
 }
 
-export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialShowReview = false }: AllBoxesTableProps) {
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialShowReview ? "review" : "all");
-  const [sponsorFilter, setSponsorFilter] = useState<SponsorFilter>("any");
-  const [sort, setSort] = useState<SortKey>("attention");
-  const [search, setSearch] = useState("");
+const VALID_BOX_STATUSES = new Set<string>(STATUS_FILTERS.map((f) => f.key));
+const VALID_BOX_SORTS = new Set<string>(SORT_OPTIONS.map((o) => o.key));
+
+function parseBoxStatus(initialShowReview: boolean, rawStatus?: string): StatusFilter {
+  if (initialShowReview) return "review";
+  if (rawStatus && VALID_BOX_STATUSES.has(rawStatus)) return rawStatus as StatusFilter;
+  return "all";
+}
+
+function parseBoxSponsor(raw?: string): SponsorFilter {
+  return raw === "has" || raw === "needs" ? raw : "any";
+}
+
+function parseBoxSort(raw?: string): SortKey {
+  return raw && VALID_BOX_SORTS.has(raw) ? (raw as SortKey) : "attention";
+}
+
+const EMPTY_REVIEWS: Record<string, BoxReviewSummary> = {};
+
+// Below 72rem a row is a stack (#992, like Places): the Box cell (name link,
+// address) on its own line, then the status tag, last report, sponsor and to
+// review on one line, wrapping only when a phone runs out of room.
+const BOX_ROW =
+  "max-[72rem]:flex max-[72rem]:flex-wrap max-[72rem]:items-center max-[72rem]:gap-x-3 max-[72rem]:gap-y-1 max-[72rem]:px-4 max-[72rem]:py-3";
+const BOX_CELL = `${tableCellClass} max-[72rem]:p-0 max-[72rem]:text-xs`;
+
+export default function AllBoxesTable({
+  entries,
+  reviewByVenueId = EMPTY_REVIEWS,
+  initialShowReview = false,
+  initialStatusFilter,
+  initialSponsorFilter,
+  initialSort,
+  initialSearch = "",
+}: AllBoxesTableProps) {
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(() =>
+    parseBoxStatus(initialShowReview, initialStatusFilter),
+  );
+  const [sponsorFilter, setSponsorFilter] = useState<SponsorFilter>(() => parseBoxSponsor(initialSponsorFilter));
+  const [sort, setSort] = useState<SortKey>(() => parseBoxSort(initialSort));
+  const [search, setSearch] = useState(initialSearch);
   const searchRef = useRef<HTMLInputElement>(null);
+  const countRef = useRef<HTMLParagraphElement>(null);
+  // "Review N boxes" (BoxesToReviewBox) brings the count line to the top and focuses it.
+  const noteListAddress = useReviewLinkJump(BOXES_REVIEW_HREF, statusFilter === "review", () => countRef.current);
+
+  const searchParams = useSearchParams();
+  const searchKey = searchParams ? searchParams.toString() : null;
+  const prevSearchKey = useRef(searchKey);
+  const pendingWrittenSearch = useRef<string | null>(null);
+  const didInteract = useRef(false);
+
+  // Sync when client-side navigation changes the live URL query (e.g. clicking
+  // "Review N boxes" -> /admin/boxes?show=review or the Blessing Boxes nav tab
+  // -> /admin/boxes after changing filters locally).
+  useEffect(() => {
+    if (!searchParams || searchKey === null || prevSearchKey.current === searchKey) return;
+    prevSearchKey.current = searchKey;
+    if (pendingWrittenSearch.current === searchKey) {
+      pendingWrittenSearch.current = null;
+      return;
+    }
+    pendingWrittenSearch.current = null;
+    didInteract.current = false;
+    const nextStatus = parseBoxStatus(searchParams.get("show") === "review", searchParams.get("status") ?? undefined);
+    // Arriving in To review from the summary box's Review link: the list
+    // jumps into view once it shows (the effect below).
+    noteListAddress(nextStatus === "review", statusFilter === "review");
+    setStatusFilter(nextStatus);
+    setSponsorFilter(parseBoxSponsor(searchParams.get("sponsor") ?? undefined));
+    setSort(parseBoxSort(searchParams.get("sort") ?? undefined));
+    setSearch(searchParams.get("q") ?? "");
+  }, [searchKey, searchParams, statusFilter, noteListAddress]);
+
+  useEffect(() => {
+    if (!didInteract.current || typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (statusFilter === "review") params.set("show", "review");
+    else if (statusFilter !== "all") params.set("status", statusFilter);
+    if (sponsorFilter !== "any") params.set("sponsor", sponsorFilter);
+    if (sort !== "attention") params.set("sort", sort);
+    if (search.trim()) params.set("q", search.trim());
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}`;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      pendingWrittenSearch.current = qs;
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [statusFilter, sponsorFilter, sort, search]);
 
   // DESIGN.md "Empty states" step 3 / "Search and filter" step 6: Clear
   // filters clears the filters and the search words (not the sort). The
   // button unmounts once rows come back, so focus moves to the search box,
   // a control that stays.
-  function clearFilters() {
+  function resetFilters() {
+    didInteract.current = true;
     setStatusFilter("all");
     setSponsorFilter("any");
     setSearch("");
+  }
+
+  function clearFilters() {
+    resetFilters();
     searchRef.current?.focus();
   }
+
+  // Reset goes away too, but focus lands on the count line beside it: in the
+  // search box it would open the phone keyboard over the list.
+  function resetFromCountLine() {
+    resetFilters();
+    countRef.current?.focus();
+  }
+
+  function handleStatusFilter(next: StatusFilter) {
+    didInteract.current = true;
+    setStatusFilter(next);
+  }
+
+  function handleSponsorFilter(next: SponsorFilter) {
+    didInteract.current = true;
+    setSponsorFilter(next);
+  }
+
+  function handleSort(next: SortKey) {
+    didInteract.current = true;
+    setSort(next);
+  }
+
+  function handleSearch(next: string) {
+    didInteract.current = true;
+    setSearch(next);
+  }
+
+  // The clear x empties the box and leaves the cursor in it, ready to type.
+  function clearSearch() {
+    handleSearch("");
+    searchRef.current?.focus();
+  }
+
+  const hasFilters = statusFilter !== "all" || sponsorFilter !== "any" || search.trim() !== "";
 
   const statusCounts = useMemo(() => {
     const counts = new Map<StatusFilter, number>();
@@ -240,14 +377,15 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
     return counts;
   }, [entries, reviewByVenueId]);
 
-  const filtered = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const matched = entries.filter(
+  const query = search.trim().toLowerCase();
+  const filtered = sortEntries(
+    entries.filter(
       (e) =>
         matchesStatus(e, statusFilter, reviewByVenueId) && matchesSponsor(e, sponsorFilter) && matchesSearch(e, query),
-    );
-    return sortEntries(matched, sort, reviewByVenueId);
-  }, [entries, statusFilter, sponsorFilter, search, sort, reviewByVenueId]);
+    ),
+    sort,
+    reviewByVenueId,
+  );
 
   if (entries.length === 0) {
     return (
@@ -268,15 +406,15 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
         {STATUS_FILTERS.map((filter) => {
           const count = statusCounts.get(filter.key) ?? 0;
           const isActive = statusFilter === filter.key;
-          const isDisabled = filter.key !== "all" && count === 0;
+          const isDisabled = filter.key !== "all" && count === 0 && !isActive;
           return (
             <button
               key={filter.key}
               type="button"
               aria-pressed={isActive}
               disabled={isDisabled}
-              onClick={() => setStatusFilter(filter.key)}
-              className={chipClass(isActive)}
+              onClick={() => handleStatusFilter(filter.key)}
+              className={`${chipClass(isActive)} tabular-nums`}
             >
               {filter.label} ({count})
             </button>
@@ -289,15 +427,23 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
           <label htmlFor="boxes-search" className={controlLabelClass}>
             Search boxes
           </label>
-          <input
-            ref={searchRef}
-            type="text"
-            id="boxes-search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name, address or sponsor"
-            className={inputClass}
-          />
+          <div className="relative">
+            <input
+              ref={searchRef}
+              type="search"
+              id="boxes-search"
+              name="q"
+              value={search}
+              onChange={(e) => handleSearch(e.target.value)}
+              placeholder="Name, address or sponsor"
+              className={searchInputClass}
+            />
+            {search && (
+              <button type="button" aria-label="Clear search" onClick={clearSearch} className={searchClearButtonClass}>
+                <X size={20} aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
         <div>
           <AdminSegmented
@@ -306,7 +452,7 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
             legendClass={controlLabelClass}
             options={SPONSOR_OPTIONS}
             value={sponsorFilter}
-            onChange={(v) => setSponsorFilter(v === "has" || v === "needs" ? v : "any")}
+            onChange={(v) => handleSponsorFilter(v === "has" || v === "needs" ? v : "any")}
           />
         </div>
         <div>
@@ -315,8 +461,9 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
           </label>
           <select
             id="boxes-sort"
+            name="sort"
             value={sort}
-            onChange={(e) => setSort(e.target.value as SortKey)}
+            onChange={(e) => handleSort(e.target.value as SortKey)}
             className={inputClass}
           >
             {SORT_OPTIONS.map((option) => (
@@ -328,9 +475,25 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
         </div>
       </div>
 
-      <p aria-live="polite" className="mb-2 text-sm text-[var(--color-ink-500)]">
-        Showing {filtered.length} of {entries.length} {entries.length === 1 ? "box" : "boxes"}
-      </p>
+      {/* The same count line and Reset as Places (#992): Reset puts the
+          search and every filter back, not the sort. The line is a fixed 24
+          tall (h-5 in this theme) either way: Reset's 48 tap area overhangs it
+          instead of pushing the list down when it appears. */}
+      <div className="mb-3 flex h-5 items-center gap-x-4">
+        <p
+          ref={countRef}
+          tabIndex={-1}
+          aria-live="polite"
+          className="scroll-mt-4 text-sm tabular-nums text-[var(--color-ink-500)] outline-none"
+        >
+          Showing {filtered.length} of {entries.length} {entries.length === 1 ? "box" : "boxes"}
+        </p>
+        {hasFilters && (
+          <button type="button" onClick={resetFromCountLine} className={`${tapLinkClass} min-w-12 justify-center text-sm`}>
+            Reset
+          </button>
+        )}
+      </div>
 
       {/* Nothing matches: its own box, not a cell of the 720-wide table, so
           the message and Clear filters are never cut off on a phone. */}
@@ -343,13 +506,12 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
         </div>
       ) : (
         <div className={tableWrapClass}>
-          {/* WHY these minimums: at 560 the Box column was squeezed to 103 px
-              on a phone and names wrapped to three or four lines. 240 (with
-              its 32 px padding) keeps a name to two lines; the table scrolls
-              sideways inside its box instead (#926). 160 for Sponsor holds
-              "Needs a sponsor" on one line, so the table is 800. */}
-          <table className="w-full min-w-[800px] text-left text-sm">
-            <thead>
+          {/* The table only from 72rem, like Places (#992): on a phone it was
+              800 wide in a 326 box with only the status tag in view, so below
+              72rem each row stacks (BOX_ROW below). 240 for Box keeps a name
+              to two lines; 160 for Sponsor holds "Needs a sponsor" on one. */}
+          <table className="w-full text-left text-sm max-[72rem]:block">
+            <thead className="max-[72rem]:hidden">
               <tr className={tableHeadRowClass}>
                 <th scope="col" className={`${tableHeadCellClass} min-w-[240px]`}>
                   Box
@@ -368,13 +530,13 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="max-[72rem]:block">
               {filtered.map((entry) => {
                 const badge = STATUS_BADGE[entry.health.status];
                 const review = reviewByVenueId[entry.venueId];
                 return (
-                  <tr key={entry.venueId} className={tableLinkRowClass} onClick={openRowLink}>
-                    <td className={tableCellClass}>
+                  <tr key={entry.venueId} className={`${tableLinkRowClass} ${BOX_ROW}`} onClick={openRowLink}>
+                    <td className={`${tableCellClass} text-balance max-[72rem]:basis-full max-[72rem]:p-0`}>
                       {/* Box name IS the edit link (#671, same "name = edit link"
                           change #672 made to the Places tab) — the separate
                           trailing Edit column/link is gone. A click anywhere
@@ -387,15 +549,15 @@ export default function AllBoxesTable({ entries, reviewByVenueId = {}, initialSh
                         <p className="text-xs font-medium text-[var(--color-clay-700)]">Removed from service</p>
                       )}
                     </td>
-                    <td className={tableCellClass}>
+                    <td className={BOX_CELL}>
                       <span className={tagClass(badge.tone)}>{badge.label}</span>
                     </td>
-                    <td className={`${tableCellClass} whitespace-nowrap text-[var(--color-ink-700)]`}>{formatLastReport(entry)}</td>
+                    <td className={`${BOX_CELL} whitespace-nowrap tabular-nums text-[var(--color-ink-700)]`}>{formatLastReport(entry)}</td>
                     {/* "Needs a sponsor" stays on one line; a list of names may wrap. */}
-                    <td className={`${tableCellClass} text-[var(--color-ink-700)] ${entry.sponsors.length === 0 ? "whitespace-nowrap" : ""}`}>
+                    <td className={`${BOX_CELL} text-[var(--color-ink-700)] ${entry.sponsors.length === 0 ? "whitespace-nowrap" : ""}`}>
                       {formatSponsors(entry.sponsors)}
                     </td>
-                    <td className={tableCellClass}>
+                    <td className={BOX_CELL}>
                       <ReviewCell summary={review} />
                     </td>
                   </tr>

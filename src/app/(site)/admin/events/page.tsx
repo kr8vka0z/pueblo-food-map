@@ -27,8 +27,12 @@ import EventsList from "@/components/EventsList";
 import EventSubmissionsList from "@/components/EventSubmissionsList";
 import { pageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
 import { loadPendingEventSubmissions } from "@/lib/eventSubmissions";
+import { adminPageMetadata } from "@/lib/site";
 
-export default async function AdminEventsPage() {
+export const metadata = adminPageMetadata("Events", "/admin/events");
+
+export default async function AdminEventsPage({ searchParams }: { searchParams?: Promise<{ show?: string }> } = {}) {
+  const { show } = searchParams ? await searchParams : {};
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
   const [events, navCounts, submissions] = await Promise.all([
     loadEventList(db).catch(() => null), // null = "couldn't load" state, see header
@@ -37,13 +41,13 @@ export default async function AdminEventsPage() {
   ]);
 
   return (
-    <main className="min-h-screen bg-[var(--color-bone-50)]">
+    <div className="min-h-screen bg-[var(--color-bone-50)]">
       <AdminNav email={identity.email} active="events" counts={navCounts} showActivity={identity.isOwner === true} />
-      <div className={pageBodyClass}>
+      <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
         <h2 className={pageTitleClass}>Events</h2>
         <EventSubmissionsList items={submissions} />
-        <EventsList events={events} />
-      </div>
-    </main>
+        <EventsList events={events} now={new Date().toISOString()} initialShow={show} />
+      </main>
+    </div>
   );
 }

@@ -156,6 +156,11 @@ function formatHoursSummary(hours: WeeklyHours): string {
 
 /** Renders one Venue field's value for the diff view — hours_weekly gets a compact per-day summary, everything else stringifies plainly. Empty/null/undefined renders as an explicit "(empty)" so a real value clearing to nothing reads clearly, not as a blank cell. Exported for the same reuse reason as SOURCE_BADGE above. */
 export function formatFieldValue(field: string, value: unknown): string {
+  // The tri-state columns (NULL unknown, 0 no, 1 yes) arrive in column form
+  // from the SNAP/WIC list cards (scripts/refresh/benefitLists.ts).
+  if (field === "accepts_snap" || field === "accepts_wic") {
+    return value === 1 || value === true ? "Yes" : value === 0 || value === false ? "No" : "Not known";
+  }
   if (value === null || value === undefined || value === "") return "(empty)";
   // The refresh pipeline stores hours in proposed_diff as D1's JSON text
   // (diffEngine's normalizers), hand-loaded proposals as parsed objects —
@@ -203,23 +208,14 @@ export default function ProposalCard({ proposal, venue }: ProposalCardProps) {
   const { asking, ask, cancel, triggerRef } = useAdminConfirm();
 
   const { row } = proposal;
-  const source = row.source as ProposalSourceValue;
-  const changeType = row.change_type as ProposalChangeType;
-  const sourceBadge = SOURCE_BADGE[source] ?? { label: row.source, tone: "quiet" as const };
+  const { source, changeType, sourceBadge, venueName, isRestore, rename } = proposalFacts(proposal, venue);
   const reasonFieldId = `proposal-reject-reason-${row.id}`;
-
-  const afterName = !proposal.parseError && typeof proposal.diff.after?.name === "string" ? proposal.diff.after.name : undefined;
-  const beforeName = !proposal.parseError && typeof proposal.diff.before?.name === "string" ? proposal.diff.before.name : undefined;
-  const venueName = venue?.name ?? afterName ?? beforeName ?? row.target_venue_id;
-  const isRestore = changeType === "add" && venue?.status === "archived";
   // A brand-new `add` (no existing row at all) routes through the "Add a
   // venue" form instead of a one-click Approve here — see this file's own
   // header for why.
   const isNewPlace = changeType === "add" && !isRestore;
   const lane = reviewLaneOf(row, proposal.parseError ? null : proposal.diff);
   const laneBadge = LANE_BADGE[lane];
-  const summary = triageSummary(row);
-  const rename = proposal.parseError ? null : renameMetaOf(proposal.diff);
 
   async function postAction(path: "approve" | "reject", body?: unknown) {
     return fetch(`/api/admin/proposals/${row.id}/${path}`, {
@@ -292,52 +288,7 @@ export default function ProposalCard({ proposal, venue }: ProposalCardProps) {
         </p>
       </div>
 
-      {/* Detail column stacks under the preview on narrow screens (mobile-
-          first base rule) and sits side-by-side with it from lg: up — a
-          side-by-side layout needs real width for both to stay readable, so
-          this doesn't flip at md: (design/references/mobile.md). */}
-      <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start">
-        {/* data-testid: the preview column intentionally re-renders the
-            venue's name/address/category via the real VenueCard — tests
-            need to scope queries to one column or the other rather than
-            asserting on now-legitimately-duplicated text. */}
-        <div data-testid="proposal-detail" className="min-w-0 flex-1">
-          <p className={cardNameClass}>{venueName}</p>
-          {/* Address alongside the name — recognising the actual place, not just
-              matching an id, is what lets an admin judge the change at all. */}
-          {venue?.address && <p className="text-sm text-[var(--color-ink-500)]">{venue.address}</p>}
-          <p className="text-xs text-[var(--color-ink-400)]">{row.target_venue_id}</p>
-          {rename && (
-            <p className="mt-2 text-sm text-[var(--color-ink-700)]">
-              {sourceBadge.label} stopped listing this place and started listing <span className="[overflow-wrap:anywhere]">{rename.to_id}</span> at
-              the same spot or phone. Approving updates this venue in place, on the same page and link, with the new details below.
-            </p>
-          )}
-          {summary && <p className="mt-2 text-xs text-[var(--color-ink-500)]">{summary}</p>}
-
-          {proposal.parseError ? (
-            <p className="mt-2 text-sm text-[var(--color-clay-700)]">
-              Couldn&apos;t read details for this proposal. The stored data may be malformed. You can still
-              reject it below.
-            </p>
-          ) : source === "link_health" ? (
-            <LinkHealthDetails diff={proposal.diff} />
-          ) : changeType === "remove" ? (
-            <RemoveDetails name={venueName} venue={venue} sourceLabel={sourceBadge.label} reason={metaSummaryOf(proposal.diff)} />
-          ) : changeType === "add" ? (
-            <AddDetails diff={proposal.diff} sourceLabel={sourceBadge.label} isRestore={isRestore} />
-          ) : (
-            <FieldDiff diff={proposal.diff} sourceLabel={sourceBadge.label} />
-          )}
-          {!proposal.parseError && <ProposalSourceNotes diff={proposal.diff} showSummary={changeType !== "remove"} />}
-        </div>
-
-        {!proposal.parseError && source !== "link_health" && (
-          <div data-testid="proposal-preview" className="min-w-0 lg:w-[320px] lg:shrink-0">
-            <ProposalPreview changeType={changeType} diff={proposal.diff} venue={venue} venueId={row.target_venue_id} />
-          </div>
-        )}
-      </div>
+      <ProposalDetails proposal={proposal} venue={venue} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!proposal.parseError && source === "link_health" && (
@@ -420,6 +371,87 @@ export default function ProposalCard({ proposal, venue }: ProposalCardProps) {
           error={rejectState.status === "error" ? rejectState.message : null}
         />
       )}
+    </div>
+  );
+}
+
+/** What ProposalCard and ProposalDetails both read off one proposal. */
+function proposalFacts(proposal: ParsedProposal, venue: VenueLookup | undefined) {
+  const { row } = proposal;
+  const source = row.source as ProposalSourceValue;
+  const changeType = row.change_type as ProposalChangeType;
+  const sourceBadge = SOURCE_BADGE[source] ?? { label: row.source, tone: "quiet" as const };
+  const afterName = !proposal.parseError && typeof proposal.diff.after?.name === "string" ? proposal.diff.after.name : undefined;
+  const beforeName = !proposal.parseError && typeof proposal.diff.before?.name === "string" ? proposal.diff.before.name : undefined;
+  const venueName = venue?.name ?? afterName ?? beforeName ?? row.target_venue_id;
+  const isRestore = changeType === "add" && venue?.status === "archived";
+  const rename = proposal.parseError ? null : renameMetaOf(proposal.diff);
+  return { source, changeType, sourceBadge, venueName, isRestore, rename };
+}
+
+/**
+ * The card's full detail (field diff, source notes, triage sentence, public
+ * card preview) without its tags or buttons. Exported for the Places review
+ * queue (ReviewQueue.tsx), which opens it in place under a row (#992).
+ */
+export function ProposalDetails({ proposal, venue, hidePlace = false }: ProposalCardProps & { hidePlace?: boolean }) {
+  const { row } = proposal;
+  const { source, changeType, sourceBadge, venueName, isRestore, rename } = proposalFacts(proposal, venue);
+  const summary = triageSummary(row);
+  // Container-aware layout: inside formPageBodyClass (672px) the preview
+  // stacks below details with full width; inside wider containers (>=768px)
+  // the two columns sit side-by-side without squeezing details.
+  return (
+    <div className="@container mt-3">
+      <div className="flex flex-col gap-4 @3xl:flex-row @3xl:items-start">
+        {/* data-testid: the preview column intentionally re-renders the
+            venue's name/address/category via the real VenueCard — tests
+            need to scope queries to one column or the other rather than
+            asserting on now-legitimately-duplicated text. */}
+        <div data-testid="proposal-detail" className="min-w-0 flex-1">
+          {/* hidePlace: the review queue's card heading already shows the place. */}
+          {!hidePlace && (
+            <>
+              <p className={cardNameClass}>{venueName}</p>
+              {/* Address alongside the name — recognising the actual place, not just
+                  matching an id, is what lets an admin judge the change at all. */}
+              {venue?.address && <p className="text-sm text-[var(--color-ink-500)]">{venue.address}</p>}
+              <p className="text-xs text-[var(--color-ink-400)]">{row.target_venue_id}</p>
+            </>
+          )}
+          {rename && (
+            <p className="mt-2 text-sm text-[var(--color-ink-700)]">
+              {sourceBadge.label} stopped listing this place and started listing <span className="[overflow-wrap:anywhere]">{rename.to_id}</span> at
+              the same spot or phone. Approving updates this venue in place, on the same page and link, with the new details below.
+            </p>
+          )}
+          {summary && <p className="mt-2 text-xs text-[var(--color-ink-500)]">{summary}</p>}
+
+          {proposal.parseError ? (
+            <p className="mt-2 text-sm text-[var(--color-clay-700)]">
+              Couldn&rsquo;t read details for this proposal. The stored data may be malformed. You can still
+              reject it below.
+            </p>
+          ) : source === "link_health" ? (
+            <LinkHealthDetails diff={proposal.diff} />
+          ) : changeType === "remove" ? (
+            <RemoveDetails name={venueName} venue={venue} sourceLabel={sourceBadge.label} reason={metaSummaryOf(proposal.diff)} />
+          ) : changeType === "add" ? (
+            <AddDetails diff={proposal.diff} sourceLabel={sourceBadge.label} isRestore={isRestore} />
+          ) : (
+            <FieldDiff diff={proposal.diff} sourceLabel={sourceBadge.label} />
+          )}
+          {!proposal.parseError && (
+            <ProposalSourceNotes diff={proposal.diff} showSummary={changeType !== "remove"} sourceLabel={sourceBadge.label} />
+          )}
+        </div>
+
+        {!proposal.parseError && source !== "link_health" && (
+          <div data-testid="proposal-preview" className="min-w-0 @3xl:w-[320px] @3xl:shrink-0">
+            <ProposalPreview changeType={changeType} diff={proposal.diff} venue={venue} venueId={row.target_venue_id} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -524,12 +556,12 @@ function LinkHealthDetails({ diff }: { diff: ProposedDiff }) {
     <p className="mt-2 text-sm text-[var(--color-ink-700)]">
       {deadUrl ? (
         <>
-          This venue&apos;s website ({renderFieldValue("url", deadUrl)}) returned{" "}
+          This place&rsquo;s website ({renderFieldValue("url", deadUrl)}) returned{" "}
           {httpStatus ?? "an error"} on the last check
           {checkedAt ? `, ${formatSubmittedAt(checkedAt)}` : ""}.
         </>
       ) : (
-        "This venue's website was flagged as unreachable on the last check."
+        "This place’s website was flagged as unreachable on the last check."
       )}
     </p>
   );
@@ -654,14 +686,18 @@ function pinsOf(diff: ProposedDiff): PinNote[] {
  * told us that this change would overwrite (meta.pins) — shown beside the
  * change so Kyle weighs the venue's word against the source's.
  */
-function ProposalSourceNotes({ diff, showSummary }: { diff: ProposedDiff; showSummary: boolean }) {
+function ProposalSourceNotes({ diff, showSummary, sourceLabel }: { diff: ProposedDiff; showSummary: boolean; sourceLabel: string }) {
   const summary = showSummary ? metaSummaryOf(diff) : undefined;
   const sourceUrl = typeof diff.meta?.source_url === "string" ? diff.meta.source_url : undefined;
   const pins = pinsOf(diff);
-  const cas = careAndShareNotesOf(diff);
-  if (!summary && !sourceUrl && pins.length === 0 && !cas) return null;
+  // A SNAP/WIC list card has its own sentence; the Care and Share notes
+  // would read its needs_review as "we couldn't read their hours".
+  const list = benefitListNotesOf(diff, sourceLabel);
+  const cas = list ? null : careAndShareNotesOf(diff);
+  if (!summary && !sourceUrl && pins.length === 0 && !cas && !list) return null;
   return (
     <div className="mt-2 space-y-1.5">
+      {list}
       {cas}
       {summary && <p className="text-sm text-[var(--color-ink-700)]">{summary}</p>}
       {sourceUrl && (
@@ -679,10 +715,69 @@ function ProposalSourceNotes({ diff, showSummary }: { diff: ProposedDiff; showSu
           <span className="font-medium">{fieldLabel(p.field)}</span>: the venue told us this itself on{" "}
           {formatLastVerified(p.pinned_at.slice(0, 10))}
           {p.note ? ` (${p.note})` : ""}.
-          {p.stale ? " That was over a year ago, so this change may be right; renew the pin if the venue confirms again." : " Approve only if you trust this source over the venue."}
+          {/* A "not on the list" card changes nothing, so there is no source-over-venue choice to warn about. */}
+          {(diff.meta?.benefit_list as { finding?: unknown } | undefined)?.finding === "not_listed"
+            ? ""
+            : p.stale
+              ? " That was over a year ago, so this change may be right; renew the pin if the venue confirms again."
+              : " Approve only if you trust this source over the venue."}
         </p>
       ))}
     </div>
+  );
+}
+
+/** meta.benefit_list, as scripts/refresh/benefitLists.ts writes it. */
+interface BenefitListNote {
+  field?: string;
+  finding?: string;
+  entry?: { name?: string; address?: string; name_score?: number; same_street?: boolean; distance_m?: number | null };
+}
+
+/**
+ * SNAP/WIC list cards (Venue Data Rebuild step 4): which list said what, and
+ * the date of the download, so Kyle can check the same list himself. Null
+ * for every other card. Defensive reads, like careAndShareNotesOf.
+ */
+function benefitListNotesOf(diff: ProposedDiff, sourceLabel: string): React.ReactNode {
+  const b = (diff.meta?.benefit_list ?? null) as BenefitListNote | null;
+  if (!b || typeof b.finding !== "string" || typeof b.field !== "string") return null;
+  const fetched = typeof diff.meta?.fetched_at === "string" ? diff.meta.fetched_at.slice(0, 10) : null;
+  const list = `${sourceLabel}${fetched ? `, downloaded ${formatLastVerified(fetched)}` : ""}`;
+  const tick = fieldLabel(b.field);
+  const changesTick = diff.fields_changed.includes(b.field);
+  const e = b.entry;
+  const evidence = e
+    ? [
+        typeof e.distance_m === "number" ? `${e.distance_m} m away` : null,
+        typeof e.name_score === "number" ? `name match ${e.name_score}` : null,
+        e.same_street ? "same street number" : null,
+      ].filter(Boolean)
+    : [];
+  const listing = e?.name ? `"${e.name}"${e.address ? `, ${e.address}` : ""}${evidence.length ? ` (${evidence.join(", ")})` : ""}` : "this place";
+  return (
+    <p className="text-sm text-[var(--color-ink-700)]">
+      {b.finding === "listed" && <>The {list}, has this place as {listing}. Approving sets {tick} to Yes.</>}
+      {b.finding === "maybe_listed" && !changesTick && (
+        <>
+          Not sure this is the same place: the {list}, has {listing}, and it also looks like another of our places. The map already says
+          {" "}{tick}: Yes, and approving changes nothing but links this listing to this place. If it isn&apos;t this place, check with the
+          store and reject. Either way this card won&apos;t come back.
+        </>
+      )}
+      {b.finding === "maybe_listed" && changesTick && (
+        <>
+          Not sure this is the same place: the {list}, has {listing}. Approve only if it is, which sets {tick} to Yes. Rejecting means
+          this match isn&apos;t asked again.
+        </>
+      )}
+      {b.finding === "not_listed" && (
+        <>
+          This place isn&apos;t on the {list}, but the map says {tick}: Yes. Nothing has changed. Check with the store, approve if it
+          still does, and if it doesn&apos;t, edit the venue to untick it and reject this. Either way this card won&apos;t come back.
+        </>
+      )}
+    </p>
   );
 }
 
@@ -798,6 +893,7 @@ function buildPreviewVenue(venue: VenueLookup | undefined, after: Partial<Venue>
         lng: venue.lng,
         address: venue.address,
         hours_weekly: venue.hours_weekly ?? undefined,
+        hours_irregular: venue.hours_irregular ?? undefined,
         accepts_snap: venue.accepts_snap,
         accepts_wic: venue.accepts_wic,
         phone: venue.phone ?? undefined,
@@ -865,14 +961,14 @@ function ProposalPreview({
             (isRemove ? "opacity-50 grayscale" : "")
           }
         >
-          <VenueCard venue={previewVenue} isSelected={false} onClick={() => {}} headingLevel={3} />
+          <VenueCard venue={previewVenue} isSelected={false} onClick={() => {}} headingLevel={4} />
         </ul>
       ) : (
         <p className="text-sm text-[var(--color-ink-500)]">Not enough data to preview this change.</p>
       )}
       {isRemove && previewVenue && (
         <p className="mt-2 text-sm font-medium text-[var(--color-clay-700)]">
-          This venue will no longer appear on the public map.
+          This place will no longer appear on the public map.
         </p>
       )}
     </div>

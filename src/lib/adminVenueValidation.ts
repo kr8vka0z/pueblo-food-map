@@ -1,26 +1,8 @@
 /**
- * adminVenueValidation.ts — authoritative server-side validation for
- * POST /api/admin/venues (#254; docs/admin/cloudflare-native-admin-spec.md
- * §5 step 1 "Create").
- *
- * Kept separate from src/app/api/admin/venues/route.ts so the validation
- * rules are unit-testable with plain fixtures (see
- * adminVenueValidation.test.ts) — same lib/route split as
- * publishVenues.ts's validateAndMapRow vs. its route handler.
- *
- * WHY re-validate here even though AddVenueForm.tsx already checks
- * required fields client-side: this route is the authoritative trust
- * boundary. SQLite's own CHECK constraints (migrations/0001_init_admin_schema.sql)
- * only constrain `category`/`status`/`source_type` enums — they do NOT
- * bound lat/lng, enforce a parseable date, or shape-check the
- * hours_weekly JSON blob, so a bad row could otherwise land in `venues`
- * silently. Every rule below either mirrors a real CHECK constraint or
- * closes a gap SQLite itself leaves open.
- *
- * Every field error is collected in one pass (not abort-on-first, unlike
- * publishVenues.ts's validateSnapshot) — this is an interactive form, so an
- * admin fixing one typo shouldn't have to resubmit repeatedly to discover
- * the next problem.
+ * Authoritative server-side validation for admin venue writes.
+ * Collects all field errors in one pass so admins don't discover issues one
+ * resubmit at a time; also closes gaps SQLite CHECK constraints leave open
+ * (lat/lng bounds, parseable dates, hours JSON shapes, field length caps).
  */
 
 import { categoryLabels } from "@/lib/categories";
@@ -30,25 +12,14 @@ import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { isCoord } from "@/lib/mapBounds";
 import type { IrregularSchedule, VenueCategory, WeeklyHours } from "@/types/venue";
 
-// Reuses the category labels map's own keys as the enum source of truth
-// (same technique VenueListView.tsx's ALL_CATEGORIES already uses) instead
-// of hand-maintaining a 4th copy of the 7-value list (schema CHECK,
-// VenueCategory union, publishVenues.ts's VALID_CATEGORIES, and this one).
 const VALID_CATEGORIES = new Set(Object.keys(categoryLabels) as VenueCategory[]);
 const VALID_DAY_KEYS: ReadonlySet<string> = new Set(DISPLAY_DAY_KEYS);
 const VALID_RECURRENCES: ReadonlySet<string> = new Set(["monthly_ordinal", "monthly_date", "other"]);
-/** Defense-in-depth size cap (#400) — same "ships into the public bundle" threat model as FIELD_LIMITS.IRREGULAR_SCHEDULE_NOTE; no real venue needs more than a handful of monthly specials. */
 const MAX_IRREGULAR_SCHEDULES = 12;
 
 export type TriState = 0 | 1 | null;
 
-/**
- * Blessing-box-only fields (blessing_boxes table, migrations/0005). Present
- * (non-null) only when `category === "blessing_box"` — validateCreateVenuePayload
- * returns `box: null` for every other category, so callers (the venues
- * create/edit routes) can branch on that single field rather than
- * re-checking category themselves.
- */
+/** Populated only when `category === "blessing_box"`. */
 interface ValidatedBoxFields {
   hostName: string | null;
   hostNote: string | null;
@@ -58,16 +29,13 @@ interface ValidatedBoxFields {
   removedOn: string | null;
 }
 
-/** Fields ready to bind into the INSERT statement — already the exact type/shape each D1 column expects. */
 export interface ValidatedVenueFields {
   name: string;
   category: VenueCategory;
   lat: number;
   lng: number;
   address: string;
-  /** Pre-serialized JSON text for the `hours_weekly` TEXT column, or null. */
   hoursWeeklyJson: string | null;
-  /** Pre-serialized JSON text for the `hours_irregular` TEXT column, or null (#400). */
   hoursIrregularJson: string | null;
   acceptsSnap: TriState;
   acceptsWic: TriState;
@@ -86,7 +54,6 @@ export type ValidateCreateVenueResult =
   | { ok: true; fields: ValidatedVenueFields }
   | { ok: false; errors: Record<string, string> };
 
-/** Optional free-text field: undefined/null -> null; non-string -> error; blank-after-trim -> null. */
 function optionalString(value: unknown, field: string, errors: Record<string, string>): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string") {
@@ -97,14 +64,7 @@ function optionalString(value: unknown, field: string, errors: Record<string, st
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/**
- * Same as optionalString, plus a length cap (#297) — an authenticated admin
- * write, or approved-submission text folded into notes, could otherwise
- * store an arbitrarily long string that ships into the public
- * published-venues.ts bundle, same class of gap the public form routes
- * already close for their own fields via FIELD_LIMITS. Also the event
- * validator's and the translate request's text check.
- */
+/** Optional trimmed string with a length cap (protects public bundle/D1 size). */
 export function optionalStringCapped(
   value: unknown,
   field: string,
@@ -120,7 +80,7 @@ export function optionalStringCapped(
   return s;
 }
 
-/** Matches the D1 tri-state convention (migrations/0001_init_admin_schema.sql): NULL=unknown, 0=no, 1=yes. */
+/** D1 tri-state convention: `null` = unknown, `0` = no, `1` = yes. */
 function validateTriState(value: unknown, field: string, errors: Record<string, string>): TriState {
   if (value === undefined || value === null) return null;
   if (value === 0 || value === 1) return value;
@@ -128,21 +88,7 @@ function validateTriState(value: unknown, field: string, errors: Record<string, 
   return null;
 }
 
-/**
- * Validates the optional hours_weekly object against the WeeklyHours shape
- * (src/types/venue.ts) and serializes it to the JSON text the `hours_weekly`
- * TEXT column stores. An object with every day blank/absent maps to `null`
- * (not the string "{}") — that's the same "no hours entered" signal a
- * completely-omitted field would produce, so callers reading this back
- * (e.g. publishVenues.ts's validateAndMapRow) never see a spurious empty
- * schedule.
- *
- * Exported (#267) so publishVenues.ts's validateAndMapRow can shape-check
- * hours_weekly the same way this route already does, instead of a second,
- * separately-maintained copy of the same day-key/slot-shape rules — load-
- * bearing once a later automated data feeder writes rows that never pass
- * through this admin form's own validation first.
- */
+/** Validates `hours_weekly` and serializes to JSON (`null` when empty, never `"{}"`). Shared with `publishVenues.ts`. */
 export function validateHoursWeekly(value: unknown, errors: Record<string, string>): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) {
@@ -167,25 +113,9 @@ export function validateHoursWeekly(value: unknown, errors: Record<string, strin
 }
 
 /**
- * Validates the optional hours_irregular array against the
- * IrregularSchedule[] shape (src/types/venue.ts) and serializes it to the
- * JSON text the `hours_irregular` TEXT column stores. An empty array maps
- * to `null` — same "no schedule entered" signal validateHoursWeekly's own
- * empty-object case produces above, so publishVenues.ts's validateAndMapRow
- * never sees a spurious `[]`.
- *
- * Every entry's `recurrence` decides which OTHER fields are required:
- * "monthly_ordinal" needs weekday + ordinal + >=1 slot; "monthly_date"
- * needs day_of_month (1-31) + >=1 slot; "other" needs a non-empty `note`
- * (its slots may be empty — it has no computable date for src/lib/hours.ts
- * to hang a slot check on, so a time range there would be unverifiable
- * prose anyway). `note` is optional on every recurrence and, when present,
- * capped at FIELD_LIMITS.IRREGULAR_SCHEDULE_NOTE — same "ships into the
- * public bundle" threat model as every other admin free-text field (#297).
- *
- * Exported for the same reuse reason as validateHoursWeekly above:
- * publishVenues.ts's validateAndMapRow shape-checks a D1 row's
- * hours_irregular the same way this route already does.
+ * Validates `hours_irregular` and serializes to JSON (`null` when empty, never `"[]"`).
+ * Required fields vary by `recurrence`: `monthly_ordinal` needs weekday+ordinal+slots,
+ * `monthly_date` needs day_of_month(1–31)+slots, `other` needs a non-empty note.
  */
 export function validateIrregularSchedule(value: unknown, errors: Record<string, string>): string | null {
   if (value === undefined || value === null) return null;
@@ -280,7 +210,6 @@ export function validateIrregularSchedule(value: unknown, errors: Record<string,
   return cleaned.length > 0 ? JSON.stringify(cleaned) : null;
 }
 
-/** Optional ISO date string: undefined/null/blank -> null; unparseable -> a field error. */
 function optionalDate(value: unknown, field: string, errors: Record<string, string>): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || value.trim().length === 0) return null;
@@ -291,29 +220,10 @@ function optionalDate(value: unknown, field: string, errors: Record<string, stri
   return value.trim();
 }
 
-/**
- * Validates the blessing_boxes-only fields (migrations/0005). Every field is
- * optional free text/date — none of them block a create/edit, matching the
- * build plan's admin story ("expose the box-only fields") with no stated
- * required-ness. Only called (and only returns non-null) when the venue's
- * own `category` field is "blessing_box" — validateCreateVenuePayload wires
- * that gate so an ordinary pantry/garden/etc. edit never even looks at these
- * body fields.
- */
+/** Validates optional `blessing_boxes` fields (only invoked when `category === "blessing_box"`). */
 export function validateBoxFields(body: Record<string, unknown>, errors: Record<string, string>): ValidatedBoxFields {
   return {
-    // Capped (#297 follow-up) — same threat model as the venue-level free-
-    // text fields above, arguably sharper here: boxes are LIVE (AGENTS.md
-    // "Boxes are LIVE, not published" — loadLiveBoxes() reads these columns
-    // straight off D1 at request time), so an oversized value reaches the
-    // public box card immediately, with no publish step to catch it first.
-    // host_name -> SUGGEST_VENUE_NAME (an org/person name, same length
-    // class as a venue name); host_note -> BOX_ADOPTER_NOTE (a short host
-    // blurb, same length class as an adopter note); host_contact ->
-    // SUGGEST_CONTACT (private field, but still free text reaching D1 —
-    // same constant phone/url reuse above); most_needed -> BOX_CHECKIN_NOTE
-    // (a short "what's needed" list, same length class as a check-in note —
-    // and the public "needs" field this mirrors already uses this same cap).
+    // Boxes are read live from D1, so caps guard public box cards immediately.
     hostName: optionalStringCapped(body.host_name, "host_name", FIELD_LIMITS.SUGGEST_VENUE_NAME, errors),
     hostNote: optionalStringCapped(body.host_note, "host_note", FIELD_LIMITS.BOX_ADOPTER_NOTE, errors),
     hostContact: optionalStringCapped(body.host_contact, "host_contact", FIELD_LIMITS.SUGGEST_CONTACT, errors),
@@ -323,12 +233,6 @@ export function validateBoxFields(body: Record<string, unknown>, errors: Record<
   };
 }
 
-/**
- * Validates a raw POST /api/admin/venues JSON body. Returns either the
- * fully-typed, bind-ready fields or a field-name-keyed error map the client
- * can map directly onto its inputs (AddVenueForm.tsx uses the same field
- * names for its own error state).
- */
 export function validateCreateVenuePayload(body: unknown): ValidateCreateVenueResult {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, errors: { _form: "Invalid request body." } };
@@ -348,9 +252,7 @@ export function validateCreateVenuePayload(body: unknown): ValidateCreateVenueRe
     errors.category = "Select a valid category.";
   }
 
-  // lat/lng must be genuine JSON numbers, never numeric strings — this is
-  // the authoritative boundary, so a loosely-typed caller sending "38.25"
-  // as a string is a validation failure, not something to silently coerce.
+  // Reject numeric strings at the trust boundary rather than coercing them.
   const lat = b.lat;
   const latValid = isCoord(lat, 90);
   if (!latValid) errors.lat = "Latitude must be a number between -90 and 90.";
@@ -385,16 +287,7 @@ export function validateCreateVenuePayload(body: unknown): ValidateCreateVenueRe
 
   const phone = optionalStringCapped(b.phone, "phone", FIELD_LIMITS.SUGGEST_CONTACT, errors);
   const email = optionalString(b.email, "email", errors);
-  // Cap length BEFORE the regex: the underlying EMAIL_RE (src/lib/email.ts)
-  // backtracks polynomially, so running it on unbounded input is a ReDoS
-  // vector even behind admin auth (a self-inflicted Worker-CPU DoS). Bounding
-  // to the RFC 5321 max first keeps the regex on <=254 chars — the same guard
-  // the public form routes already apply. isValidEmail() (src/lib/email.ts)
-  // re-applies its own identical .slice(0, FIELD_LIMITS.EMAIL) bound at its
-  // call site (a no-op here, since this length guard already rejected
-  // anything longer than the cap) — reused rather than re-inlining the same
-  // regex+bound a second time in this file; one shared helper for both the
-  // public forms and this admin field, same bound either way.
+  // Bound length before EMAIL_RE to avoid polynomial backtracking (ReDoS).
   if (email && email.length > FIELD_LIMITS.EMAIL) {
     errors.email = `Email must be ${FIELD_LIMITS.EMAIL} characters or fewer.`;
   } else if (email && !isValidEmail(email)) {
@@ -411,9 +304,6 @@ export function validateCreateVenuePayload(body: unknown): ValidateCreateVenueRe
     errors.outside_county = "Must be true or false.";
   }
 
-  // Only a blessing_box submits the box-only fields; every other category's
-  // request body is never even inspected for them, so a stray host_name on
-  // a pantry create is silently ignored rather than validated or stored.
   const box = category === "blessing_box" ? validateBoxFields(b, errors) : null;
 
   if (Object.keys(errors).length > 0) {

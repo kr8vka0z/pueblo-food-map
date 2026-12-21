@@ -6,10 +6,11 @@
  * column's public-card-style formatting.
  */
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AllBoxesTable from "@/components/AllBoxesTable";
+import { BOXES_REVIEW_HREF } from "@/lib/useReviewLinkJump";
 import type { BoxHealthEntry, BoxHealthStatus } from "@/lib/boxHealth";
 import type { BoxReviewSummary } from "@/lib/adminBoxes";
 
@@ -67,6 +68,25 @@ describe("AllBoxesTable — empty states", () => {
     expect(screen.getByRole("radio", { name: "Any" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText("Search boxes"));
+  });
+
+  // #992 D2-18: Reset beside the count whenever a filter or the search is on.
+  test("Reset beside the count clears the status, sponsor and search, keeping the sort", async () => {
+    const user = userEvent.setup();
+    render(<AllBoxesTable entries={[entryWithStatus("a", "ok", 1), entryWithStatus("b", "empty", 1)]} initialSort="name" />);
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "OK (1)" }));
+    await user.click(screen.getByRole("radio", { name: "Needs one" }));
+    await user.type(screen.getByLabelText("Search boxes"), "Box");
+    expect(screen.getByText("Showing 1 of 2 boxes")).toBeDefined();
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(screen.getByText("Showing 2 of 2 boxes")).toBeDefined();
+    expect(screen.getByLabelText("Search boxes")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "All (2)" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "Any" })).toBeChecked();
+    expect(screen.getByLabelText(/^Sort$/)).toHaveValue("name");
   });
 });
 
@@ -334,5 +354,51 @@ describe("AllBoxesTable — 'To review' (#677)", () => {
     const bodyRows = screen.getAllByRole("row").slice(1);
     const names = bodyRows.map((row) => within(row).getByRole("link").textContent);
     expect(names).toEqual(["Box ok-with-review", "Box empty-no-review"]);
+  });
+});
+
+// ─── #992 walk: the Review link's jump, and Reset's focus ──────────────────
+
+describe("AllBoxesTable — Review link and Reset focus (#992 walk)", () => {
+  const entries = [entryWithStatus("a", "ok", 1), entryWithStatus("b", "empty", 1)];
+  const reviewByVenueId: Record<string, BoxReviewSummary> = { a: { photo: { id: 1, status: "pending", flagCount: 0 } } };
+
+  // P1: pressed while To review is already on, the link leads to the same
+  // address; the list still jumps its count line to the top and focuses it.
+  test("pressing the Review link while To review is on scrolls the count line to the top and focuses it", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      const user = userEvent.setup();
+      render(
+        <>
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- stands in for the summary box's Link, which handles its own click */}
+          <a href={BOXES_REVIEW_HREF} onClick={(e) => e.preventDefault()}>
+            Review 1 box
+          </a>
+          <AllBoxesTable entries={entries} reviewByVenueId={reviewByVenueId} initialShowReview />
+        </>,
+      );
+
+      await user.click(screen.getByRole("link", { name: "Review 1 box" }));
+
+      const count = screen.getByText("Showing 1 of 2 boxes");
+      expect(count).toHaveFocus();
+      expect(scroll).toHaveBeenCalledWith({ block: "start" });
+      expect(scroll.mock.contexts).toContain(count);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  // Reset focuses the count line, not the search box (which opens a phone keyboard).
+  test("Reset moves focus to the count line", async () => {
+    const user = userEvent.setup();
+    render(<AllBoxesTable entries={entries} />);
+    await user.click(screen.getByRole("button", { name: "OK (1)" }));
+
+    await user.click(screen.getByRole("button", { name: "Reset" }));
+
+    expect(screen.getByText("Showing 2 of 2 boxes")).toHaveFocus();
   });
 });

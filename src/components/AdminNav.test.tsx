@@ -62,6 +62,17 @@ describe("AdminNav", () => {
     expect(screen.getByRole("link", { name: "Blessing Boxes" }).textContent).toBe("Blessing Boxes");
   });
 
+  // #992: the Events pill counts shared events waiting; a count that failed
+  // (0) or was never loaded (the Dashboard builds its counts without it) shows no pill.
+  test.each([
+    { eventSubmissions: 2, text: "Events2" },
+    { eventSubmissions: 0, text: "Events" },
+    { eventSubmissions: undefined, text: "Events" },
+  ])("Events pill for eventSubmissions=$eventSubmissions", ({ eventSubmissions, text }) => {
+    render(<AdminNav email="a@b.com" active="events" counts={{ ...ZERO_ADMIN_NAV_COUNTS, eventSubmissions }} />);
+    expect(screen.getByRole("link", { name: /^Events/ }).textContent).toBe(text);
+  });
+
   test("Blessing Boxes' pill is the COMBINED photos+adopters count (#677)", () => {
     render(
       <AdminNav

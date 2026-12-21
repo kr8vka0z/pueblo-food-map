@@ -24,8 +24,8 @@ import { render } from "@testing-library/react";
 import React from "react";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 
-function TitleSetter({ title }: { title: string }) {
-  useDocumentTitle(title);
+function TitleSetter({ title, skip }: { title: string; skip?: boolean }) {
+  useDocumentTitle(title, { skip });
   return null;
 }
 
@@ -116,5 +116,28 @@ describe("useDocumentTitle self-heals after a hydration-time title stomp (#589)"
     simulateReactTitleStomp("Some Venue Name · Pueblo Food Map");
     await flushMicrotasks();
     expect(document.title).toBe("Some Venue Name · Pueblo Food Map");
+  });
+});
+
+describe("useDocumentTitle skip option", () => {
+  test("skip: true never writes document.title", () => {
+    document.title = "Untouched";
+    render(<TitleSetter title="Should not appear" skip />);
+    expect(document.title).toBe("Untouched");
+  });
+
+  test("skip: false (default) still writes document.title (regression guard)", () => {
+    document.title = "Before";
+    render(<TitleSetter title="After" />);
+    expect(document.title).toBe("After");
+  });
+
+  test("skip: true never installs a MutationObserver correction", () => {
+    document.title = "Untouched";
+    render(<TitleSetter title="Should not appear" skip />);
+    const titleEl = document.querySelector("title");
+    if (titleEl) titleEl.textContent = "Stomped";
+    else document.title = "Stomped";
+    expect(document.title === "Should not appear").toBe(false);
   });
 });

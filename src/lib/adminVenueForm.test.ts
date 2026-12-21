@@ -161,12 +161,13 @@ describe("mapSubmissionPayloadToFormValues", () => {
     expect(mapSubmissionPayloadToFormValues(makePayload({ acceptsSnap: false, acceptsWic: true })).acceptsWic).toBe("1");
   });
 
-  test("notes prefill carries the submitter's notes plus hours/contact/submitterEmail so nothing submitted is lost", () => {
+  test("notes prefill carries the submitter's notes plus hours/contact/submitterEmail with no em-dashes (#928)", () => {
     const values = mapSubmissionPayloadToFormValues(makePayload());
     expect(values.notes).toContain("Enter through the side door.");
     expect(values.notes).toContain("Mon-Fri 9-5");
     expect(values.notes).toContain("719-555-0100");
     expect(values.notes).toContain("suggester@example.com");
+    expect(values.notes).not.toContain("—");
   });
 
   test("notes prefill still includes hours/contact/submitterEmail even when the submitter left notes blank", () => {
@@ -255,5 +256,63 @@ describe("mapAddProposalToFormValues", () => {
     expect(mapAddProposalToFormValues(makeProposalAfter({ accepts_snap: true })).acceptsSnap).toBe("1");
     expect(mapAddProposalToFormValues(makeProposalAfter({ accepts_snap: false })).acceptsSnap).toBe("0");
     expect(mapAddProposalToFormValues(makeProposalAfter({})).acceptsWic).toBe("");
+  });
+});
+
+describe("mapVenueRowToFormValues — hours_irregular", () => {
+  test("null hours_irregular maps to an empty draft list", () => {
+    const values = mapVenueRowToFormValues(makeRow());
+    expect(values.hoursIrregular).toEqual([]);
+  });
+
+  test("malformed JSON degrades to an empty list, never throws", () => {
+    const values = mapVenueRowToFormValues(makeRow({ hours_irregular: "{not json" }));
+    expect(values.hoursIrregular).toEqual([]);
+  });
+
+  test("a monthly_ordinal entry maps to string-form select/input values", () => {
+    const stored = JSON.stringify([
+      { recurrence: "monthly_ordinal", ordinal: 4, weekday: "tue", slots: ["11:00-12:00"], note: "Enter via side door" },
+    ]);
+    const values = mapVenueRowToFormValues(makeRow({ hours_irregular: stored }));
+    expect(values.hoursIrregular).toEqual([
+      { recurrence: "monthly_ordinal", ordinal: "4", weekday: "tue", dayOfMonth: "", slots: "11:00-12:00", note: "Enter via side door" },
+    ]);
+  });
+
+  test("a 'last' ordinal round-trips as the literal string 'last', not the number NaN", () => {
+    const stored = JSON.stringify([
+      { recurrence: "monthly_ordinal", ordinal: "last", weekday: "fri", slots: ["09:00-10:00"] },
+    ]);
+    const values = mapVenueRowToFormValues(makeRow({ hours_irregular: stored }));
+    expect(values.hoursIrregular?.[0]?.ordinal).toBe("last");
+  });
+
+  test("a monthly_date entry maps day_of_month to a string", () => {
+    const stored = JSON.stringify([{ recurrence: "monthly_date", day_of_month: 15, slots: ["10:00-11:00"] }]);
+    const values = mapVenueRowToFormValues(makeRow({ hours_irregular: stored }));
+    expect(values.hoursIrregular).toEqual([
+      { recurrence: "monthly_date", ordinal: "", weekday: "", dayOfMonth: "15", slots: "10:00-11:00", note: "" },
+    ]);
+  });
+
+  test("Lynn Gardens shape: weekly + two monthly_ordinal entries both map correctly", () => {
+    const stored = JSON.stringify([
+      { recurrence: "monthly_ordinal", ordinal: 2, weekday: "thu", slots: ["11:00 AM - 12:45 PM"] },
+      { recurrence: "monthly_ordinal", ordinal: 4, weekday: "thu", slots: ["11:00 AM - 12:45 PM"] },
+    ]);
+    const values = mapVenueRowToFormValues(
+      makeRow({ hours_weekly: JSON.stringify({ thu: ["11:00 AM - 12:45 PM"] }), hours_irregular: stored }),
+    );
+    expect(values.hours?.thu).toBe("11:00 AM - 12:45 PM");
+    expect(values.hoursIrregular).toHaveLength(2);
+    expect(values.hoursIrregular?.[0]?.ordinal).toBe("2");
+    expect(values.hoursIrregular?.[1]?.ordinal).toBe("4");
+  });
+
+  test("'other' recurrence with no note defaults to an empty string, never undefined", () => {
+    const stored = JSON.stringify([{ recurrence: "other", slots: [] }]);
+    const values = mapVenueRowToFormValues(makeRow({ hours_irregular: stored }));
+    expect(values.hoursIrregular?.[0]?.note).toBe("");
   });
 });

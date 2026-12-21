@@ -51,8 +51,8 @@
  * goes into `proposalsByVenueId`; everything else — a genuinely-new `add`
  * with no matching venue row at all — goes into `addProposals`, rendered by
  * VenueListView as its own "Suggested new place" row. `?show=review`
- * pre-selects the "To review" chip (passed down as a plain boolean prop,
- * never parsed client-side — see VenueListView's own header).
+ * pre-selects the "To review" chip via server `searchParams` on first load,
+ * while VenueListView keeps interactive filters synced with `useSearchParams()`.
  *
  * #675 ("fold the Review queue into Places"): this page ALSO loads every
  * pending `public_submissions` row (the same query the now-retired
@@ -67,8 +67,8 @@
  * no target_venue_id at all and becomes its own "Suggested new place" row,
  * same shape as a genuinely-new `add` proposal. `?from=public` mirrors
  * `?show=review`'s own pre-select convention, pointed at the source filter
- * this time (VenueListView's own header covers why it's a plain prop, never
- * parsed client-side).
+ * this time, and VenueListView stays in sync on client navigations via
+ * `useSearchParams()`.
  *
 
  * On AccessDeniedError this delegates to handlePageAuthError()
@@ -89,11 +89,24 @@ import { headers } from "next/headers";
 import { getCloudflareContext } from "@/lib/cloudflareContext";
 import { getAdminDb } from "@/lib/adminDb";
 import { handlePageAuthError } from "@/lib/adminAuthErrors";
-import { summarizePublishChanges, displayStatusOf, buildPublishedVenueById, type AdminDisplayStatus } from "@/lib/adminVenues";
+import {
+  summarizePublishChanges,
+  displayStatusOf,
+  buildPublishedVenueById,
+  toVenueListRows,
+  type AdminDisplayStatus,
+} from "@/lib/adminVenues";
 import { isProductionWorker } from "@/lib/publishVenues";
 import { loadAdminNavCounts } from "@/lib/adminNavCounts";
 import { parseProposalRow, type ChangeProposalRow } from "@/lib/adminProposals";
 import { parseSubmissionRow, type PublicSubmissionRow, type ReviewItem } from "@/lib/publicSubmissions";
+import {
+  computeSwitchStates,
+  SWITCH_HISTORY_SQL,
+  SWITCH_RESETS_SQL,
+  type SwitchHistoryRow,
+  type SwitchResetRow,
+} from "@/lib/sourceSwitch";
 import VenueListView from "@/components/VenueListView";
 import ToReviewSummaryBox from "@/components/ToReviewSummaryBox";
 import SourceSwitchPanel from "@/components/SourceSwitchPanel";
@@ -101,6 +114,7 @@ import PublishPanel from "@/components/PublishPanel";
 import AdminNav from "@/components/AdminNav";
 import { clayNoticeClass, pageBodyClass, pageTitleClass } from "@/lib/adminCardStyles";
 import type { AdminVenueRow } from "@/types/venue";
+import { adminPageMetadata } from "@/lib/site";
 
 /**
  * Groups every pending review item (a `change_proposals` row OR a
@@ -130,16 +144,29 @@ function groupItemsByTarget(
   return { itemsByVenueId, addItems };
 }
 
+export const metadata = adminPageMetadata("Places", "/admin/places");
+
 export default async function PlacesPage({
   searchParams,
-}: { searchParams?: Promise<{ show?: string; from?: string }> } = {}) {
+}: {
+  searchParams?: Promise<{
+    show?: string;
+    from?: string;
+    status?: string;
+    category?: string;
+    lane?: string;
+    q?: string;
+  }>;
+} = {}) {
   const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
   // WHY one Promise.all: the reads are independent, and each D1 call is a
   // round trip to the primary (WNAM), so awaiting them in turn made this
   // page cost the SUM of five round trips instead of the slowest one. The
   // session check above still runs first and alone. loadAdminNavCounts never
-  // rejects; a failed read surfaces as the page's own error (500).
-  const [venuesResult, proposalsResult, submissionsResult, navCounts] = await Promise.all([
+  // rejects; a failed read surfaces as the page's own error (500), except
+  // the two source-switch reads: that panel is optional, so either failing
+  // (a database without migration 0023) only leaves the panel out.
+  const [venuesResult, proposalsResult, submissionsResult, navCounts, switchHistory, switchResets] = await Promise.all([
     db.prepare("SELECT * FROM venues ORDER BY name COLLATE NOCASE ASC").all<AdminVenueRow>(),
     // Same query /admin/flags/page.tsx used to run before #674 folded that
     // queue into this page.
@@ -152,7 +179,11 @@ export default async function PlacesPage({
       .prepare("SELECT * FROM public_submissions WHERE status = 'pending' ORDER BY created_at DESC")
       .all<PublicSubmissionRow>(),
     loadAdminNavCounts(db),
+    db.prepare(SWITCH_HISTORY_SQL).all<SwitchHistoryRow>().catch(() => null),
+    db.prepare(SWITCH_RESETS_SQL).all<SwitchResetRow>().catch(() => null),
   ]);
+  const switchStates =
+    switchHistory && switchResets ? computeSwitchStates(switchHistory.results, switchResets.results) : null;
   const venues = venuesResult.results;
   const proposals = proposalsResult.results.map(parseProposalRow);
   const submissions = submissionsResult.results.map(parseSubmissionRow);
@@ -172,35 +203,47 @@ export default async function PlacesPage({
   ];
   const { itemsByVenueId, addItems } = groupItemsByTarget(items, venues);
   const reviewRowCount = Object.values(itemsByVenueId).filter((i) => i.length > 0).length + addItems.length;
-  const { show, from } = searchParams ? await searchParams : {};
+  const { show, from, status, category, lane, q } = searchParams ? await searchParams : {};
+  const publishSummary = summarizePublishChanges(venues);
 
   return (
-    <main className="min-h-screen bg-[var(--color-bone-50)]">
+    <div className="min-h-screen bg-[var(--color-bone-50)]">
       <AdminNav email={identity.email} active="places" counts={navCounts} showActivity={identity.isOwner === true} />
-      <div className={pageBodyClass}>
+      <main id="admin-main" tabIndex={-1} className={pageBodyClass}>
         <h2 className={pageTitleClass}>Places</h2>
-        <ToReviewSummaryBox reviewRowCount={reviewRowCount} proposals={proposals} submissionCount={submissions.length} />
-        <SourceSwitchPanel />
-        {isStaging ? (
-          // #673 pt.6: staging can never Publish (isProductionWorker() is
-          // false there) — a Publish panel that always no-ops, next to
-          // status badges that could never legitimately read "edits
-          // waiting," would only teach an admin to distrust this screen.
-          <p className={clayNoticeClass}>
-            Test site: publishing is turned off here.
-          </p>
-        ) : (
-          <PublishPanel summary={summarizePublishChanges(venues)} />
-        )}
+        <ToReviewSummaryBox
+          reviewRowCount={reviewRowCount}
+          proposals={proposals}
+          submissionCount={submissions.length}
+        />
         <VenueListView
-          venues={venues}
+          // #992: a slot, so the list hides it in To review mode, where it
+          // describes nothing on screen.
+          publishBar={
+            isStaging ? (
+              // #673 pt.6: staging can never Publish (isProductionWorker() is
+              // false there) — a Publish panel that always no-ops, next to
+              // status badges that could never legitimately read "edits
+              // waiting," would only teach an admin to distrust this screen.
+              <p className={clayNoticeClass}>Test site: publishing is turned off here.</p>
+            ) : (
+              <PublishPanel summary={publishSummary} slim />
+            )
+          }
+          venues={toVenueListRows(venues, itemsByVenueId)}
           statusByVenueId={statusByVenueId}
           itemsByVenueId={itemsByVenueId}
           addItems={addItems}
           initialShowReview={show === "review"}
-          initialSourceFilter={from === "public" ? "public" : undefined}
+          initialStatusFilter={status}
+          initialSourceFilter={from}
+          initialCategoryFilter={category}
+          initialLaneFilter={lane}
+          initialQuery={q}
         />
-      </div>
-    </main>
+        {/* Below the list and folded (#992): used less than daily. */}
+        <SourceSwitchPanel states={switchStates} />
+      </main>
+    </div>
   );
 }

@@ -25,12 +25,35 @@ describe("WaitingToPublishBox", () => {
       />,
     );
 
-    expect(screen.getByText("Waiting to publish")).toBeDefined();
+    expect(screen.getByText("2 changes waiting to publish")).toBeDefined();
     expect(screen.getByText("Eastside Pantry")).toBeDefined();
     expect(screen.getByText("Eastside Food Pantry")).toBeDefined();
     expect(screen.getByText("Changed by You")).toBeDefined();
     expect(screen.getByText("555-1234")).toBeDefined();
     expect(screen.getByText("Changed by Automatic data refresh")).toBeDefined();
+  });
+
+  // #992 D2-9: one person is named once over the list; two different people are each named under their own row.
+  test.each([
+    ["one person", ["You", "You"], 1, false],
+    ["two people", ["You", "Automatic data refresh"], 2, true],
+  ])("Changed by with %s", (_name, [whoA, whoB], lines, underEachRow) => {
+    render(
+      <WaitingToPublishBox
+        changes={[
+          { field: "name", label: "Name", onMapNow: "A", afterPublish: "B", who: whoA },
+          { field: "phone", label: "Phone", onMapNow: "1", afterPublish: "2", who: whoB },
+        ]}
+      />,
+    );
+
+    const changedBy = screen.getAllByText(/^Changed by /);
+    expect(changedBy).toHaveLength(lines);
+    expect(changedBy.every((el) => el.closest("dd") !== null)).toBe(underEachRow);
+    if (underEachRow) {
+      expect(screen.getByText("B").closest("dd")).toHaveTextContent(`Changed by ${whoA}`);
+      expect(screen.getByText("2").closest("dd")).toHaveTextContent(`Changed by ${whoB}`);
+    }
   });
 
   // #926: raw values never reach a person, and a row that reads the same on both sides is no change.

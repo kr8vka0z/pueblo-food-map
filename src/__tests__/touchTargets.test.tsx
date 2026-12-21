@@ -57,23 +57,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Same vaul stand-in as BottomSheet.test.tsx: plain divs, no portal/animation.
-vi.mock("vaul", () => {
-  const Root = ({ children, open }: { children: React.ReactNode; open: boolean }) =>
-    open ? <div>{children}</div> : null;
-  const Pass = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
-  const Content = ({ children, ...rest }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode }) => (
-    <div {...rest}>{children}</div>
-  );
-  const Title = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <h2 className={className}>{children}</h2>
-  );
-  const Description = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-    <p className={className}>{children}</p>
-  );
-  return { Drawer: { Root, Portal: Pass, Content, Title, Description } };
-});
-
 function classes(el: Element | null | undefined): string[] {
   return (el?.getAttribute("class") ?? "").split(/\s+/);
 }
@@ -241,7 +224,8 @@ describe("SiteFooter (#711)", () => {
   test("every nav link and the OSM credit are at least 48×48, with 8px between rows", () => {
     const { container } = render(<SiteFooter />);
     const links = screen.getAllByRole("link").filter((a) => a.textContent !== "The Styx Group");
-    expect(links.length).toBe(12);
+    // #958: added Feedback, Share an event, Box activity, and contact email (12 -> 16).
+    expect(links.length).toBe(16);
     for (const a of links) expect(classes(a)).toEqual(expect.arrayContaining(["min-h-12", "min-w-12"]));
     expect(classes(container.querySelector("footer > div"))).toContain("gap-y-2");
   });

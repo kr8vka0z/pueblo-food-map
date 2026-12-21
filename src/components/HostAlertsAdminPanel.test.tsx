@@ -87,7 +87,7 @@ describe("HostAlertsAdminPanel", () => {
     expect(box).toHaveFocus();
   });
 
-  test("picking Spanish on the language slider sends lang 'es'", async () => {
+  test("picking Spanish on the language slider sends lang 'es' and resets back to English after adding (#928)", async () => {
     const user = userEvent.setup();
     mockFetch.mockResolvedValueOnce(
       new Response(JSON.stringify({ ok: true, result: "added", hosts: [{ id: 1, email: "new@example.com" }] }), {
@@ -103,6 +103,7 @@ describe("HostAlertsAdminPanel", () => {
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));
     expect(JSON.parse((mockFetch.mock.calls[0][1] as RequestInit).body as string).lang).toBe("es");
+    await waitFor(() => expect(screen.getByRole("radio", { name: "English" })).toBeChecked());
   });
 
   test("a 409 (previously unsubscribed) shows the specific inline message", async () => {
@@ -116,12 +117,15 @@ describe("HostAlertsAdminPanel", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("previously stopped these emails"));
   });
 
-  test("Remove: DELETEs and replaces the list with the response's refreshed hosts", async () => {
+  // #992 D2-16: Remove asks first in the red on-page confirm; only its Remove sends.
+  test("Remove: asks first, then DELETEs and replaces the list with the response's refreshed hosts", async () => {
     const user = userEvent.setup();
     mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, hosts: [] }), { status: 200 }));
     render(<HostAlertsAdminPanel venueId="box-1" initialHosts={[{ id: 1, email: "a@example.com" }]} />);
 
     await user.click(screen.getByRole("button", { name: "Remove a@example.com" }));
+    expect(mockFetch).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Remove" }));
 
     await waitFor(() => expect(screen.queryByText("a@example.com")).not.toBeInTheDocument());
     const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
@@ -162,6 +166,7 @@ describe("HostAlertsAdminPanel", () => {
     render(<HostAlertsAdminPanel venueId="box-1" initialHosts={hosts} />);
 
     await user.click(screen.getByRole("button", { name: `Remove ${hosts[index].email}` }));
+    await user.click(screen.getByRole("button", { name: "Remove" }));
 
     await waitFor(() => expect(screen.queryByText(hosts[index].email)).not.toBeInTheDocument());
     await waitFor(() =>

@@ -122,13 +122,7 @@
      unit, so the fallback and the fix can't drift apart in two places.
      `vh` here is the fallback for browsers without `svh` support (iOS
      <15.4, older Firefox/Chrome) — identical to this app's pre-fix
-     behaviour, not a regression for them.
-     Exception (#549): BottomSheet.tsx's route-active height sizes against
-     `100dvh` instead of this variable — vaul's own px snap points are
-     computed against `window.innerHeight`, which this small-viewport
-     variable is deliberately shorter than, so it has to match `innerHeight`
-     via `100dvh` there or vaul's snap math clips the route strip. See
-     BottomSheet.tsx's own `style` prop comment for the full derivation. */
+     behaviour, not a regression for them. */
   --viewport-small: 100vh;
 }
 
@@ -144,8 +138,8 @@
    down ~104 CSS px and sprang it back, once per swipe attempt. The sheet's
    own scroller now carries `overscroll-contain` (see BottomSheet.tsx), which
    stops the usual chain; this rule catches the rest, including drags that
-   land on non-scrolling chrome, because `modal={false}` on the drawer means
-   vaul never applies its body scroll-lock.
+   land on non-scrolling chrome, because the non-modal sheet applies no body
+   scroll-lock.
 
    Deliberately `overscroll-behavior-y`, NOT `overflow: hidden`. This only
    suppresses the vertical bounce and pull-to-refresh — it does not stop
@@ -168,6 +162,29 @@
    for every scroller inside the sheet. */
 html {
   overscroll-behavior-y: none;
+  scroll-padding-bottom: calc(var(--bottom-nav-clearance) + env(safe-area-inset-bottom) + 16px);
+}
+
+@layer base {
+  a,
+  button {
+    text-underline-offset: 0.2em;
+  }
+
+  button,
+  a,
+  summary {
+    touch-action: manipulation;
+  }
+}
+
+/* Reserve scrollbar space on admin pages so filtering/expanding lists never
+   jumps horizontally, without adding a right-edge gutter to the full-bleed
+   public map. Not while a full-screen dialog (the review deck, #1004) is
+   open: a fixed box stops at the gutter, which left a 15 px strip of the
+   page showing at its right on a computer. */
+html:has(#admin-main):not(:has(dialog:modal)) {
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -313,15 +330,15 @@ body {
 
 /* ─── BottomSheet's own bottom offset ─────────────────────────────────────
    Same root cause as BottomNav above, fixed the same way (see
-   `[data-bottom-nav]`'s own comment for the real-device measurement):
-   vaul's `Drawer.Content` rendered with a literal `bottom-0` Tailwind
-   class. `data-bottom-sheet` is a plain attribute added in BottomSheet.tsx
-   purely to hook this rule — no Tailwind class carries the value, for the
-   same reason BottomNav's doesn't. Mobile-only in practice (BottomSheet
-   only ever mounts when `isMobile`, see MapWrapper.tsx), so no 2xl override
-   is needed the way BottomNav's needs one. No extra gap added: the sheet is
-   meant to sit flush against this boundary (a "bottom sheet" reads as
-   docked to the screen edge), unlike the nav's floating pill. */
+   `[data-bottom-nav]`'s own comment for the real-device measurement).
+   `data-bottom-sheet` is a plain attribute on ScrollSheet and the fixed
+   route strip in BottomSheet.tsx purely to hook this rule — no Tailwind
+   class carries the value, for the same reason BottomNav's doesn't. Mobile-
+   only in practice (BottomSheet only ever mounts when `isMobile`, see
+   MapWrapper.tsx), so no 2xl override is needed the way BottomNav's needs
+   one. No extra gap added: the sheet is meant to sit flush against this
+   boundary (a "bottom sheet" reads as docked to the screen edge), unlike the
+   nav's floating pill. */
 [data-bottom-sheet] {
   bottom: env(safe-area-inset-bottom);
 }
@@ -439,6 +456,26 @@ body {
 .pfm-user-dot {
   animation: pfm-pulse 2s ease-in-out infinite;
 }
+
+/* ─── Venue pin marker (#957) ───────────────────────────────────────────────
+   Hover scale is CSS-only and media-gated to fine pointers so touch phones
+   don't leave a tapped pin stuck enlarged (mirrors .pfm-event-pin below). */
+.pfm-venue-pin:focus-visible {
+  outline: 2px solid var(--color-sage-500);
+  outline-offset: 2px;
+  border-radius: var(--radius-md);
+}
+
+.pfm-venue-pin__body {
+  display: block;
+  transform: scale(1);
+  transition: transform 0.1s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pfm-venue-pin:hover .pfm-venue-pin__body { transform: scale(1.15); }
+}
+.pfm-venue-pin:active .pfm-venue-pin__body { transform: scale(0.96); }
 
 /* ─── Special-event star pin (#758) ─────────────────────────────────────────
    EventMarker.tsx sets --pin (the pin height in px) on .pfm-event-pin__body;
@@ -606,4 +643,61 @@ html:not([data-splash-seen]) [data-map-standin-pending] {
   text-shadow:
     -0.5px -0.5px 0 #fff, 0.5px -0.5px 0 #fff,
     -0.5px  0.5px 0 #fff, 0.5px  0.5px 0 #fff;
+}
+
+/* ─── Admin bone-tinted shimmer skeleton (admin/loading.tsx) ──────────────────
+   Bone-tinted placeholder blocks shaped like the loading page so cold admin
+   transitions answer the tap quickly without layout jump. */
+.pfm-skeleton {
+  --sk-base: var(--color-bone-100);
+  --sk-shine: var(--color-bone-50);
+  background: linear-gradient(90deg, var(--sk-base) 25%, var(--sk-shine) 50%, var(--sk-base) 75%);
+  background-size: 200% 100%;
+  animation: pfm-skeleton-sweep 1.4s linear infinite;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes pfm-skeleton-sweep {
+  from { background-position: 200% 0; }
+  to   { background-position: 0 0; }
+}
+
+/* ─── Success tick (design feature library, #959, #962) ─────────────────────
+   Once-per-flow confirmation cue (470ms total). Renders already drawn when
+   prefers-reduced-motion: reduce is set. */
+.pfm-success-tick {
+  --tick-color: var(--color-success);
+  --tick-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  fill: none;
+  stroke: var(--tick-color);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pfm-success-tick circle,
+.pfm-success-tick path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: pfm-tick-draw 260ms var(--tick-ease) forwards;
+}
+
+.pfm-success-tick path {
+  animation-delay: 210ms;
+}
+
+@keyframes pfm-tick-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pfm-skeleton {
+    animation: none !important;
+    background: var(--sk-base);
+  }
+  .pfm-success-tick circle,
+  .pfm-success-tick path {
+    animation: none !important;
+    stroke-dashoffset: 0;
+  }
 }

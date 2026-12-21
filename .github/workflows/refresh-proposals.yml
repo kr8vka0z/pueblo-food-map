@@ -86,16 +86,18 @@ jobs:
       # Same pinned-SHA third-party actions convention as deploy-prod.yml /
       # deploy-dev.yml — a mutable tag could be repointed to malicious code.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # 22, not 20: wrangler >=4.x refuses to run on Node <22 (deploy
           # workflows' own established note, run 29660459443).
           node-version: 22
-          cache: npm
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - run: npm ci
+      - run: bun install --frozen-lockfile
       # scripts/scrape-plentiful.py's own header: "ERROR: beautifulsoup4 not
       # installed. Run: pip install beautifulsoup4" — no requirements.txt
       # exists in this repo (checked; not adding one for a single dep two
@@ -111,16 +113,10 @@ jobs:
       # dev.pueblofoodmap.com binds (see scripts/refresh-ingest.ts's file
       # header and DATABASE_NAMES). Never swap either one in here.
       #
-      # `--no-install`, not `npx tsx`: `tsx` is a pinned devDependency
-      # (package.json) as of this fix — `npm ci` above already installed
-      # it into node_modules/.bin. Plain `npx tsx` would still work off
-      # that same local install, but --no-install makes it a hard error
-      # instead of a silent registry fetch if the local binary is ever
-      # missing (a stale cache, a future package.json edit that drops the
-      # pin) — this job holds a live Cloudflare D1-write credential, so
-      # "run whatever's newest from npm" is never an acceptable fallback
-      # here, only a loud failure is.
-      - run: npx --no-install tsx scripts/refresh-ingest.ts --db-mode remote
+      # Run directly under Bun (pinned to 1.4.4 by setup-bun above) — no
+      # registry fetch or separate TypeScript runner needed inside a job
+      # holding a live Cloudflare D1-write credential.
+      - run: bun scripts/refresh-ingest.ts --db-mode remote
         # A step timeout counts as a failure, so the alert below fires; a
         # job-level timeout alone would only mark the run cancelled.
         timeout-minutes: 25

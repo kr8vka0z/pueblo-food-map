@@ -616,7 +616,7 @@ textarea.pa-in{resize:vertical}
 .pa-segf legend:not([class]){position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .pa-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:4px;border-radius:9999px;background:var(--color-bone-200);min-width:0}
 @container pa (min-width:640px){.pa-seg{display:inline-grid}}
-.pa-seg label{position:relative;display:flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:9999px;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600;color:var(--color-ink-700);cursor:pointer;transition:background-color .25s cubic-bezier(.32,.72,0,1),color .25s cubic-bezier(.32,.72,0,1)}
+.pa-seg label{position:relative;display:flex;align-items:center;justify-content:center;height:40px;padding:0 16px;border-radius:9999px;white-space:nowrap;font-size:14px;line-height:20px;font-weight:600;color:var(--color-ink-700);cursor:pointer;transition:background-color .4s cubic-bezier(.4,0,.2,1),color .4s cubic-bezier(.4,0,.2,1)}
 .pa-seg label::before{content:"";position:absolute;inset:-4px 0}
 .pa-seg input{position:absolute;opacity:0;width:1px;height:1px;margin:0}
 .pa-seg label:has(input:checked){background:var(--color-sage-600);color:var(--color-bone-50);box-shadow:0 2px 6px rgba(26,24,23,.25)}
@@ -748,6 +748,46 @@ textarea.pa-in{resize:vertical}
 @container pa (min-width:640px){.pa-confirm .two{grid-template-columns:repeat(2,minmax(0,1fr))}}.pa-confirm .two>*{width:100%;white-space:normal;text-align:center}
 /* WHY: the display:flex rules above outrank the hidden attribute, so hidden pieces showed. */
 .pa [hidden]{display:none!important}
+/* Review deck (ReviewQueue.tsx, ReviewListing.tsx, #1004): a 360-wide still of the full-screen dialog. The live one
+   is a <dialog> over Places; here it is a framed box. Card corners 14, level 2; the two behind 8 and 16 lower at
+   96% and 92%; the marked line on sage 50 with no edge stripe (.bar3 is the Don't). */
+.pa-deck{display:flex;flex-direction:column;width:100%;max-width:360px;height:640px;margin:0 auto;background:var(--color-bone-50);border:1px solid var(--color-bone-200);border-radius:14px;overflow:hidden}
+.pa-deck.dk-mini{height:auto;border:0;background:none}.pa-deck.dk-mini .dk-dcard{position:static;box-shadow:none;border:0}
+.pa-deck .dk-top{display:flex;align-items:center;gap:4px;min-height:56px;padding:4px 16px 4px 4px;background:#fff;border-bottom:1px solid var(--color-bone-200)}
+.pa-deck .dk-x{display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;color:var(--color-ink-700)}
+.ds .pa .pa-deck h3.wm{flex:1;margin:0;font-size:20px;line-height:28px;font-weight:400;color:var(--color-ink-900);text-transform:none;letter-spacing:.04em}
+.pa-deck .dk-n{color:var(--color-ink-500);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pa-deck .dk-prog{height:4px;background:var(--color-bone-200);overflow:hidden}.pa-deck .dk-prog span{display:block;height:100%;background:var(--color-sage-600);transform-origin:0 50%}
+.pa-deck .dk-stage{position:relative;flex:1;min-height:0;padding:16px;overflow:hidden}
+.pa-deck .dk-peek,.pa-deck .dk-dcard{position:absolute;inset:16px 16px 32px;border-radius:14px;border:1px solid var(--color-bone-200);background:#fff;transform-origin:50% 100%}
+.pa-deck .dk-peek{box-shadow:0 1px 2px rgba(26,24,23,.04),0 0 0 1px rgba(26,24,23,.05)}
+.pa-deck .dk-p1{transform:translateY(8px) scale(.96)}.pa-deck .dk-p2{transform:translateY(16px) scale(.92)}
+.pa-deck .dk-dcard{display:flex;flex-direction:column;overflow:hidden;box-shadow:0 4px 12px rgba(26,24,23,.06),0 0 0 1px rgba(26,24,23,.06)}
+.pa-deck .dk-dcard.dk-drag-yes{transform:translate(70px,4px) rotate(3deg)}.pa-deck .dk-dcard.dk-drag-quiet{transform:translate(30px,2px) rotate(1.5deg)}
+.pa-deck .dk-body{flex:1;min-height:0;overflow:hidden;padding:16px}
+.pa-deck .dk-more{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 16px;border-top:1px solid var(--color-bone-200);color:var(--color-sage-700);font-weight:500}
+.pa-deck .dk-more span{display:inline-flex;align-items:center;gap:6px}.pa-deck .dk-more .dk-cue{gap:4px;font-size:12px;color:var(--color-ink-500)}
+.pa-deck .dk-stamp{position:absolute;top:16px;left:16px;z-index:2;padding:4px 10px;border:2px solid;border-radius:10px;font-size:16px;line-height:24px;font-weight:600}
+.pa-deck .dk-stamp.dk-y{color:var(--color-sage-700);background:var(--color-sage-100);border-color:var(--color-sage-600)}.pa-deck .dk-stamp.dk-q{color:var(--color-ink-500);background:var(--color-bone-100);border-color:var(--color-bone-300)}
+.pa-deck .dk-tg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.pa-deck .dk-cat{font-weight:600}.pa-deck .dk-nt{margin-bottom:12px}.pa-deck .dk-wh{margin-bottom:8px;font-weight:600;color:var(--color-sage-700)}.pa-deck .dk-wh.dk-off{color:var(--color-danger)}
+.pa-deck .dk-mute,.pa-deck .dk-mute *{color:var(--color-ink-500)!important}
+.pa-deck .dk-ln{display:grid;grid-template-columns:96px minmax(0,1fr);gap:0 8px;align-items:baseline;margin-top:8px;text-wrap:balance}
+.pa-deck .dk-ln>span:last-child{overflow-wrap:anywhere}
+.pa-deck .dk-hrs{margin-top:8px}.pa-deck .dk-hrs>.pa-fl{display:block}.pa-deck .dk-dr{display:grid;grid-template-columns:80px minmax(0,1fr);column-gap:12px}
+.pa-deck .dk-ln.dk-mk{display:block;margin:8px -8px 0;padding:6px 8px;border-radius:6px;background:var(--color-sage-50)}.pa-deck .dk-ln.dk-mk>.pa-fl{display:block}
+.pa-deck .dk-dr.dk-mk{margin:2px -8px;padding:6px 8px;border-radius:6px;background:var(--color-sage-50)}
+.pa-deck s{display:block;color:var(--color-ink-500);text-decoration-thickness:1px}.pa-deck b{display:block;font-weight:600;color:var(--color-ink-900)}
+.pa-deck .dk-ln.dk-bar3{border-left:3px solid var(--color-sage-600);border-radius:0 6px 6px 0}
+.pa-deck .dk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pa-deck .dk-ck{margin-top:12px;font-size:12px;line-height:16px;color:var(--color-ink-500)}
+.pa-deck .dk-dn.pa-empty{position:absolute;inset:auto 16px;top:50%;transform:translateY(-50%)}
+.pa-deck .dk-bar{position:relative;background:#fff;border-top:1px solid var(--color-bone-200);box-shadow:0 4px 12px rgba(26,24,23,.06),0 0 0 1px rgba(26,24,23,.06);padding:12px 16px}
+.pa-deck .dk-st{display:flex;align-items:center;gap:8px;min-height:48px}.pa-deck .dk-st .dk-h{flex:1;color:var(--color-ink-500);text-wrap:balance}
+.pa-deck .dk-st .dk-tk{display:inline-flex;color:var(--color-sage-700)}.pa-deck .dk-st .dk-dn{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pa-deck .dk-st .dk-q{color:var(--color-ink-500)}.pa-deck .dk-st .dk-q.dk-nar{display:none}.pa-deck .dk-st .dk-u{margin-left:auto}.pa-deck .dk-st .pa-tl{flex:none;min-width:48px;justify-content:center;padding:0 4px;white-space:nowrap}
+.pa-deck .dk-bt{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}.pa-deck .dk-bt>*{padding-left:8px;padding-right:8px;white-space:nowrap}.pa-deck .dk-bt .pa-tl{min-width:48px;justify-content:center}
+.pa-deck .dk-bt .pa-bs{border-color:var(--color-ink-400)!important;background:#fff}
 /* === end admin === */
 /* === pages-forms === */
 /* Components, pages and forms (pages/03b-components-pages.ts). Replicas of PageNav, SiteFooter, StyxCredit,

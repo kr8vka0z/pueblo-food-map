@@ -1,148 +1,23 @@
 "use client";
 
 /**
- * BoxCheckinPanel — the public check-in panel inside the on-map box card
- * (BoxCardBody) (Blessing Boxes slice 2, Discovery stories C1-C4: "I filled it" / "I took something" /
- * "Running low" / "It's empty" / "Report a problem"). Slice 5 (2026-09-18)
- * adds a 6th choice, "Add a photo" — see that section of this header below.
+ * On-map Blessing Box check-in panel (`BoxCardBody`).
  *
- * Five check-in buttons, one tap each. 'took'/'low'/'empty' submit
- * immediately — "one tap ... no note, no extra screen" (Build Plan).
- * 'filled'/'problem' expand a small optional-note form first (this slice's
- * own scope: "optional short note on filled and problem").
- *
- * The Turnstile widget lifecycle (mount, fallback swap, reset) is the shared
- * useTurnstile hook (src/lib/useTurnstile.ts, box mode). A token is
- * single-use, so this
- * panel resets the widget after EVERY submit attempt, not only a failed
- * one — a user can tap more than once in the same page view (e.g. "took"
- * now, "empty" later), and the second tap would otherwise silently fail
- * Turnstile verification with a stale, already-consumed token.
- *
- * Widget visibility (2026-09-18, Kyle: "Do we need to show the Cloudflare
- * check?" — then, same day, from his phone: the managed-mode widget still
- * popped the checkbox on a real device even with `appearance:
- * "interaction-only"", so a SECOND, dedicated Turnstile site key was
- * provisioned in Cloudflare's own "invisible" widget mode
- * (`NEXT_PUBLIC_TURNSTILE_BOX_SITE_KEY` — check-ins only; every other
- * public form keeps the original managed-mode key,
- * `NEXT_PUBLIC_TURNSTILE_SITE_KEY`). An invisible-mode key never renders a
- * checkbox at all — `appearance` is irrelevant to it and is left off the
- * render call. That means a tap CAN still land before a token exists yet
- * (the invisible challenge is still asynchronous). Rather
- * than block the whole panel on it (the old "Verifying…" line + disabled
- * buttons) or silently drop the tap, the tapped kind is queued
- * (`pendingSubmit`) and an effect fires it the moment `turnstileToken`
- * resolves — the tapped button shows the same "Sending…" label a real
- * in-flight submit uses, everything else disables for the moment so a
- * second tap can't race it. Token expiry is already handled the same way:
- * Turnstile's own `expired-callback` clears `turnstileToken`, and the next
- * tap (or an already-queued one) waits for the callback's next token exactly
- * like the first one did.
- *
- * Fallback to a visible checkbox (2026-09-18, follow-up): the invisible
- * widget's own `error-callback` fires whenever Cloudflare doubts a visitor —
- * with no widget on screen, that visitor had no way through at all (the old
- * behavior: a red "please retry" error, forever, since retrying just re-runs
- * the same invisible check that will fail the same way). Instead, a box
- * error-callback swaps the invisible widget for a SECOND widget rendered
- * into the same container, using the ordinary MANAGED key every other public
- * form already uses (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`, default visible
- * "Verify you are human" checkbox — no `appearance` override). The hook's `mode`
- * ("box" | "fallback", also readable as `currentMode()` off a ref so a
- * closure never sends a stale value) tracks which key
- * is live; it flips at most once and never flips back — once a visitor has
- * been asked for the visible checkbox, there's no reason to re-attempt the
- * invisible one. A tap queued when the box widget fails is NOT failed — it
- * stays in `pendingSubmit` and the existing token-arrival effect fires it
- * the moment the FALLBACK widget produces a token, now carrying
- * `turnstileKey: "fallback"` in the POST body instead of `"box"` (the server
- * route picks its verification secret off this field). While waiting on the
- * human, a calm one-line prompt (`box.checkin.turnstileFallbackPrompt`)
- * replaces the old red error text — the fallback widget is expected to need
- * an actual tap, not a transient failure.
- *
- * A queued tap isn't guaranteed a token ever arrives — Turnstile's own
- * `error-callback` can fire instead, or the widget script can fail to load
- * or call back at all (content blocker, offline, slow network). Either way
- * the tapped button would otherwise read "Sending…" forever with every
- * button disabled and no way out. `failQueuedSubmit` is the one recovery
- * path both cases route through: it clears `pendingSubmit`, shows the
- * existing plain error message, and — for a note-kind tap (filled/problem)
- * — reopens the note form with the visitor's typed text (and any attached
- * photo, slice 5) restored, since `handleNoteSubmit` already cleared that
- * live state at queue time. In BOX mode, neither trigger reaches
- * `failQueuedSubmit` directly anymore: `error-callback` calls
- * `switchToFallback()` instead (see above), and `PENDING_SUBMIT_TIMEOUT_MS`
- * — which still only runs in box mode; it's suspended entirely once
- * `turnstileMode` is `"fallback"`, since a visible checkbox waiting on a
- * real human tap has no natural time bound — also calls `switchToFallback()`
- * first and only falls through to `failQueuedSubmit` if that swap itself
- * couldn't happen (`window.turnstile` never loaded at all — the one case a
- * fallback widget can't be mounted either). Only once the FALLBACK widget's
- * own `error-callback` fires does `failQueuedSubmit` run for real, restoring
- * the plain red error exactly as before this change.
- *
- * onCheckinSuccess lifts the POST response's fresh status/lastFilledAt
- * straight into the on-map card's state (MapWrapper's handleBoxCheckinSuccess) — no refetch, no dependency on the
- * list endpoint's 60s cache (see the route handler's own header for the
- * full freshness story).
- *
- * Slice 5 — "Add a photo" (2026-09-18): a 6th tap opens a small file-picker
- * form (standalone, no check-in attached — `checkinId: null`), and the
- * "filled" note form gains its own optional photo attach (spec: "optional
- * photo attached to the 'filled' note form too") — `usePhotoAttach()`
- * below is instantiated twice, once per context, so the pick/shrink/
- * preview/error logic exists in exactly one place ("one upload path serves
- * both", per the task). A file is shrunk client-side to a JPEG blob
- * immediately on selection (shrinkImageToJpeg, src/lib/imageResize.ts) —
- * before any Turnstile/submit step — so an unsupported format (HEIC on a
- * browser with no decoder) surfaces as a friendly inline error right away,
- * not after a wasted round trip.
- *
- * Chaining onto the SAME single-widget Turnstile flow, not a second widget:
- * `pendingSubmit` is widened to a discriminated union — a queued CHECK-IN
- * tap now optionally carries an attached photo blob, and a queued PHOTO tap
- * (checkinId null or, after a successful "filled" checkin, that checkin's
- * new id) is its own variant the same token-arrival effect can fire. A
- * checkin submit's own Turnstile token is single-use and gets reset right
- * after that request completes; Turnstile's default `execution: "render"`
- * mode means `turnstile.reset()` on an invisible/box-mode widget
- * automatically re-runs the challenge and calls back with a FRESH token —
- * so "filled + attached photo" queues the photo upload the instant the
- * checkin succeeds, and it fires as soon as that next token lands, with no
- * second widget and no separate photo-specific Turnstile plumbing needed.
- * (In fallback/checkbox mode, the visitor would need to tap the checkbox
- * again for that second token — a real but rare edge case, not blocking:
- * fallback mode only triggers when the invisible check already doubted the
- * visitor once, and the queued photo upload simply waits, same as any other
- * queued submit does.)
- *
- * "What would help you next time?" ask (migration 0012, mockup v3 Part 2):
- * a successful 'took' check-in (only 'took' — never filled/low/empty/
- * problem) that comes back with a `checkinId` AND `needsToken` opens the
- * ask IN PLACE of the three button groups (`needsAsk` state) — chips for
- * the nine fixed NEED_KEYS plus one optional short text field. Skip, or
- * Send with nothing picked and nothing typed, just clears `needsAsk`
- * locally with NO request — there is nothing meaningful to save. A real
- * Send chains onto the SAME single-widget Turnstile flow as the photo
- * attach above (queued in `pendingSubmit` as a `"needs"` variant): by the
- * time a visitor has read the heading and tapped a chip, the checkin's own
- * post-success `turnstile.reset()` has almost always already produced a
- * fresh token, but the queue exists for the rare case it hasn't yet.
- * `checkinId`/`needsToken` are held only in component state, never
- * persisted — losing them (a page refresh mid-ask) simply means the ask
- * can no longer be answered for that check-in, the same low-stakes ceiling
- * boxNeedsToken.ts's own header describes. A failed Send (network error,
- * expired 15-minute window, rate limit) closes the ask and shows the
- * existing generic error copy — ponytail: this drops the visitor's picks on
- * a transient failure rather than restoring the ask with them intact; the
- * upgrade path is the same `note`/`photoBlob`-restore pattern
- * failQueuedSubmit already uses for a note-kind checkin, extended to needs.
+ * - One-tap kinds (`took`, `low`, `empty`) submit immediately; `filled` and `problem` expand an
+ *   optional note form (`filled` also supports an optional photo upload). "Add a photo" opens a
+ *   standalone photo picker (`checkinId: null`); images shrink client-side via `shrinkImageToJpeg`.
+ * - Turnstile (`useTurnstile`, box mode): invisible key (`NEXT_PUBLIC_TURNSTILE_BOX_SITE_KEY`) with
+ *   one-way fallback to the visible managed key on error or 15s timeout (timeout suspended once in
+ *   fallback mode). Single-use tokens reset after every submit; taps landing before a token arrives
+ *   queue in `pendingSubmit` (including chained photo upload after `filled` and needs-ask after
+ *   `took`). `failQueuedSubmit` restores note/photo state on failure.
+ * - ponytail: a failed "What would help you next time?" (`needsAsk`) send closes the ask without
+ *   restoring selected chips; upgrade path is extending `failQueuedSubmit`'s restore pattern.
  */
 
 import { useEffect, useRef, useState } from "react";
 import Script from "next/script";
+import { AlertCircle } from "lucide-react";
 import { t } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/LocaleContext";
@@ -150,37 +25,34 @@ import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { getCheckinClientToken } from "@/lib/checkinClientToken";
 import { shrinkImageToJpeg, UnsupportedImageError } from "@/lib/imageResize";
 import ReportPhotoButton from "@/components/ReportPhotoButton";
+import SuccessTick from "@/components/SuccessTick";
 import { PENDING_SUBMIT_TIMEOUT_MS, useTurnstile } from "@/lib/useTurnstile";
 import { NEED_KEYS, type BoxStatus, type CheckinKind, type NeedKey } from "@/lib/blessingBoxes";
+import { PRESS_FEEDBACK } from "@/lib/interactionStyles";
 import { track, EVENTS } from "@/lib/analytics";
 
 const { BOX_CHECKIN_NOTE } = FIELD_LIMITS;
 
-// Card redesign (2026-09-19) — the five kinds now render in three explicit
-// groups instead of one CHECKIN_KINDS.map'd flat grid: a colored-dot status
-// trio (filled/low/empty, STATUS_KINDS' order), a two-up row (took, add a
-// photo), and 'problem' as a quiet text link beside "Report photo" — each
-// group's own JSX below names its kinds directly, so the old single
-// display-order array no longer has a reader.
 const STATUS_KINDS: readonly CheckinKind[] = ["filled", "low", "empty"];
-/** Dot color per status-trio kind — same success/warning/danger tokens STATUS_DOT_CLASS (blessingBoxes.ts) uses, keyed by CheckinKind instead of BoxStatus (different domain: what someone just reported vs. the box's current computed status), so kept local rather than shared. */
 const KIND_DOT_CLASS: Partial<Record<CheckinKind, string>> = {
   filled: "bg-[var(--color-success)]",
   low: "bg-[var(--color-warning)]",
   empty: "bg-[var(--color-danger)]",
 };
 const KINDS_WITH_NOTE: ReadonlySet<CheckinKind> = new Set(["filled", "problem"]);
-/** Only the "filled" note form gets a photo-attach option — the task's own spec names "filled" specifically, not "problem" (a problem report's photo, if ever needed, is a separate future scope). */
 const KIND_WITH_PHOTO_ATTACH: CheckinKind = "filled";
 
-// Shared with the card forms (AdoptBoxForm, BoxAlertSignupForm): the primary
-// submit and the secondary cancel button in every inline form on the box card.
+// Shared with AdoptBoxForm and BoxAlertSignupForm.
 export const PRIMARY_BTN =
   "min-h-12 flex-1 rounded-[var(--radius-md)] bg-[var(--color-sage-600)] text-[var(--color-bone-50)] " +
   "text-sm font-semibold hover:bg-[var(--color-sage-700)] disabled:opacity-60 disabled:cursor-not-allowed " +
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)]";
+  PRESS_FEEDBACK + " " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] focus-visible:ring-offset-2";
 export const SECONDARY_BTN =
-  "min-h-12 px-4 rounded-[var(--radius-md)] border border-[var(--color-bone-300)] text-sm font-medium text-[var(--color-ink-700)] transition-colors duration-150 hover:bg-[var(--color-sage-100)]";
+  "min-h-12 px-4 rounded-[var(--radius-md)] border border-[var(--color-bone-300)] text-sm font-medium text-[var(--color-ink-700)] " +
+  "transition-colors duration-150 hover:bg-[var(--color-sage-100)] " +
+  PRESS_FEEDBACK + " " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)]";
 
 interface BoxCheckinPanelProps {
   boxId: string;
@@ -537,6 +409,9 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
       turnstile.reset();
 
       const data = (await res.json()) as { ok: boolean };
+      if (data.ok) {
+        void track(EVENTS.BOX_NEEDS_SUBMITTED, { boxId, count: needs.length, needs });
+      }
       setNeedsSubmitState(data.ok ? "success" : "error");
     } catch {
       setNeedsSubmitState("error");
@@ -634,7 +509,9 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
   const buttonBase =
     "min-h-12 px-3 py-2 rounded-[var(--radius-md)] text-sm font-medium text-center " +
     "transition-colors duration-150 border border-[var(--color-bone-300)] text-[var(--color-ink-700)] bg-white " +
-    "hover:bg-[var(--color-sage-100)] focus-visible:outline-none focus-visible:ring-2 " +
+    "hover:bg-[var(--color-sage-100)] " +
+    PRESS_FEEDBACK + " " +
+    "focus-visible:outline-none focus-visible:ring-2 " +
     "focus-visible:ring-[var(--color-sage-500)] disabled:opacity-60 disabled:cursor-not-allowed";
 
   // One action at a time: busy while an actual submit is in flight OR one is
@@ -675,29 +552,34 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
 
       <div role="status" aria-live="polite">
         {submitState === "success" && lastKind && (
-          <p className="text-sm font-medium text-[var(--color-success)]">
-            {t(`box.checkin.success.${lastKind}`, locale)}
+          <p className="flex items-center gap-2 text-sm font-medium text-[var(--color-success)]">
+            <SuccessTick size={20} />
+            <span>{t(`box.checkin.success.${lastKind}`, locale)}</span>
           </p>
         )}
       </div>
       {submitState === "error" && (
-        <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">
-          {t("box.checkin.error", locale)}
+        <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-danger)]">
+          <AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{t("box.checkin.error", locale)}</span>
         </p>
       )}
       {submitState === "rate_limited_visitor" && (
-        <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">
-          {t("box.checkin.error.rateLimitVisitor", locale)}
+        <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-danger)]">
+          <AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{t("box.checkin.error.rateLimitVisitor", locale)}</span>
         </p>
       )}
       {submitState === "rate_limited_box" && (
-        <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">
-          {t("box.checkin.error.rateLimitBox", locale)}
+        <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-danger)]">
+          <AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{t("box.checkin.error.rateLimitBox", locale)}</span>
         </p>
       )}
       {turnstile.error && (
-        <p role="alert" className="text-xs text-[var(--color-danger)]">
-          {t("form.turnstile.error", locale)}
+        <p role="alert" className="flex items-start gap-1 text-xs text-[var(--color-danger)]">
+          <AlertCircle size={14} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{t("form.turnstile.error", locale)}</span>
         </p>
       )}
 
@@ -708,12 +590,16 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
           message above lives outside `openKind &&`. */}
       <div role="status" aria-live="polite">
         {photoSubmitState === "success" && (
-          <p className="text-sm font-medium text-[var(--color-success)]">{t("box.photo.success", locale)}</p>
+          <p className="flex items-center gap-2 text-sm font-medium text-[var(--color-success)]">
+            <SuccessTick size={20} />
+            <span>{t("box.photo.success", locale)}</span>
+          </p>
         )}
       </div>
       {photoSubmitState === "error" && (
-        <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">
-          {t("box.photo.error", locale)}
+        <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-danger)]">
+          <AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{t("box.photo.error", locale)}</span>
         </p>
       )}
 
@@ -799,7 +685,7 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
             disabled={busy}
             aria-disabled={busy}
             onClick={() => handleTap("problem")}
-            className="relative before:absolute before:inset-x-0 before:-inset-y-0.5 inline-flex min-h-[44px] items-center text-xs font-medium text-[var(--color-sage-700)] underline underline-offset-2 disabled:opacity-60"
+            className="relative before:absolute before:inset-x-0 before:-inset-y-0.5 inline-flex min-h-[44px] items-center text-xs font-medium text-[var(--color-sage-700)] underline underline-offset-2 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
           >
             {busyKind === "problem" ? t("box.checkin.submitting", locale) : t("box.checkin.problem", locale)}
           </button>
@@ -858,7 +744,7 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
               maxLength={BOX_CHECKIN_NOTE}
               disabled={needsBusy}
               className={
-                "mt-1 w-full rounded-[var(--radius-md)] border border-[var(--color-bone-300)] px-3 py-2 " +
+                "mt-1 w-full min-h-12 rounded-[var(--radius-md)] border border-[var(--color-ink-400)] px-3 py-2 " +
                 "text-base md:text-sm text-[var(--color-ink-900)] bg-white " +
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)]"
               }
@@ -895,12 +781,16 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
           conditionals. */}
       <div role="status" aria-live="polite">
         {needsSubmitState === "success" && (
-          <p className="text-sm font-medium text-[var(--color-success)]">{t("box.needs.success", locale)}</p>
+          <p className="flex items-center gap-2 text-sm font-medium text-[var(--color-success)]">
+            <SuccessTick size={20} />
+            <span>{t("box.needs.success", locale)}</span>
+          </p>
         )}
       </div>
       {needsSubmitState === "error" && (
-        <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">
-          {t("box.checkin.error", locale)}
+        <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-[var(--color-danger)]">
+          <AlertCircle size={16} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{t("box.checkin.error", locale)}</span>
         </p>
       )}
 
@@ -917,7 +807,7 @@ export default function BoxCheckinPanel({ boxId, onCheckinSuccess, latestPhotoId
             maxLength={BOX_CHECKIN_NOTE}
             placeholder={t(`box.checkin.notePlaceholder.${openKind}`, locale)}
             className={
-              "w-full rounded-[var(--radius-md)] border border-[var(--color-bone-300)] px-3 py-2 " +
+              "w-full rounded-[var(--radius-md)] border border-[var(--color-ink-400)] px-3 py-2 " +
               "text-base md:text-sm text-[var(--color-ink-900)] bg-white resize-y " +
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)]"
             }
@@ -1045,8 +935,9 @@ function PhotoPickerField({
       />
       {attach.processing && <p className="text-xs text-[var(--color-ink-500)]">{t("box.photo.processing", locale)}</p>}
       {attach.error && (
-        <p role="alert" className="text-xs text-[var(--color-danger)]">
-          {attach.error}
+        <p role="alert" className="flex items-start gap-1 text-xs text-[var(--color-danger)]">
+          <AlertCircle size={14} aria-hidden className="mt-0.5 shrink-0" />
+          <span>{attach.error}</span>
         </p>
       )}
       {attach.previewUrl && (
@@ -1060,7 +951,7 @@ function PhotoPickerField({
           <button
             type="button"
             onClick={attach.clear}
-            className="text-xs font-medium text-[var(--color-sage-700)] underline underline-offset-2"
+            className="inline-flex min-h-12 items-center px-2 text-xs font-medium text-[var(--color-sage-700)] underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)] rounded"
           >
             {t("box.photo.remove", locale)}
           </button>

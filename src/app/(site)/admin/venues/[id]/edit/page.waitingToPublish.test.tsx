@@ -137,7 +137,7 @@ describe("EditVenuePage — Waiting to publish box (#673 pt.3)", () => {
       }),
     );
 
-    expect(screen.getByText("Waiting to publish")).toBeDefined();
+    expect(screen.getByText(/changes? waiting to publish/)).toBeDefined();
     expect(screen.getByText("Eastside Pantry")).toBeDefined();
     expect(screen.getByText("Eastside Food Pantry")).toBeDefined();
     expect(screen.getByText("Changed by You")).toBeDefined();
@@ -157,7 +157,7 @@ describe("EditVenuePage — Waiting to publish box (#673 pt.3)", () => {
       }),
     );
 
-    expect(screen.queryByText("Waiting to publish")).toBeNull();
+    expect(screen.queryByText(/changes? waiting to publish/)).toBeNull();
   });
 
   // #673 pt.4 — a last_verified-only bump must never show the box.
@@ -175,7 +175,7 @@ describe("EditVenuePage — Waiting to publish box (#673 pt.3)", () => {
       }),
     );
 
-    expect(screen.queryByText("Waiting to publish")).toBeNull();
+    expect(screen.queryByText(/changes? waiting to publish/)).toBeNull();
   });
 
   // #673 pt.5 — boxes are live without publishing; never "edits waiting."
@@ -193,7 +193,7 @@ describe("EditVenuePage — Waiting to publish box (#673 pt.3)", () => {
       }),
     );
 
-    expect(screen.queryByText("Waiting to publish")).toBeNull();
+    expect(screen.queryByText(/changes? waiting to publish/)).toBeNull();
   });
 
   // #673 pt.6 — staging can never Publish; never show a false "edits waiting."
@@ -211,7 +211,7 @@ describe("EditVenuePage — Waiting to publish box (#673 pt.3)", () => {
       }),
     );
 
-    expect(screen.queryByText("Waiting to publish")).toBeNull();
+    expect(screen.queryByText(/changes? waiting to publish/)).toBeNull();
   });
 
   test("labels an approved Data Refresh proposal correctly when applied_at matches the audit timestamp", async () => {

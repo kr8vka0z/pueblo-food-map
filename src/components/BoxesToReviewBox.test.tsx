@@ -31,10 +31,11 @@ describe("BoxesToReviewBox", () => {
     expect(screen.getByText("2 to review: 3 photos (1 reported by a visitor) and 0 sponsor requests")).toBeInTheDocument();
   });
 
-  test("'Show them' links to /admin/boxes?show=review", () => {
+  // #992 D2-7: the button says what it shows ("Review 5 boxes"), like the Places box.
+  test("'Review N boxes' links to /admin/boxes?show=review", () => {
     render(
       <BoxesToReviewBox reviewingBoxCount={1} photosCount={1} flaggedPhotosCount={0} sponsorRequestsCount={0} />,
     );
-    expect(screen.getByRole("link", { name: "Show them" }).getAttribute("href")).toBe("/admin/boxes?show=review");
+    expect(screen.getByRole("link", { name: "Review 1 box" }).getAttribute("href")).toBe("/admin/boxes?show=review");
   });
 });

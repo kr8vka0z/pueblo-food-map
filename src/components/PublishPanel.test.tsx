@@ -223,3 +223,60 @@ describe("PublishPanel — reviewHref (admin dashboard build)", () => {
     expect(screen.queryByRole("link")).toBeNull();
   });
 });
+
+describe("PublishPanel — publish_not_production message", () => {
+  test("403 publish_not_production shows the staging-specific message, not the generic 'session expired' one", async () => {
+    mockFetch.mockResolvedValueOnce(jsonResponse(403, { ok: false, error: "publish_not_production" }));
+    const user = userEvent.setup();
+    render(<PublishPanel summary={summary({ newDrafts: 1 })} />);
+
+    await publishAndConfirm(user);
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/production site/i),
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/session expired/i);
+  });
+});
+
+describe("PublishPanel — removals-only publish (#568 item 2)", () => {
+  test("a removals-only publish (publishedCount 0, archivedCount 3) shows the removal count, not just '0 places pushed'", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        ok: true,
+        prUrl: "https://github.com/kr8vka0z/pueblo-food-map/pull/50",
+        prNumber: 50,
+        reused: false,
+        publishedCount: 0,
+        archivedCount: 3,
+        snapshotCount: 10,
+      }),
+    );
+    const user = userEvent.setup();
+    render(<PublishPanel summary={summary({ archived: 3 })} />);
+
+    await publishAndConfirm(user);
+
+    expect(await screen.findByText(/0 places pushed, 3 places removed/i)).toBeDefined();
+  });
+
+  test("a response with no archivedCount field (older/mocked shape) still renders the pushed count alone, unchanged", async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        ok: true,
+        prUrl: "https://github.com/kr8vka0z/pueblo-food-map/pull/51",
+        prNumber: 51,
+        reused: false,
+        publishedCount: 2,
+        snapshotCount: 5,
+      }),
+    );
+    const user = userEvent.setup();
+    render(<PublishPanel summary={summary({ newDrafts: 2 })} />);
+
+    await publishAndConfirm(user);
+
+    const successMessage = await screen.findByText(/published.*2 places pushed to the public map/i);
+    expect(successMessage.textContent).not.toMatch(/\d+ places? removed/);
+  });
+});

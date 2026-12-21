@@ -17,6 +17,7 @@ import { useLocale } from "@/lib/LocaleContext";
 import { useDocumentTitle } from "@/lib/useDocumentTitle";
 import { localizedHref } from "@/lib/localizedHref";
 import { pageDocumentTitle } from "@/lib/site";
+import HubVenueLink from "@/components/HubVenueLink";
 import SiteFooter from "@/components/SiteFooter";
 import { DISPLAY_DAY_KEYS, formatSlot, describeIrregularSchedule } from "@/lib/hours";
 import { PLACEHOLDER_ADDRESS } from "@/lib/venueSummary";
@@ -51,7 +52,7 @@ export default function VenuesDirectoryContent({ groups }: VenuesDirectoryConten
       <div className="flex-1 w-full max-w-lg mx-auto px-4 py-8 space-y-8">
         <div>
           <h1
-            className="text-3xl font-normal text-[var(--color-ink-900)]"
+            className="text-3xl font-normal text-balance text-[var(--color-ink-900)]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {t("venues.heading", locale)}
@@ -123,18 +124,20 @@ export default function VenuesDirectoryContent({ groups }: VenuesDirectoryConten
                         : t("venues.noHours", locale);
 
                   return (
-                    <li key={v.id}>
-                      <Link
+                    <li key={v.id} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 88px" }}>
+                      <HubVenueLink
                         href={localizedHref(`/venue/${v.id}`, tree)}
+                        venueId={v.id}
+                        hub="venues"
                         className={
-                          "text-base font-semibold text-[var(--color-sage-600)] " +
+                          "inline-flex items-center min-h-12 text-base font-semibold text-[var(--color-sage-600)] " +
                           "hover:text-[var(--color-sage-700)] transition-colors " +
                           "focus-visible:outline-none focus-visible:ring-2 " +
                           "focus-visible:ring-[var(--color-sage-500)] rounded"
                         }
                       >
                         {v.name}
-                      </Link>
+                      </HubVenueLink>
                       {/* Truth rule: never show the OSM placeholder (same guard as the hub pages). */}
                       {v.address !== PLACEHOLDER_ADDRESS && (
                         <p className="mt-0.5 text-sm text-[var(--color-ink-500)]">{v.address}</p>

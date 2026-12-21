@@ -15,11 +15,8 @@
  * zero rows, every `.first()` to `{n: 0}`) rather than routing by exact SQL
  * text, same convention this file has always used — with zero rows
  * everywhere, every section lands on its own already-tested empty state.
- * CF_ANALYTICS_API_TOKEN is unset in the test environment, so
- * loadVisitorsAnalytics() returns null without ever calling fetch — the
- * Visitors section's own "unavailable" branch is what renders here (its
- * populated branch is covered by cfAnalytics.test.ts + KpiCard/BarList/
- * DailyBars' own render tests).
+ * The analytics sections' snapshot and live paths are covered by
+ * page.snapshot.test.tsx.
  */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -50,6 +47,8 @@ vi.mock("next/navigation", () => ({
     throw new Error("FORBIDDEN_CALLED");
   }),
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  // AllBoxesTable (the Boxes link test) reads the address; null = none yet, as on first render.
+  useSearchParams: () => null,
 }));
 
 vi.mock("@/lib/logger", () => ({
@@ -57,6 +56,7 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import DashboardPage from "@/app/(site)/admin/page";
+import AllBoxesTable from "@/components/AllBoxesTable";
 import { forbidden } from "next/navigation";
 import { logAdminAuthFailure } from "@/lib/logger";
 
@@ -87,17 +87,10 @@ describe("DashboardPage (/admin) — auth guard", () => {
 
     render(await DashboardPage(noSearchParams()));
 
-    expect(screen.getByText("Hi admin")).toBeDefined();
-    expect(screen.getByText("Visitors")).toBeDefined();
-    expect(screen.getByText("Visitor numbers are unavailable right now.")).toBeDefined();
-    // #681's own "Done when": "If PostHog is unreachable or the key is
-    // missing, only this section shows 'Usage numbers are unavailable right
-    // now'" — POSTHOG_PERSONAL_API_KEY is unset in the test environment
-    // (same convention as CF_ANALYTICS_API_TOKEN above), so this is the
-    // section's own "unavailable" branch; its populated branch is covered
-    // by posthogQuery.test.ts + KpiCard/BarList's own render tests.
-    expect(screen.getByText("What people do on the map")).toBeDefined();
-    expect(screen.getByText("Usage numbers are unavailable right now.")).toBeDefined();
+    expect(screen.getByText("Hi Admin")).toBeDefined();
+    // #992: with no snapshot the Visitors and map-usage sections stream in
+    // live inside Suspense, which jsdom leaves on its fallback. Their
+    // "unavailable" branches are covered by page.snapshot.test.tsx.
     expect(screen.getByText("Blessing boxes")).toBeDefined();
     expect(screen.getByText("Map data health")).toBeDefined();
     expect(screen.getByText("No automated data refresh has run yet.")).toBeDefined();
@@ -120,6 +113,38 @@ describe("DashboardPage (/admin) — auth guard", () => {
 
     render(await DashboardPage({ searchParams: Promise.resolve({ period: "not-a-real-period" }) }));
     expect(screen.getByRole("radio", { name: "30 days" })).toBeChecked();
+  });
+
+  // #992 slice C (W2): the Boxes empty or low card opens the Boxes list on
+  // its Needs help filter, read through AllBoxesTable's own ?status= parser.
+  test("the Boxes empty or low card links to a ?status= the Boxes list accepts as Needs help", async () => {
+    mockGetAdminDb.mockResolvedValue({ db: makeFakeDb(), identity: { email: "admin@example.com" } });
+    mockGetCloudflareContext.mockResolvedValue({ env: { BETTER_AUTH_RP_ID: undefined } });
+    const page = render(await DashboardPage(noSearchParams()));
+
+    const href = screen.getByRole("link", { name: /Boxes empty or low/ }).getAttribute("href") ?? "";
+    page.unmount();
+
+    const url = new URL(href, "https://example.test");
+    expect(url.pathname).toBe("/admin/boxes");
+    render(
+      <AllBoxesTable
+        entries={[
+          {
+            venueId: "box-1",
+            name: "Box 1",
+            address: "1 Main St",
+            lat: 38.27,
+            lng: -104.6,
+            health: { status: "empty", latest: null, daysSinceLastReport: 2 },
+            sponsors: [],
+            removedOn: null,
+          },
+        ]}
+        initialStatusFilter={url.searchParams.get("status") ?? undefined}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: /^Needs help/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("access denied -> fails closed: forbidden() fires and the denial is logged", async () => {

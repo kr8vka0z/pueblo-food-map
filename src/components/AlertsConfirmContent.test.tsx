@@ -66,12 +66,31 @@ describe("AlertsConfirmContent", () => {
     await waitFor(() => expect(screen.getByText(t("alerts.confirm.invalid", "en"))).toBeDefined());
   });
 
-  test("a network failure shows the generic error message", async () => {
+  test("a network failure shows the error message and keeps a Retry button that recovers (#958)", async () => {
     const user = userEvent.setup();
-    mockFetch.mockRejectedValue(new Error("network down"));
+    mockFetch
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) });
     render(<AlertsConfirmContent />);
 
     await user.click(screen.getByRole("button", { name: t("alerts.confirm.button", "en") }));
     await waitFor(() => expect(screen.getByText(t("alerts.confirm.error", "en"))).toBeDefined());
+
+    const retryBtn = screen.getByRole("button", { name: t("alerts.confirm.retry", "en") });
+    await user.click(retryBtn);
+
+    await waitFor(() => expect(screen.getByText(t("alerts.confirm.success", "en"))).toBeDefined());
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ["a 502 db_unavailable answer", { ok: false, status: 502, json: async () => ({ ok: false, error: "db_unavailable" }) }, "alerts.confirm.error"],
+    ["a 5xx with no JSON body", { ok: false, status: 503, json: async () => { throw new SyntaxError("not json"); } }, "alerts.confirm.error"],
+    ["an invalid_token answer", { ok: true, status: 200, json: async () => ({ ok: false, error: "invalid_token" }) }, "alerts.confirm.invalid"],
+  ])("%s shows the matching message (#894 item 6)", async (_label, response, key) => {
+    mockFetch.mockResolvedValue(response);
+    render(<AlertsConfirmContent />);
+    await userEvent.setup().click(screen.getByRole("button", { name: t("alerts.confirm.button", "en") }));
+    await waitFor(() => expect(screen.getByText(t(key, "en"))).toBeDefined());
   });
 });

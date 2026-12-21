@@ -29,7 +29,7 @@
  *
  * Status actions (#926 layout): the save row is Cancel (a link back to the
  * list, saves nothing, off while a save runs) beside Save draft / Publish on create and on a draft,
- * or beside Save changes otherwise. Cancel event (published only; a step,
+ * or beside Save changes otherwise. Mark event cancelled (published only; a step,
  * useAdminStep: it opens the required cancel note with Keep event first and
  * the red Confirm cancel event second) and Archive event (asks on the page first,
  * AdminConfirm) sit apart in a Danger zone at the foot. The `updated_at` precondition (`expectedUpdatedAt`)
@@ -53,6 +53,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FIELD_LIMITS } from "@/lib/fieldLimits";
 import { focusFirstProblem } from "@/lib/focusFirstProblem";
+import { parseFieldErrors } from "@/lib/parseFieldErrors";
 import {
   ADMIN_PRIMARY_BUTTON,
   ADMIN_SECONDARY_BUTTON,
@@ -60,11 +61,14 @@ import {
   cancelLinkProps,
   errorClass,
   fieldGroupClass,
+  formUnderSaveBarClass,
+  revealAboveSaveBar,
   hintClass,
   inputBase,
   inputBorder,
   labelClass,
   requiredMarkClass,
+  saveBarClass,
   saveRowClass,
 } from "@/components/formClasses";
 import {
@@ -72,18 +76,21 @@ import {
   dangerButtonClass,
   failureBoxClass,
   failureLineClass,
+  groupTitleClass,
   pickerOptionClass,
   secondaryButtonClass,
   sectionTitleClass,
   tapLinkClass,
 } from "@/lib/adminCardStyles";
 import AdminConfirm, { useAdminConfirm, useAdminStep } from "@/components/AdminConfirm";
+import AdminSuccessTick from "@/components/AdminSuccessTick";
 import AdminSegmented from "@/components/AdminSegmented";
 import EventFlyerField from "@/components/EventFlyerField";
 import type { PublicFlyer } from "@/lib/events";
 import type { VenueChoice } from "@/lib/adminEventReads";
 import type { EventLinkLabel, EventStatus } from "@/lib/adminEventValidation";
 import type { GeocodeMatch } from "@/lib/censusGeocode";
+import { useUnsavedGuard } from "@/lib/useUnsavedGuard";
 
 export interface EventFormValues {
   name: string;
@@ -133,6 +140,26 @@ export interface EventFormProps {
 // Keys match the server's error map (adminEventValidation.ts): snake_case field names, `place`, `starts_at`, `ends_at`, `_form`.
 type FieldErrors = Record<string, string | undefined>;
 
+const EVENT_FIELD_ERROR_KEY: Partial<Record<keyof EventFormValues, string>> = {
+  name: "name",
+  nameEs: "name_es",
+  host: "host",
+  hostEs: "host_es",
+  description: "description",
+  descriptionEs: "description_es",
+  whatToBring: "what_to_bring",
+  whatToBringEs: "what_to_bring_es",
+  cancelNote: "cancel_note",
+  cancelNoteEs: "cancel_note_es",
+  startsLocal: "starts_at",
+  endsLocal: "ends_at",
+  venueName: "venue_name",
+  linkUrl: "link_url",
+  linkLabel: "link_label",
+  linkLabelCustom: "link_label_custom",
+  linkLabelCustomEs: "link_label_custom_es",
+};
+
 const EMPTY: EventFormValues = {
   name: "", nameEs: "", host: "", hostEs: "", description: "", descriptionEs: "",
   whatToBring: "", whatToBringEs: "", cancelNote: "", cancelNoteEs: "",
@@ -165,18 +192,25 @@ interface TextFieldProps {
   hint?: string;
   type?: string;
   placeholder?: string;
+  onBlur?: () => void;
   /** Lets a step put focus in this box when it opens (the cancellation note). */
   fieldRef?: React.Ref<HTMLTextAreaElement>;
 }
 
-function TextField({ id, label, value, onChange, max, error, required, multiline, lang, hint, type = "text", placeholder, fieldRef }: TextFieldProps) {
+function TextField({ id, label, value, onChange, max, error, required, multiline, lang, hint, type = "text", placeholder, onBlur, fieldRef }: TextFieldProps) {
+  const isUrl = type === "url";
   const common = {
     id,
+    name: id,
     value,
     lang,
     placeholder,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value),
+    onBlur,
     maxLength: max || undefined,
+    spellCheck: isUrl ? false : undefined,
+    autoCapitalize: isUrl ? "off" : undefined,
+    autoCorrect: isUrl ? "off" : undefined,
     "aria-required": required ? ("true" as const) : undefined,
     "aria-invalid": error ? ("true" as const) : undefined,
     "aria-describedby": error ? `${id}-error` : undefined,
@@ -226,15 +260,22 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     if (!start.venueName.trim() && start.venueId) start.venueName = venues.find((x) => x.id === start.venueId)?.name ?? "";
     return start;
   });
+  // What the last save (or the page) holds; the form is dirty while its values differ.
+  const [snapshot, setSnapshot] = useState(() => JSON.stringify(values));
+  const leavingAfterSaveRef = useRef(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"save_draft" | "save" | "publish" | "cancel" | "archive" | null>(null);
+  const busy = busyAction !== null;
+  const dirty = JSON.stringify(values) !== snapshot;
+  // Mirrors the beforeunload guard below: off while a save runs.
+  const guard = useUnsavedGuard(dirty && !busy);
   const [failure, setFailure] = useState<{ message: string; code: string | null } | null>(null);
   const [saved, setSaved] = useState<{ id: string } | null>(justSaved && eventId ? { id: eventId } : null);
   const [status, setStatus] = useState<EventStatus>(initialStatus ?? "draft");
   const [version, setVersion] = useState(expectedUpdatedAt);
-  // Cancel event is a step (#926): "Cancel event" stays mounted and hidden
+  // Cancelling is a step (#926): "Mark event cancelled" stays mounted and hidden
   // while it is open, focus goes to the English note box, and Keep event
-  // hands focus back to "Cancel event". Escape does what Keep event does,
+  // hands focus back to it. Escape does what Keep event does,
   // and nothing while a request runs.
   const {
     open: cancelling,
@@ -275,9 +316,36 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     target?.focus();
   }, [values.venueId]);
 
-  const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => setValues((p) => ({ ...p, [key]: value }));
+  const set = <K extends keyof EventFormValues>(key: K, value: EventFormValues[K]) => {
+    setValues((p) => ({ ...p, [key]: value }));
+    const errKey = EVENT_FIELD_ERROR_KEY[key];
+    if (errKey) setErrors((p) => ({ ...p, [errKey]: undefined, ...(key === "startsLocal" && { ends_at: undefined }) }));
+  };
   const showCancelNote = cancelling || status === "cancelled";
   const pickedVenue = venues.find((x) => x.id === values.venueId);
+
+  useEffect(() => {
+    if (busy || !dirty) return;
+    function handleBeforeUnload(e: BeforeUnloadEvent) {
+      if (leavingAfterSaveRef.current) return;
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [dirty, busy]);
+
+  function validateFieldOnBlur(field: keyof FieldErrors) {
+    const all = validateClient(values, cancelling);
+    setErrors((prev) => {
+      const msg = all[field];
+      if (prev[field] === msg) return prev;
+      const next = { ...prev };
+      if (msg) next[field] = msg;
+      else delete next[field];
+      return next;
+    });
+  }
 
   function pickVenue(venue: VenueChoice) {
     setValues((p) => ({
@@ -333,7 +401,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     }
     setErrors({});
     setFailure(null);
-    setBusy(true);
+    setBusyAction(action);
     const body = {
       action,
       name: values.name, name_es: values.nameEs,
@@ -361,12 +429,22 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         body: JSON.stringify(body),
       });
       if (res.status === 422) {
-        setErrors(((await res.json()) as { errors: FieldErrors }).errors);
+        const data = (await res.json().catch(() => null)) as { errors?: unknown; error?: string; message?: string } | null;
+        const fieldErrors = parseFieldErrors<FieldErrors>(data);
+        if (fieldErrors) {
+          setErrors(fieldErrors);
+        } else {
+          setFailure({ message: data?.message ?? "The event was not saved. Try again.", code: data?.error ?? null });
+        }
         setErrorFocusTick((n) => n + 1);
       } else if (res.status === 200 || res.status === 201) {
         const data = (await res.json()) as { id?: string; status: EventStatus; updated_at: string };
+        setSnapshot(JSON.stringify(values));
         if (!isEdit && data.id) {
-          router.replace(`/admin/events/${data.id}/edit?saved=1`);
+          leavingAfterSaveRef.current = true;
+          // #992: a saved draft lands at its flyer box (EventFlyerField focuses
+          // it on #flyer), since a flyer can only be added once the event exists.
+          router.replace(`/admin/events/${data.id}/edit?saved=1${action === "save_draft" ? "#flyer" : ""}`);
           return;
         }
         setStatus(data.status);
@@ -374,14 +452,21 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         // Any successful save closes the cancel step, as before.
         if (cancelling) closeCancelStep();
         setSaved({ id: eventId as string });
+        // The page's title row shows the name and status tag (#992); re-read
+        // them. The form keeps its own state, so nothing typed is touched.
+        router.refresh();
       } else {
         const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
         setFailure({ message: data?.message ?? "The event was not saved. Try again.", code: data?.error ?? null });
+        // Same as the place form: the red box is screens above the save bar
+        // that was pressed, so focus and scroll go to it.
+        setErrorFocusTick((n) => n + 1);
       }
     } catch {
       setFailure({ message: "The event was not saved. Try again.", code: null });
+      setErrorFocusTick((n) => n + 1);
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -434,14 +519,16 @@ export default function EventForm({ venues, eventId, initialValues, status: init
   // Runs only from the on-page confirm's Archive event button: that second press is the gate.
   async function archive() {
     if (busy) return;
-    setBusy(true);
+    setBusyAction("archive");
     setFailure(null);
     setArchiveError(null);
     // Shown once: inside the confirm, where the admin pressed; a conflict
     // goes only to the top box instead, the one that carries Reload.
     const fail = (message: string, code: string | null) => {
-      if (code === "conflict") setFailure({ message, code });
-      else setArchiveError(message);
+      if (code === "conflict") {
+        setFailure({ message, code });
+        setErrorFocusTick((n) => n + 1);
+      } else setArchiveError(message);
     };
     try {
       const res = await fetch(`/api/admin/events/${eventId}/archive`, {
@@ -450,6 +537,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         body: JSON.stringify({ expectedUpdatedAt: version }),
       });
       if (res.status === 200) {
+        leavingAfterSaveRef.current = true;
         router.push("/admin/events");
         router.refresh();
         return;
@@ -459,7 +547,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     } catch {
       fail("The event was not archived. Try again.", null);
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   }
 
@@ -504,7 +592,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
     >
       <legend className={`${labelClass} px-1`}>Cancellation note</legend>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <TextField id="event-cancel-note" multiline required label="Note (English)" value={values.cancelNote} onChange={(v) => set("cancelNote", v)} max={FIELD_LIMITS.EVENT_SHORT_TEXT} error={errors.cancel_note} fieldRef={cancelling ? cancelNoteRef : undefined} />
+        <TextField id="event-cancel-note" multiline required label="Note (English)" value={values.cancelNote} onChange={(v) => set("cancelNote", v)} onBlur={() => validateFieldOnBlur("cancel_note")} max={FIELD_LIMITS.EVENT_SHORT_TEXT} error={errors.cancel_note} fieldRef={cancelling ? cancelNoteRef : undefined} />
         <TextField id="event-cancel-note-es" multiline lang="es" label="Note (Spanish)" value={values.cancelNoteEs} onChange={(v) => set("cancelNoteEs", v)} max={FIELD_LIMITS.EVENT_SHORT_TEXT} error={errors.cancel_note_es} />
       </div>
       {/* #926 decision 8: the safe button first, then the red one. "Keep event",
@@ -515,7 +603,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
             Keep event
           </button>
           <button type="button" onClick={() => void send("cancel")} {...busyButtonProps(busy)} className={dangerButtonClass}>
-            {busy ? "Cancelling…" : "Confirm cancel event"}
+            {busyAction === "cancel" ? "Cancelling…" : "Confirm cancel event"}
           </button>
         </div>
       )}
@@ -529,28 +617,33 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         e.preventDefault();
         void send(isEdit ? "save" : "save_draft");
       }}
+      onFocus={dirty ? revealAboveSaveBar : undefined}
       noValidate
-      className="space-y-5"
+      className={`space-y-5 ${formUnderSaveBarClass}`}
     >
       {notice && <p className={`${cardSlimClass} text-sm text-[var(--color-ink-700)]`}>{notice}</p>}
 
       {saved && (
-        <div role="status" className="rounded-[var(--radius-md)] border border-[var(--color-sage-500)] bg-[var(--color-sage-50)] px-4 py-3 text-sm text-[var(--color-sage-700)]">
-          <p className="font-medium">Saved.</p>
-          <p className="flex flex-wrap gap-x-4">
-            {/* ?event=<id> opens this event's card on the map (#758). */}
-            <Link href={`/?event=${saved.id}`} className={tapLinkClass}>
-              View on map
-            </Link>
-            <Link href="/admin/events" className={tapLinkClass}>
-              Back to events
-            </Link>
-          </p>
+        <div role="status" className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--color-sage-500)] bg-[var(--color-sage-50)] px-4 py-3 text-sm text-[var(--color-sage-700)]">
+          <AdminSuccessTick size={22} />
+          <div>
+            <p className="font-medium">Saved.</p>
+            <p className="flex flex-wrap gap-x-4">
+              {/* ?event=<id> opens this event's card on the map (#758). */}
+              <Link href={`/?event=${saved.id}`} className={tapLinkClass}>
+                View on map
+              </Link>
+              <Link href="/admin/events" className={tapLinkClass}>
+                Back to events
+              </Link>
+            </p>
+          </div>
         </div>
       )}
 
       {failure && (
-        <div role="alert" className={failureBoxClass}>
+        // tabIndex -1 so focusFirstProblem can focus it, not only scroll to it.
+        <div role="alert" tabIndex={-1} className={`${failureBoxClass} focus:outline-none`}>
           <p className={`${failureLineClass} font-medium`}>{failure.message}</p>
           {failure.code === "conflict" && (
             <button type="button" onClick={() => window.location.reload()} className={`mt-2 ${dangerButtonClass}`}>
@@ -564,40 +657,28 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         Spanish is optional. Where it is blank, visitors see the English text.
       </p>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => void suggestSpanish()} {...busyButtonProps(suggest === "busy")} className={secondaryButtonClass}>
-          {suggest === "busy" ? "Suggesting…" : "Suggest Spanish"}
-        </button>
-        <p aria-live="polite" className={`text-sm ${suggest === "error" ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]"}`}>
-          {suggest === "busy" && "Suggesting Spanish…"}
-          {suggest === "done" && "Spanish suggested by a machine. Read it before publishing."}
-          {suggest === "error" && "The Spanish suggestion could not be made. You can type the Spanish by hand."}
-          {suggest === "none" && "Add some English text first, then ask for a Spanish suggestion."}
-          {suggest === "full" && "The Spanish boxes are already filled, so nothing was changed."}
-        </p>
-      </div>
-
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <TextField id="event-name" label="Name (English)" required value={values.name} onChange={(v) => set("name", v)} max={FIELD_LIMITS.SUGGEST_VENUE_NAME} error={errors.name} />
+        <TextField id="event-name" label="Name (English)" required value={values.name} onChange={(v) => set("name", v)} onBlur={() => validateFieldOnBlur("name")} max={FIELD_LIMITS.SUGGEST_VENUE_NAME} error={errors.name} />
         <TextField id="event-name-es" label="Name (Spanish)" lang="es" value={values.nameEs} onChange={(v) => set("nameEs", v)} max={FIELD_LIMITS.SUGGEST_VENUE_NAME} error={errors.name_es} />
         <TextField id="event-host" label="Host (English)" hint="(optional) who is running it" value={values.host} onChange={(v) => set("host", v)} max={FIELD_LIMITS.SUGGEST_VENUE_NAME} error={errors.host} />
         <TextField id="event-host-es" label="Host (Spanish)" lang="es" value={values.hostEs} onChange={(v) => set("hostEs", v)} max={FIELD_LIMITS.SUGGEST_VENUE_NAME} error={errors.host_es} />
       </div>
 
       {/* Start / end — Pueblo time, converted to UTC by the server. */}
-      <fieldset className={fieldGroupClass}>
-        <legend className={`${labelClass} px-1`}>
+      {/* #992: groups are a heading and space, no box (one grouping style for the whole form). */}
+      <fieldset>
+        <legend className={`${groupTitleClass} mb-2`}>
           When <span className={hintClass}>(Pueblo time, Mountain Time)</span>
         </legend>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <TextField id="event-starts" type="datetime-local" label="Starts" required value={values.startsLocal} onChange={(v) => set("startsLocal", v)} max={0} error={errors.starts_at} />
-          <TextField id="event-ends" type="datetime-local" label="Ends" required value={values.endsLocal} onChange={(v) => set("endsLocal", v)} max={0} error={errors.ends_at} />
+          <TextField id="event-starts" type="datetime-local" label="Starts" required value={values.startsLocal} onChange={(v) => set("startsLocal", v)} onBlur={() => validateFieldOnBlur("starts_at")} max={0} error={errors.starts_at} />
+          <TextField id="event-ends" type="datetime-local" label="Ends" required value={values.endsLocal} onChange={(v) => set("endsLocal", v)} onBlur={() => validateFieldOnBlur("ends_at")} max={0} error={errors.ends_at} />
         </div>
       </fieldset>
 
       {/* Place — pick an existing venue, or type an address and find its location. */}
-      <fieldset className={fieldGroupClass}>
-        <legend className={`${labelClass} px-1`}>
+      <fieldset>
+        <legend className={`${groupTitleClass} mb-2`}>
           Where <span aria-hidden className={requiredMarkClass}>*</span>
         </legend>
         {/* WHY short words: the slider's two halves are equal and never wrap, so at 360 wide the
@@ -647,9 +728,11 @@ export default function EventForm({ venues, eventId, initialValues, status: init
                 <input
                   ref={venueSearchRef}
                   id="event-venue-search"
-                  type="text"
+                  name="event-venue-search"
+                  type="search"
                   value={venueQuery}
                   onChange={(e) => setVenueQuery(e.target.value)}
+                  placeholder="e.g. Pueblo Community Soup Kitchen"
                   aria-invalid={errors.place ? "true" : undefined}
                   aria-describedby={errors.place ? "event-place-error" : undefined}
                   className={`${inputBase} ${inputBorder(!!errors.place)}`}
@@ -690,7 +773,11 @@ export default function EventForm({ venues, eventId, initialValues, status: init
                 type="text"
                 value={values.address}
                 // Dropping lat/lng on edit: old coordinates must not outlive the address they belonged to.
-                onChange={(e) => { setValues((p) => ({ ...p, address: e.target.value, lat: "", lng: "" })); setGeo({ state: "idle", message: "", options: [] }); }}
+                onChange={(e) => {
+                  setValues((p) => ({ ...p, address: e.target.value, lat: "", lng: "" }));
+                  setErrors((p) => ({ ...p, place: undefined }));
+                  setGeo({ state: "idle", message: "", options: [] });
+                }}
                 maxLength={FIELD_LIMITS.SUGGEST_ADDRESS}
                 aria-invalid={errors.place ? "true" : undefined}
                 aria-describedby={errors.place ? "event-place-error" : undefined}
@@ -772,9 +859,24 @@ export default function EventForm({ venues, eventId, initialValues, status: init
         <TextField id="event-bring-es" multiline lang="es" label="What to bring (Spanish)" value={values.whatToBringEs} onChange={(v) => set("whatToBringEs", v)} max={FIELD_LIMITS.EVENT_SHORT_TEXT} error={errors.what_to_bring_es} />
       </div>
 
+      {/* Positioned after the main English fields so admins can type English
+          first and press Suggest Spanish without scrolling back up. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={() => void suggestSpanish()} {...busyButtonProps(suggest === "busy")} className={secondaryButtonClass}>
+          {suggest === "busy" ? "Suggesting…" : "Suggest Spanish"}
+        </button>
+        <p aria-live="polite" className={`text-sm ${suggest === "error" ? "text-[var(--color-danger)]" : "text-[var(--color-ink-500)]"}`}>
+          {suggest === "busy" && "Suggesting Spanish…"}
+          {suggest === "done" && "Spanish suggested by a machine. Read it before publishing."}
+          {suggest === "error" && "The Spanish suggestion could not be made. You can type the Spanish by hand."}
+          {suggest === "none" && "Add some English text first, then ask for a Spanish suggestion."}
+          {suggest === "full" && "The Spanish boxes are already filled, so nothing was changed."}
+        </p>
+      </div>
+
       {/* The link becomes the card's green action button (#882); no link, no button. */}
-      <fieldset className={fieldGroupClass}>
-        <legend className={`${labelClass} px-1`}>Action button</legend>
+      <fieldset>
+        <legend className={`${groupTitleClass} mb-2`}>Action button</legend>
         <div className="space-y-4">
           <TextField id="event-link" type="url" label="Link" hint="(optional) starts with https://" value={values.linkUrl} onChange={(v) => set("linkUrl", v)} max={FIELD_LIMITS.SUGGEST_CONTACT} error={errors.link_url} />
           <div>
@@ -799,7 +901,7 @@ export default function EventForm({ venues, eventId, initialValues, status: init
           </div>
           {values.linkLabel === "custom" && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <TextField id="event-link-label-custom" label="Button words (English)" required value={values.linkLabelCustom} onChange={(v) => set("linkLabelCustom", v)} max={FIELD_LIMITS.EVENT_LINK_LABEL} error={errors.link_label_custom} />
+              <TextField id="event-link-label-custom" label="Button words (English)" required value={values.linkLabelCustom} onChange={(v) => set("linkLabelCustom", v)} onBlur={() => validateFieldOnBlur("link_label_custom")} max={FIELD_LIMITS.EVENT_LINK_LABEL} error={errors.link_label_custom} />
               <TextField id="event-link-label-custom-es" label="Button words (Spanish)" lang="es" value={values.linkLabelCustomEs} onChange={(v) => set("linkLabelCustomEs", v)} max={FIELD_LIMITS.EVENT_LINK_LABEL} error={errors.link_label_custom_es} />
             </div>
           )}
@@ -821,31 +923,54 @@ export default function EventForm({ venues, eventId, initialValues, status: init
 
       {/* Cancel (a link: saves nothing) then the save buttons. Save draft / Save changes stays the
           form's first type="submit", so Enter in a box saves. */}
-      <div className={saveRowClass}>
-        {/* The list, where Archive lands too (a save stays on the form). Off while a save runs. */}
-        <Link href="/admin/events" className={ADMIN_SECONDARY_BUTTON} {...cancelLinkProps(busy)}>
-          Cancel
-        </Link>
-        {hasPublish ? (
-          // WHY 8 px sides (px-2!, important so it wins over the shared
-          // px-4) and nowrap: at 360 each of these two is 103 wide, and with
-          // 16 px sides "Save draft" broke onto two lines. 87 of room holds it.
-          <div className="grid grid-cols-2 gap-2">
-            <button type="submit" {...busyButtonProps(busy)} className={`${ADMIN_SECONDARY_BUTTON} w-full whitespace-nowrap px-2!`}>
-              {busy ? "Saving…" : "Save draft"}
-            </button>
-            <button type="button" onClick={() => void send("publish")} {...busyButtonProps(busy)} className={`${ADMIN_PRIMARY_BUTTON} w-full whitespace-nowrap px-2!`}>
-              Publish
-            </button>
+      <div className={saveBarClass(dirty)}>
+        {/* Asked here because, while the form has changes, this bar is on screen wherever the link was. */}
+        {/* While it asks, the row's Cancel (itself a way to leave) is hidden so Keep editing is the one
+            safe button; invisible, not removed, so Save does not move. */}
+        {guard.leaving && (
+          <div className="mb-3">
+            <AdminConfirm
+              title="Leave without saving?"
+              cancelLabel="Keep editing"
+              confirmLabel="Leave"
+              tone="danger"
+              onConfirm={guard.leave}
+              onCancel={guard.keepEditing}
+            >
+              The changes on this page are not saved.
+            </AdminConfirm>
           </div>
-        ) : (
-          <button type="submit" {...busyButtonProps(busy)} className={`${ADMIN_PRIMARY_BUTTON} w-full`}>
-            {busy ? "Saving…" : isEdit && status !== "draft" ? "Save changes" : "Save draft"}
-          </button>
         )}
+        <div className={saveRowClass}>
+          {/* The list, where Archive lands too (a save stays on the form). Off while a save runs. */}
+          <Link href="/admin/events" className={`${ADMIN_SECONDARY_BUTTON} ${guard.leaving ? "invisible" : ""}`} {...cancelLinkProps(busy)}>
+            Cancel
+          </Link>
+          {hasPublish ? (
+            // WHY 8 px sides (px-2!, important so it wins over the shared
+            // px-4) and nowrap: at 360 each of these two is 103 wide, and with
+            // 16 px sides "Save draft" broke onto two lines. 87 of room holds it.
+            <div className="grid grid-cols-2 gap-2">
+              <button type="submit" {...busyButtonProps(busy)} className={`${ADMIN_SECONDARY_BUTTON} w-full whitespace-nowrap px-2!`}>
+                {busyAction === "save_draft" || busyAction === "save" ? "Saving…" : "Save draft"}
+              </button>
+              <button type="button" onClick={() => void send("publish")} {...busyButtonProps(busy)} className={`${ADMIN_PRIMARY_BUTTON} w-full whitespace-nowrap px-2!`}>
+                {busyAction === "publish" ? "Publishing…" : "Publish"}
+              </button>
+            </div>
+          ) : (
+            <button type="submit" {...busyButtonProps(busy)} className={`${ADMIN_PRIMARY_BUTTON} w-full`}>
+              {busyAction === "save_draft" || busyAction === "save"
+                ? "Saving…"
+                : isEdit && status !== "draft"
+                  ? "Save changes"
+                  : "Save draft"}
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* WHY Cancel event lives down here, apart from the save row: it marks the EVENT cancelled,
+      {/* WHY Mark event cancelled lives down here, apart from the save row: it marks the EVENT cancelled,
           and beside Save it would read as "leave this form". */}
       {isEdit && (
         <section aria-labelledby="event-danger-zone" className="space-y-3 border-t border-[var(--color-bone-200)] pt-5">
@@ -862,7 +987,8 @@ export default function EventForm({ venues, eventId, initialValues, status: init
               onClick={openCancelStep}
               className={dangerButtonClass}
             >
-              Cancel event
+              {/* #992: not "Cancel event", which sat 90 px under the save row's Cancel (leave the form). */}
+              Mark event cancelled
             </button>
           )}
           {cancelling && cancelNoteFields}

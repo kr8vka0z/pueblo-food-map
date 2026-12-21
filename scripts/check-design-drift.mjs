@@ -323,7 +323,14 @@ const colorUsageErrors = [];
 
 for (const filePath of sourceFiles) {
   const rel = relative(ROOT, filePath).replace(/\\/g, '/');
-  const lines = readFileSync(filePath, 'utf8').split('\n');
+  let lines;
+  try {
+    lines = readFileSync(filePath, 'utf8').split('\n');
+  } catch (err) {
+    // Transient probe files created and removed by sibling test workers can vanish mid-walk.
+    if (err?.code === 'ENOENT') continue;
+    throw err;
+  }
   lines.forEach((line, i) => {
     for (const m of line.matchAll(/var\(\s*(--color-[a-z0-9-]+)\s*\)/g)) {
       const varName = m[1];

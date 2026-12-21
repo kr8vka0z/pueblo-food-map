@@ -20,7 +20,7 @@ import { pathToFileURL } from "node:url";
 
 /** Only dependency and CI files differ, so visitors should notice nothing. */
 export const isMaintenanceOnly = (files) =>
-  files.length > 0 && files.every((f) => /^(package\.json|package-lock\.json|\.github\/.+)$/.test(f));
+  files.length > 0 && files.every((f) => /^(package\.json|bun\.lock|\.github\/.+)$/.test(f));
 
 const branchVersion = (pr) => /^release\/v(\d+\.\d+\.\d+)$/.exec(pr.headRefName)?.[1];
 

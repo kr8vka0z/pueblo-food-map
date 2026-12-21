@@ -1,66 +1,15 @@
 /**
- * boxAlerts.ts — email-alert subscriptions (host/adopter/giver), the
- * cooldown-gated send path triggered from a check-in, and the confirm/stop/
- * resubscribe token flows shared by all three roles (Blessing Boxes
- * slice 6).
+ * Blessing Box email-alert subscriptions (`host`, `adopter`, `giver`), cooldown-gated notifications,
+ * and confirm/stop/resubscribe token flows.
  *
- * WHY one table/module for three recipient kinds instead of three: a host
- * (added by an admin), an approved adopter (created on approval — see
- * boxAdopters.ts), and a giver (self-signed-up from a box's card) all need
- * the identical confirm/stop/cooldown machinery — writing it three times
- * would triple the surface area for the one bug this file exists to avoid
- * (double-sending, or emailing an unconfirmed/unsubscribed address). `role`
- * is the only thing that varies; every function here branches on it rather
- * than being copy-pasted per role.
- *
- * WHO GETS WHAT (rolesToNotify, below) — the task's own spec, restated here
- * since it's the one rule every other function in this file exists to
- * serve: host + approved adopters get an email when a box is reported
- * EMPTY or has a PROBLEM. Givers get an email when their chosen box is
- * reported EMPTY or LOW. Givers NEVER get a problem report. **FILLED goes to
- * ALL THREE roles** — host, adopter, AND giver — since a "someone just
- * filled it" report is good news every subscriber cares about, not only the
- * people who'd otherwise get an empty/problem alert. The free-text note on
- * a 'filled'/'problem' check-in is NEVER included in any email this file
- * sends — every function here takes only `kind`/`boxName`/`boxUrl`,
- * structurally no parameter exists for a note to travel through.
- *
- * ONLY ON CHANGE: an 'empty'/'low'/'filled' check-in only triggers an alert
- * if the box's status computed from check-ins BEFORE this one wasn't
- * already that value — a box sitting empty for a week shouldn't re-alert on
- * every subsequent "still empty" tap, and a box that's already 'stocked'
- * shouldn't re-alert on a second "filled" tap right behind the first.
- * 'problem' has no such gate (every report is independently worth
- * flagging). See notifyBoxAlerts()'s own header for how the caller (the
- * checkins route) supplies `prevStatus`.
- *
- * COOLDOWN (empty/low/problem only): at most one alert email per
- * subscription per ALERT_COOLDOWN_HOURS (6) — claimed ATOMICALLY, before
- * any Resend call, via one `UPDATE ... WHERE last_alerted_at IS NULL OR < ?
- * RETURNING ...` statement (claimAlertRecipients). A read-then-write
- * ("SELECT eligible rows, then UPDATE each") would let two overlapping
- * check-ins both read "not yet cooled down" and both send — same race
- * checkinRateLimit.ts's own header warns against for its unrelated counter.
- *
- * FILLED IS A SEPARATE CAP, deliberately NOT this cooldown: the whole point
- * of a filled alert is that "it's been filled" can (and should) follow an
- * "it's empty" alert minutes later — gating it behind the same 6-hour
- * cooldown would silently swallow the good news for anyone who was just
- * alerted about the empty box. Instead every confirmed subscription is read
- * (claimFilledAlertRecipients, below — this SELECT never writes
- * last_alerted_at at all), then claimed one subscription at a time against
- * checkinRateLimit.ts's shared D1 counter under ALERT_FILLED_SUB_RATE_SCOPE,
- * capped at MAX_FILLED_ALERTS_PER_SUB_PER_HOUR — the cap that actually
- * matters here is "don't double-mail the same subscription for what reads
- * as the same filled event," not "wait N hours between any two alerts."
- *
- * NEVER BLOCKS THE CHECK-IN: notifyBoxAlerts() is called from the checkins
- * route wrapped end-to-end in try/catch, via ctx.waitUntil() when a live
- * ExecutionContext is available (falls back to an un-awaited, caught
- * promise otherwise) — a Resend outage, a missing alert_subscriptions table
- * (migration 0010 not yet applied on this environment), or any other
- * failure here must degrade to a console warning, never fail or slow the
- * check-in response itself.
+ * - Who gets what (`rolesToNotify`): `problem` -> host + adopter (always); `empty` -> all 3 roles
+ *   (only on status change); `low` -> giver (only on status change); `filled` -> all 3 roles (only
+ *   when prior status wasn't `stocked`). Check-in notes are never included in alert emails.
+ * - Cooldown (`empty`/`low`/`problem`): 6h per subscription claimed atomically via `UPDATE ... RETURNING`
+ *   before any Resend call.
+ * - `filled` uses a separate per-subscription hourly cap (`ALERT_FILLED_SUB_RATE_SCOPE`, 1/hr) instead
+ *   of the 6h cooldown so a "filled" email can immediately follow an "empty" alert without touching `last_alerted_at`.
+ * - Never blocks check-ins: called via `ctx.waitUntil()` with errors caught and logged.
  */
 
 import { checkAndIncrement } from "@/lib/checkinRateLimit";
@@ -73,26 +22,12 @@ import type { BoxStatus, CheckinKind } from "@/lib/blessingBoxes";
 export const ALERT_COOLDOWN_HOURS = 6;
 const ALERT_COOLDOWN_MS = ALERT_COOLDOWN_HOURS * 60 * 60 * 1000;
 
-/** Per recipient address, per hour — shared by the adopt and giver-alert sign-up routes. */
 const MAX_EMAIL_TARGET_PER_HOUR = 3;
-/**
- * Site-wide, per hour, shared by the same two routes. 2026-09-18 security
- * review, item 5: raised 60 -> 300 — 60/hour across both routes was tight
- * enough to plausibly false-positive during ordinary sitewide traffic; 300
- * keeps the "catch a real flood" purpose without that risk, matching the
- * checkins route's own 300/hour reasoning.
- */
 const MAX_EMAIL_GLOBAL_PER_HOUR = 300;
 
 /**
- * The email-flood caps for the two public routes that send a confirm email
- * to a caller-supplied address (POST /api/public/blessing-boxes/[id]/adopt
- * and .../alerts). Both draw from ONE combined budget, so the scopes and caps
- * live here once. Per-address cap first, then the site-wide cap; a rejected
- * per-address check never touches the site-wide counter. Returns the error
- * code the caller answers with (429), or null when both caps allow the send.
- * Callers run this only after validation and the box lookup — see the adopt
- * route's header, item 5.
+ * Shared email-flood caps for public confirm-email routes (`/adopt` and `/alerts`).
+ * Checks per-address cap before site-wide cap so one spammer cannot burn the global budget.
  */
 export async function checkAlertEmailFloodCaps(
   db: D1Database,
@@ -130,14 +65,7 @@ export interface AlertSubscriptionRow {
   lang: Locale;
 }
 
-// ─── Who gets what ──────────────────────────────────────────────────────────
-
-/**
- * The one place "who gets what" is encoded — see this file's own header.
- * `prevStatus` is required for 'empty'/'low'/'filled' (the kinds that gate
- * on a status CHANGE) and ignored for 'problem' (which always qualifies,
- * every report is independently worth flagging).
- */
+/** Returns which subscriber roles should be notified for `kind` given `prevStatus`. */
 export function rolesToNotify(kind: AlertableKind, prevStatus: BoxStatus | null): AlertRole[] {
   if (kind === "problem") return ["host", "adopter"];
   if (kind === "empty") return prevStatus === "empty" ? [] : ["host", "adopter", "giver"];
@@ -146,21 +74,16 @@ export function rolesToNotify(kind: AlertableKind, prevStatus: BoxStatus | null)
   return [];
 }
 
-// ─── Recipient claim (atomic, BEFORE any Resend call) ──────────────────────
-
 interface ClaimedRecipient {
   id: number;
   email: string;
   unsubscribe_token: string;
-  /** Needed so the batched send below (notifyBoxAlerts) can compose each recipient's own email in ITS OWN language, not one shared lang for the whole batch. */
   lang: Locale;
 }
 
 function claimRecipientsSql(roleCount: number): string {
   const placeholders = Array(roleCount).fill("?").join(", ");
-  // LIMIT is a fixed internal constant (MAX_ALERT_RECIPIENTS_PER_EVENT),
-  // never user input — inlined rather than bound, since SQLite/D1's support
-  // for a bound parameter in LIMIT position is inconsistent across drivers.
+  // LIMIT is a compile-time constant (bound params in LIMIT vary across SQLite drivers).
   return `
     UPDATE alert_subscriptions
     SET last_alerted_at = ?
@@ -175,12 +98,7 @@ function claimRecipientsSql(roleCount: number): string {
   `;
 }
 
-/**
- * Atomically claims every eligible (confirmed, not unsubscribed, cooled
- * down) subscription for `venueId`/`roles` — the UPDATE itself is the claim,
- * so only rows this call actually claims are ever emailed (see this file's
- * own header, COOLDOWN).
- */
+/** Atomically claims cooled-down subscriptions via UPDATE...RETURNING before sending email. */
 export async function claimAlertRecipients(
   db: D1Database,
   venueId: string,
@@ -196,22 +114,13 @@ export async function claimAlertRecipients(
   return result.results ?? [];
 }
 
-// ─── Filled recipient claim — a SEPARATE cap, NOT the 6h cooldown above ────
-// See this file's own header, "FILLED IS A SEPARATE CAP," for why 'filled'
-// can't reuse claimAlertRecipients: the 6-hour cooldown exists to stop
-// re-alerting on every "still empty" tap, but a filled report is exactly
-// the good news someone who was JUST alerted about an empty box should
-// still hear about minutes later.
-
 export const ALERT_FILLED_SUB_RATE_SCOPE = "alert-filled-sub";
-/** ponytail: fixed at 1/hour rather than configurable — multiple people independently reporting the same fill inside an hour is expected, ordinary use; the cap only exists to stop mailing the SAME subscription twice for what reads as the same event. If a future need arises for a different cadence, thread it through as a parameter instead of changing this constant's meaning. */
+/** ponytail: fixed at 1/hour to prevent duplicate mails for one fill event; thread as a param if configurable cadence is ever needed. */
 export const MAX_FILLED_ALERTS_PER_SUB_PER_HOUR = 1;
 
 function selectUncappedFilledRecipientsSql(roleCount: number): string {
   const placeholders = Array(roleCount).fill("?").join(", ");
-  // No cooldown filter and no UPDATE — this SELECT never touches
-  // last_alerted_at, unlike claimRecipientsSql above (this file's own
-  // header, "does not modify last_alerted_at").
+  // Ignores and never modifies `last_alerted_at` so empty -> filled alerts can follow immediately.
   return `
     SELECT id, email, unsubscribe_token, lang FROM alert_subscriptions
     WHERE venue_id = ? AND role IN (${placeholders})
@@ -220,16 +129,7 @@ function selectUncappedFilledRecipientsSql(roleCount: number): string {
   `;
 }
 
-/**
- * Every confirmed, not-unsubscribed subscription for `venueId`/`roles`
- * (ignoring the 6h cooldown entirely), each then claimed ONE AT A TIME
- * against ALERT_FILLED_SUB_RATE_SCOPE — checkinRateLimit.ts's shared,
- * atomic D1 counter, scoped by subscription id — BEFORE any Resend call, so
- * only a subscription that wins its own claim this hour is ever emailed.
- * checkAndIncrement already fails CLOSED on any D1 error (its own header):
- * a limiter outage here means fewer filled emails go out, never a failed or
- * slowed check-in.
- */
+/** Claims confirmed subscriptions for a `filled` alert against the 1/hr per-subscription D1 counter. */
 export async function claimFilledAlertRecipients(
   db: D1Database,
   venueId: string,
@@ -513,6 +413,19 @@ export async function loadHostSubscriptions(db: D1Database, venueId: string): Pr
   return result.results ?? [];
 }
 
+/** Distinct people with an active, confirmed alert subscription on a live blessing box (all three roles receive empty-box emails). */
+export async function countActiveAlertSubscribers(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(DISTINCT a.email) AS n
+       FROM alert_subscriptions a
+       JOIN venues v ON v.id = a.venue_id AND v.category = 'blessing_box' AND v.status != 'archived'
+       WHERE a.confirmed_at IS NOT NULL AND a.unsubscribed_at IS NULL`,
+    )
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0);
+}
+
 /**
  * The read half of POST's add flow — kept separate from the INSERT
  * statement below (2026-09-18 security review, item 8) so the route can
@@ -533,17 +446,23 @@ export async function findHostSubscription(db: D1Database, venueId: string, emai
  * called after findHostSubscription() above has already confirmed no row
  * exists (an admin-vouched host starts ALREADY confirmed, per the task's
  * own spec — no double opt-in the way there is for an adopter/giver).
+ *
+ * Also returns the unsubscribe token it bound, for the welcome email: a
+ * plain INSERT (no ON CONFLICT), so once the batch commits the bound token
+ * IS the stored one, and the route needs no read-back.
  */
 export function insertHostSubscriptionStatement(
   db: D1Database,
   input: { venueId: string; email: string; lang: Locale },
   now: Date = new Date(),
-): ReturnType<D1Database["prepare"]> {
-  return db
+): { statement: ReturnType<D1Database["prepare"]>; unsubscribeToken: string } {
+  const unsubscribeToken = randomHexToken();
+  const statement = db
     .prepare(
       "INSERT INTO alert_subscriptions (role, venue_id, email, confirm_token, unsubscribe_token, confirmed_at, created_at, lang) VALUES ('host', ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(input.venueId, input.email, randomHexToken(), randomHexToken(), now.toISOString(), now.toISOString(), input.lang);
+    .bind(input.venueId, input.email, randomHexToken(), unsubscribeToken, now.toISOString(), now.toISOString(), input.lang);
+  return { statement, unsubscribeToken };
 }
 
 /**

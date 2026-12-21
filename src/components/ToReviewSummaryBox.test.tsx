@@ -90,7 +90,7 @@ describe("ToReviewSummaryBox — summary line", () => {
 
   test("shows the row count, the raw proposal count, and the raw submission count", () => {
     render(<ToReviewSummaryBox reviewRowCount={2} proposals={[makeUpdateProposal(), makeDateOnlyProposal()]} submissionCount={3} />);
-    expect(screen.getByText("2 to review · 2 from the data refresh, 3 from the public")).toBeDefined();
+    expect(screen.getByText("5 changes at 2 places · 2 from the data refresh, 3 from the public")).toBeDefined();
   });
 });
 
@@ -182,5 +182,26 @@ describe("ToReviewSummaryBox — bulk approve date-only updates", () => {
       const resultLine = screen.getByText("Approved 1. Skipped 0.");
       expect(resultLine.getAttribute("aria-live")).toBe("polite");
     });
+  });
+
+  test("201 date-only waiting: sends exactly the first 200 date-only ids, never a real change", async () => {
+    mockFetch.mockResolvedValueOnce({ status: 200, json: async () => ({ approved: 200, skipped: [] }) });
+    const withId = (p: ParsedProposal, id: number): ParsedProposal => ({ ...p, row: { ...p.row, id } });
+
+    // Real changes interleaved at the front, so a naive slice of all proposals would pick them up.
+    const proposals = [
+      withId(makeUpdateProposal(), 1),
+      withId(makeUpdateProposal(), 2),
+      ...Array.from({ length: 201 }, (_, i) => withId(makeDateOnlyProposal(), 100 + i)),
+    ];
+    render(<ToReviewSummaryBox reviewRowCount={203} proposals={proposals} submissionCount={0} />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /200 date-only updates/ }));
+    await user.click(screen.getByRole("button", { name: "Approve 200 updates" }));
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const { ids } = JSON.parse(mockFetch.mock.calls[0][1].body as string) as { ids: number[] };
+    expect(ids).toEqual(Array.from({ length: 200 }, (_, i) => 100 + i));
   });
 });

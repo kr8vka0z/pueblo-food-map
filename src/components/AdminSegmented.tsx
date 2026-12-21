@@ -21,8 +21,8 @@
  *
  * The look is LanguageToggle's (src/components/LanguageToggle.tsx): a bone
  * 200 track, here fully round; a sage 600 thumb behind the chosen word that
- * slides in 250 ms on --ease-out-circ (still under reduced motion); bone 50
- * words on the thumb, ink 700 off it with the sage 100 hover; 14 px
+ * glides there in 400 ms on ease-in-out (still under reduced motion); bone
+ * 50 words on the thumb, ink 700 off it with the sage 100 hover; 14 px
  * semibold. Each segment is 40 tall inside the track's 4 px padding, and its
  * ::before reaches over that padding, so the tap area is 48 tall and the
  * whole slider is 48 tall (LanguageToggle's #233 pattern), not 56.
@@ -47,9 +47,16 @@ const COLS: Record<number, string> = { 2: "grid-cols-2", 3: "grid-cols-3" };
 const THUMB_WIDTH: Record<number, string> = { 2: "w-[calc((100%-8px)/2)]", 3: "w-[calc((100%-8px)/3)]" };
 const THUMB_AT = ["translate-x-0", "translate-x-full", "translate-x-[200%]"];
 
+// WHY 400 ms on ease-in-out, not the switches' 250 ms on --ease-out-circ
+// (owner, 2026-12-18: "moves around too fast"): this thumb crosses up to two
+// parts, and on that curve it covered 80% of the trip in the first 60 ms, so
+// it read as a jump. The words change color in step with it.
+const GLIDE = "duration-400 ease-in-out motion-reduce:transition-none ";
+
 const SEGMENT_CLASS =
   "relative flex h-[40px] cursor-pointer items-center justify-center whitespace-nowrap rounded-full px-4 " +
-  "text-sm font-semibold leading-[20px] transition-colors duration-250 ease-out-circ motion-reduce:transition-none " +
+  "text-sm font-semibold leading-[20px] transition-colors " +
+  GLIDE +
   "before:absolute before:inset-x-0 before:-inset-y-1 " +
   PRESS_FEEDBACK +
   " has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--color-sage-500)] " +
@@ -76,7 +83,8 @@ export default function AdminSegmented({ name, legend, legendClass, options, val
           aria-hidden
           className={
             "pointer-events-none absolute bottom-1 left-1 top-1 rounded-full bg-[var(--color-sage-600)] " +
-            "shadow-[0_2px_6px_rgba(26,24,23,0.25)] transition-transform duration-250 ease-out-circ motion-reduce:transition-none " +
+            "shadow-[0_2px_6px_rgba(26,24,23,0.25)] transition-transform " +
+            GLIDE +
             (THUMB_WIDTH[n] ?? "hidden") +
             " " +
             (THUMB_AT[at] ?? "translate-x-0")

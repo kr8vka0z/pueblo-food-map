@@ -51,7 +51,7 @@ function Tip({ children }: { children: ReactNode }) {
     <span
       aria-hidden
       className={
-        "pointer-events-none absolute left-0 top-[calc(100%+4px)] z-20 hidden whitespace-nowrap " +
+        "pointer-events-none absolute left-0 top-[calc(100%+4px)] z-20 hidden max-w-[220px] truncate " +
         "rounded-[var(--radius-sm)] bg-[var(--color-ink-900)] px-2 py-1 text-xs font-medium text-[var(--color-bone-50)] " +
         "group-hover:block group-focus-visible:block"
       }
@@ -87,6 +87,7 @@ export default function VenueActionRow({ venue, locale, compact = false, close }
       {venue.phone ? (
         <a
           href={`tel:${venue.phone}`}
+          data-attr="venue-call"
           onClick={() => void track(EVENTS.CALL_CLICKED, { venueId: venue.id, surface: "map" })}
           aria-label={t("action.call", locale, { phone: venue.phone })}
           className={LIVE}
@@ -102,6 +103,7 @@ export default function VenueActionRow({ venue, locale, compact = false, close }
           href={website}
           target="_blank"
           rel="noopener noreferrer"
+          data-attr="venue-website"
           onClick={() => void track(EVENTS.WEBSITE_CLICKED, { venueId: venue.id, surface: "map" })}
           aria-label={t("action.website", locale, { name: venue.name })}
           title={t("action.website", locale, { name: venue.name })}

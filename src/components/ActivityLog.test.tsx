@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, test } from "vitest";
+import { renderToString } from "react-dom/server";
 import { render, screen } from "@testing-library/react";
 import ActivityLog from "@/components/ActivityLog";
 import { buildActivityDays, parseActivityFilters, type AuditActionRow, type AuthEventRow } from "@/lib/activityLog";
@@ -96,5 +97,39 @@ describe("ActivityLog", () => {
 
     expect(screen.getByText("Automatic: weekly data refresh")).toBeDefined();
     expect(screen.getByText("Automatic: data refresh, AI auto-apply")).toBeDefined();
+  });
+
+  test("sessionless sign-out and passkey rows each stay inside one card", () => {
+    const base: AuthEventRow = {
+      id: 1,
+      event: "sign_out",
+      email: "kysboyd@gmail.com",
+      user_id: "u",
+      session_id: null,
+      method: null,
+      ip: null,
+      user_agent: null,
+      city: null,
+      region: null,
+      country: null,
+      detail_json: null,
+      created_at: "2026-09-27T15:00:00.000Z",
+    };
+    const events: AuthEventRow[] = [
+      base,
+      { ...base, id: 2, event: "passkey_added", created_at: "2026-09-27T16:00:00.000Z" },
+    ];
+    const days = buildActivityDays({ actions: [], events, sessionHeaders: [] });
+    const sessionlessFilters = parseActivityFilters({}, new Date("2026-09-27T20:00:00.000Z"));
+
+    document.body.innerHTML = renderToString(<ActivityLog days={days} filters={sessionlessFilters} people={[]} olderHref={null} />);
+
+    const dayList = document.querySelector("section ul")!;
+    const cards = [...dayList.children];
+    expect(cards).toHaveLength(2);
+    expect(cards.map((c) => c.textContent).sort()).toEqual([
+      expect.stringContaining("Added a passkey"),
+      expect.stringContaining("Signed out"),
+    ]);
   });
 });

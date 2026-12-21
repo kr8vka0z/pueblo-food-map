@@ -45,14 +45,13 @@ import { markInternalDevice } from "@/lib/analytics";
 import { EMAIL_RE } from "@/lib/email";
 import {
   ADMIN_PRIMARY_BUTTON,
-  ADMIN_SECONDARY_BUTTON,
   busyButtonProps,
   errorClass,
   inputBase,
   inputBorder,
   labelClass,
 } from "@/components/formClasses";
-import { signInCardClass, tapLinkClass } from "@/lib/adminCardStyles";
+import { buttonClass, signInCardClass, tapLinkClass } from "@/lib/adminCardStyles";
 
 type FormStatus = "idle" | "sending" | "sent" | "error";
 type CodeStatus = "idle" | "verifying" | "error";
@@ -79,7 +78,7 @@ function codeErrorMessage(error: { code?: string; status?: number } | null | und
 }
 
 const primaryButtonClass = `${ADMIN_PRIMARY_BUTTON} w-full`;
-const secondaryButtonClass = `${ADMIN_SECONDARY_BUTTON} w-full`;
+const secondaryButtonClass = `${buttonClass("signIn", "text-base")} w-full`;
 // The small text buttons under the code box: 48 tall tap area plus the ring.
 const textButtonClass = `${tapLinkClass} text-sm aria-disabled:cursor-not-allowed aria-disabled:no-underline aria-disabled:opacity-60`;
 

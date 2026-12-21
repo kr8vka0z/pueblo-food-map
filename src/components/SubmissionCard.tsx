@@ -83,10 +83,10 @@ function yesNo(value: boolean): string {
  * detail rendering.
  */
 export function summarizeSubmissionForRow(submission: ReviewSubmission): string {
-  if (submission.parseError) return "Public report: couldn't read details";
+  if (submission.parseError) return "Public report: couldn’t read details";
   if (submission.kind === "new_venue") return "Suggested new place";
   const issueLabel = ISSUE_TYPES[submission.payload.issueType as IssueTypeKey] ?? submission.payload.issueType;
-  return `"${issueLabel}"`;
+  return `“${issueLabel}”`;
 }
 
 type ActionState = { status: "idle" } | { status: "submitting" } | { status: "error"; message: string };
@@ -159,18 +159,7 @@ export default function SubmissionCard({ submission }: SubmissionCardProps) {
         </p>
       </div>
 
-      <div className="mt-3">
-        {submission.parseError ? (
-          <p className="text-sm text-[var(--color-clay-700)]">
-            Couldn&apos;t read details for this submission. The stored data may be malformed. You can still
-            reject it below.
-          </p>
-        ) : submission.kind === "new_venue" ? (
-          <NewVenueDetails payload={submission.payload} />
-        ) : (
-          <ClosureDetails payload={submission.payload} />
-        )}
-      </div>
+      <SubmissionDetails submission={submission} shownEmail={submission.submitterEmail} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {!submission.parseError && submission.kind === "new_venue" && (
@@ -217,6 +206,29 @@ export default function SubmissionCard({ submission }: SubmissionCardProps) {
   );
 }
 
+/** The card's full detail without its tag or buttons. Exported for the Places review queue (ReviewQueue.tsx, #992). */
+/** hidePlace: leave out the place's name and address (the review queue's card heading already shows them). */
+export function SubmissionDetails({
+  submission,
+  hidePlace = false,
+  shownEmail,
+}: SubmissionCardProps & { hidePlace?: boolean; shownEmail?: string | null }) {
+  return (
+    <div className="mt-3">
+      {submission.parseError ? (
+        <p className="text-sm text-[var(--color-clay-700)]">
+          Couldn&apos;t read details for this submission. The stored data may be malformed. You can still
+          reject it below.
+        </p>
+      ) : submission.kind === "new_venue" ? (
+        <NewVenueDetails payload={submission.payload} hidePlace={hidePlace} />
+      ) : (
+        <ClosureDetails payload={submission.payload} hidePlace={hidePlace} shownEmail={shownEmail} />
+      )}
+    </div>
+  );
+}
+
 // ─── Per-kind detail rows ───────────────────────────────────────────────────
 
 // whitespace-pre-line: a report's description and a suggestion's notes keep
@@ -230,12 +242,16 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function NewVenueDetails({ payload }: { payload: NewVenuePayload }) {
+function NewVenueDetails({ payload, hidePlace }: { payload: NewVenuePayload; hidePlace: boolean }) {
   const categoryLabel = categoryLabels[payload.category as VenueCategory] ?? payload.category;
   return (
     <div className="space-y-1">
-      <p className={cardNameClass}>{payload.venueName}</p>
-      <DetailRow label="Address" value={payload.address} />
+      {!hidePlace && (
+        <>
+          <p className={cardNameClass}>{payload.venueName}</p>
+          <DetailRow label="Address" value={payload.address} />
+        </>
+      )}
       <DetailRow label="Category" value={categoryLabel} />
       {payload.hours && <DetailRow label="Hours" value={payload.hours} />}
       {payload.contact && <DetailRow label="Contact" value={payload.contact} />}
@@ -246,15 +262,29 @@ function NewVenueDetails({ payload }: { payload: NewVenuePayload }) {
   );
 }
 
-function ClosureDetails({ payload }: { payload: ClosurePayload }) {
+function ClosureDetails({
+  payload,
+  hidePlace,
+  shownEmail,
+}: {
+  payload: ClosurePayload;
+  hidePlace: boolean;
+  shownEmail?: string | null;
+}) {
   const issueLabel = ISSUE_TYPES[payload.issueType as IssueTypeKey] ?? payload.issueType;
   return (
     <div className="space-y-1">
-      <p className={cardNameClass}>{payload.venueName}</p>
-      <DetailRow label="Address" value={payload.venueAddress} />
+      {!hidePlace && (
+        <>
+          <p className={cardNameClass}>{payload.venueName}</p>
+          <DetailRow label="Address" value={payload.venueAddress} />
+        </>
+      )}
       <DetailRow label="Issue" value={issueLabel} />
       <DetailRow label="Description" value={payload.description} />
-      {payload.contactEmail && <DetailRow label="Reporter contact" value={payload.contactEmail} />}
+      {payload.contactEmail && payload.contactEmail !== shownEmail && (
+        <DetailRow label="Reporter contact" value={payload.contactEmail} />
+      )}
     </div>
   );
 }

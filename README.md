@@ -21,14 +21,14 @@ any smartphone browser; no app install required.
 
 ## Local development
 
-Requirements: Node.js 22 (see `.node-version`).
+Requirements: [Bun](https://bun.com) 1.4.4 (`packageManager` in `package.json`) and Node.js 22 (see `.node-version`, required by `wrangler` and Vite/Vitest CLIs).
 
 ```bash
 git clone https://github.com/kr8vka0z/pueblo-food-map.git
 cd pueblo-food-map
 cp .env.example .env.local   # fill in NEXT_PUBLIC_MAPBOX_TOKEN
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Open <http://localhost:3000>. Hot-reloads on save (`vite dev`, vinext).
@@ -37,16 +37,18 @@ Open <http://localhost:3000>. Hot-reloads on save (`vite dev`, vinext).
 
 | Script | Purpose |
 |---|---|
-| `npm run dev` | Dev server with hot reload |
-| `npm run build` | Production build (`vite build` via vinext → `dist/`) |
-| `npm run lint` | ESLint check |
-| `npm run typecheck` | TypeScript check (`tsc --noEmit`) |
-| `npm run test` | Unit tests (vitest, watch mode) |
-| `npm run test:ci` | Unit tests, CI mode (single run) |
-| `npm run test:coverage` | Unit tests with a V8 coverage report |
-| `npm run preview` | `vite build` + the built Worker in local workerd at :8788 |
-| `npm run design:lint` | design.md CLI lint on DESIGN.md (report-only) |
-| `npm run design:drift` | Token parity check: globals.css vs DESIGN.md (blocking) |
+| `bun run dev` | Dev server with hot reload |
+| `bun run build` | Production build (`vite build` via vinext → `dist/`) |
+| `bun run lint` | Fast lint (`oxlint`) + banned-string guard (`scripts/check-banned.mjs`) |
+| `bun run typecheck` | Fast TypeScript check (`tsgo --noEmit`) |
+| `bun run typecheck:tsc` | TypeScript 6 compiler check (`tsc --noEmit`) |
+| `bun run preflight` | Local pre-PR check (`lint`, `typecheck`, `design:drift`, changed Vitest tests) |
+| `bun run test` | Unit tests (vitest, watch mode) |
+| `bun run test:ci` | Unit tests, CI mode (single run) |
+| `bun run test:coverage` | Unit tests with a V8 coverage report |
+| `bun run preview` | `vite build` + the built Worker in local workerd at :8788 |
+| `bun run design:lint` | design.md CLI lint on DESIGN.md (report-only) |
+| `bun run design:drift` | Token parity check: globals.css vs DESIGN.md (blocking) |
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup details and branch/commit
 conventions.
@@ -89,7 +91,7 @@ scripts/           Data pipeline, seed, and lint scripts (never imported by the 
 - **Next.js 16** (App Router) + TypeScript
 - **Tailwind CSS v4**
 - **Mapbox GL JS v3** + `react-map-gl` v8 (vector tiles, `streets-v12` basemap)
-- **vaul** (the phone sheet while a walking route is on; every other phone card moves by native scrolling, `ScrollSheet.tsx`)
+- **Native sheets & dialogs** (phone place/event cards use native scroll snap in `ScrollSheet.tsx`; walking route strip is a fixed bottom bar; mobile modals use `<dialog>` + `showModal()`)
 - **lucide-react** (icons)
 - **Cloudflare Turnstile** (bot protection on submission forms)
 - **Resend** (transactional email for form submissions)
@@ -111,7 +113,7 @@ scripts/           Data pipeline, seed, and lint scripts (never imported by the 
   [`deploy-dev.yml`](.github/workflows/deploy-dev.yml)), not Cloudflare
   Workers Builds. Push to `main` → production; push to `dev` → staging at
   dev.pueblofoodmap.com. No per-PR preview deploy exists (that was a
-  Workers Builds feature; it's no longer connected) — `npm run preview`
+  Workers Builds feature; it's no longer connected) — `bun run preview`
   (local Worker emulator) is the pre-merge check.
 - **Rollback:** CF dashboard → Workers & Pages → `pueblo-food-map` →
   Deployments → pick a previous build → "Rollback to this deployment".
@@ -136,7 +138,7 @@ Visual identity tokens and aesthetic rules live in [DESIGN.md](DESIGN.md).
 values and adds prose rationale, Do's/Don'ts, and component guidance for
 human and AI contributors. Read DESIGN.md before any UI work.
 
-To verify DESIGN.md is in sync with `globals.css`: `npm run design:drift`.
+To verify DESIGN.md is in sync with `globals.css`: `bun run design:drift`.
 CI enforces this automatically (blocking gate).
 
 ---
@@ -148,7 +150,7 @@ CI enforces this automatically (blocking gate).
 | Gardens + landscapes | Pueblo Food Project CGSP page | Manual |
 | Pantries + meal sites | Plentiful public directory (`directory.plentiful.org/colorado/pueblo`); Care and Share Food Bank's Find Food map for its partner pantries (since 2026-10) | Automated (see below) |
 | Grocery / convenience / farms | OpenStreetMap Overpass API | Automated (see below) |
-| SNAP / WIC flags | USDA FNS + CDPHE public data (matched into D1 by migration `0014`, #597) | Admin-editable in D1 directly |
+| SNAP / WIC flags | USDA FNS + CDPHE public data (matched into D1 by migration `0014`, #597) | Admin-editable in D1; checked monthly against USDA's SNAP retailer list and Colorado WIC's store map, review cards only (`refresh-snap-wic.yml`) |
 
 PFP garden coordinates were geocoded against Nominatim (OpenStreetMap) on
 2026-05-14 by a one-time script, since removed; the audit trail is in

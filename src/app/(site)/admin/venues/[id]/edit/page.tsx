@@ -62,7 +62,8 @@
  * Blessing Boxes slice 2: when `venue.category === 'blessing_box'`,
  * loadAllCheckinsForBox() loads every check-in for this box (visible, hidden,
  * and 'problem' reports alike — see that function's own header) and
- * renders BoxCheckinsAdminPanel below the form, so hide/unhide and
+ * renders BoxCheckinsAdminPanel beside the form from 1024 (under it on a
+ * narrower screen, with jump links under the title; #992), so hide/unhide and
  * 'problem' report review live on the same screen as the rest of a box's
  * admin data. It degrades to [] like the other resolvers — a D1 read
  * failure here must never take down the whole edit page.
@@ -90,6 +91,7 @@
  * throwing.
  */
 
+import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -102,10 +104,14 @@ import AddVenueForm from "@/components/AddVenueForm";
 import ArchiveVenueButton from "@/components/ArchiveVenueButton";
 import BoxCheckinsAdminPanel from "@/components/BoxCheckinsAdminPanel";
 import HostAlertsAdminPanel from "@/components/HostAlertsAdminPanel";
+// The Places table's own tag, so a place's status reads the same on both pages.
+import { StatusBadge } from "@/components/VenueListView";
 import WaitingToPublishBox, { type WaitingToPublishChange } from "@/components/WaitingToPublishBox";
 import {
+  adminShellWidthClass,
   clayNoticeClass,
   formPageBodyClass,
+  formWithSidePanelBodyClass,
   pageTitleClass,
   sectionDividerClass,
   sectionTitleClass,
@@ -127,11 +133,13 @@ import {
   diffPublishedFields,
   attributeFieldChange,
   type VenueAuditEntry,
+  type AdminDisplayStatus,
   type ApprovedProposalMark,
 } from "@/lib/adminVenues";
 import { isProductionWorker } from "@/lib/publishVenues";
 import type { AdminVenueRow, Venue } from "@/types/venue";
 import type { PublicSubmissionRow } from "@/lib/publicSubmissions";
+import { adminPageMetadata } from "@/lib/site";
 
 interface LinkHealthProposalContext {
   proposalId: number;
@@ -300,6 +308,24 @@ async function resolveWaitingToPublishChanges(
   }
 }
 
+// One session check and one venue read per request: generateMetadata and the
+// page both call these, and React's cache() dedupes them within a render (as
+// on the event edit page), so naming the place in the tab costs no extra
+// round trip.
+const loadGate = cache(async () => getAdminDb(await headers()));
+const loadEditVenue = cache(async (id: string) => {
+  const { db } = await loadGate();
+  return db.prepare("SELECT * FROM venues WHERE id = ?").bind(id).first<AdminVenueRow>();
+});
+
+// The tab title names the place (#992). A refused session or a failed read
+// only falls back to a plain title here (the page itself redirects or 404s).
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const venue = await loadEditVenue(id).catch(() => null);
+  return adminPageMetadata(venue ? `Edit ${venue.name}` : "Edit place", `/admin/venues/${id}/edit`);
+}
+
 export default async function EditVenuePage({
   params,
   searchParams,
@@ -308,24 +334,36 @@ export default async function EditVenuePage({
   searchParams: Promise<{ proposal?: string }>;
 }) {
   const { id } = await params;
-  const { db, identity } = await getAdminDb(await headers()).catch(handlePageAuthError);
+  const { db, identity } = await loadGate().catch(handlePageAuthError);
   // WHY Promise.all throughout (was ~10 awaits in a row): every D1 call is
   // an edge -> primary round trip, so a serial chain cost the SUM of them.
-  // Only the venue row stays sequential: it gates the rest (an unknown id
-  // still 404s with no extra reads). Every resolver below
-  // already degrades to an empty value instead of rejecting, and
-  // loadAdminNavCounts never rejects, so overlapping them changes no
-  // failure behavior. The session check above still runs first and alone.
-  // Nav counts start now and are awaited with the phase-2 reads below, so
-  // they overlap the venue read without holding up what depends on it.
+  // Reads that need only the id run beside the venue read; only the box
+  // reads (gated on category) and the waiting-to-publish diff (needs the
+  // row) wait for it. An unknown id still 404s, at the cost of those few
+  // wasted reads. Every resolver below already degrades to an empty value
+  // instead of rejecting, and loadAdminNavCounts never rejects, so
+  // overlapping them changes no failure behavior. The session check above
+  // still runs first and alone. Nav counts are awaited with the second
+  // wave so they never hold up the first.
+  const { proposal } = await searchParams;
   const navCountsPromise = loadAdminNavCounts(db);
-  const venue = await db.prepare("SELECT * FROM venues WHERE id = ?").bind(id).first<AdminVenueRow>();
+  const [venue, linkHealthContext, pendingProposals, pendingSubmissions] = await Promise.all([
+    loadEditVenue(id),
+    resolveLinkHealthProposalContext(db, id, proposal),
+    // #674: "Suggestions to review" box — every pending change_proposals
+    // row targeting this venue (an archived venue can have one too: a
+    // restore, ProposalCard.tsx's own `isRestore` branch).
+    resolvePendingProposals(db, id),
+    // #675: every pending closure report targeting this venue joins the
+    // SAME "Suggestions to review" box as the proposals above — one
+    // ReviewItem[] the box dispatches on by `kind`, see SuggestionsBox.tsx.
+    resolvePendingSubmissions(db, id),
+  ]);
   if (!venue) {
     await navCountsPromise;
     notFound();
   }
 
-  const { proposal } = await searchParams;
   // #673 pt.3: only fetch/compute the diff for a place actually waiting
   // — displayStatusOf() is the single source of truth for that (never a
   // box, a draft, an unedited live place, or — on staging — anything at
@@ -338,9 +376,8 @@ export default async function EditVenuePage({
   const status = displayStatusOf(venue, published, { isStaging });
   const isBox = venue.category === "blessing_box";
   const noReviewItems = { photos: [] as AdminBoxPhotoRow[], adopters: [] as AdminBoxAdopterRow[] };
-  const [linkHealthContext, boxCheckins, hostAlerts, boxReview, pendingProposals, pendingSubmissions, waitingToPublish, navCounts] =
+  const [boxCheckins, hostAlerts, boxReview, waitingToPublish, navCounts] =
     await Promise.all([
-      resolveLinkHealthProposalContext(db, id, proposal),
       // Fail soft to []: a D1 failure, or a missing alert_subscriptions
       // table (migration 0010 not applied), must not break the edit page.
       isBox
@@ -350,14 +387,6 @@ export default async function EditVenuePage({
         ? loadHostSubscriptions(db, id).catch(() => [] as { id: number; email: string }[])
         : Promise.resolve([] as { id: number; email: string }[]),
       isBox ? resolveBoxReviewItems(db, id) : Promise.resolve(noReviewItems),
-      // #674: "Suggestions to review" box — every pending change_proposals
-      // row targeting this venue (an archived venue can have one too: a
-      // restore, ProposalCard.tsx's own `isRestore` branch).
-      resolvePendingProposals(db, id),
-      // #675: every pending closure report targeting this venue joins the
-      // SAME "Suggestions to review" box as the proposals above — one
-      // ReviewItem[] the box dispatches on by `kind`, see SuggestionsBox.tsx.
-      resolvePendingSubmissions(db, id),
       status === "live_edits_waiting"
         ? resolveWaitingToPublishChanges(db, venue, published, identity.email)
         : Promise.resolve([] as WaitingToPublishChange[]),
@@ -370,63 +399,108 @@ export default async function EditVenuePage({
   // Mapped from the row already loaded above, so no second venues read.
   const suggestionsVenue = suggestionItems.length > 0 ? toVenueLookup(venue) : null;
 
+  // #992 D2-13: the title row says what state the place is in. A box is
+  // always live to displayStatusOf (no Publish), so a removed box is read here.
+  const isRemoved = venue.status === "archived";
+  const tagStatus: AdminDisplayStatus = isRemoved ? "removed" : status;
+  // Only a place the public map really serves: a box (live with no Publish) or one in the published snapshot.
+  const onMap = !isRemoved && (isBox || published !== undefined);
+
   return (
-    <main className="min-h-screen bg-[var(--color-bone-50)]">
-      <AdminNav email={identity.email} active="places" counts={navCounts} showActivity={identity.isOwner === true} />
-      <div className={formPageBodyClass}>
-        <h2 className={pageTitleClass}>Edit {venue.name}</h2>
-        {isBox && <BoxReviewBox photos={boxReview.photos} adopters={boxReview.adopters} />}
-        {suggestionItems.length > 0 && suggestionsVenue && (
-          <SuggestionsBox items={suggestionItems} venue={suggestionsVenue} />
-        )}
-        <WaitingToPublishBox changes={waitingToPublish} />
-        {linkHealthContext && (
-          <div className={clayNoticeClass}>
-            <p className="font-semibold">Reviewing a dead link</p>
-            <p className="mt-1">
-              {linkHealthContext.deadUrl
-                ? `The automated refresh couldn't reach ${linkHealthContext.deadUrl}${
-                    linkHealthContext.httpStatus ? ` (HTTP ${linkHealthContext.httpStatus})` : ""
-                  }.`
-                : "The automated refresh flagged this venue's link as unreachable."}{" "}
-              Update or remove the URL below, then save.
-            </p>
-            <Link href="/admin/places?show=review" className={`mt-1 ${tapLinkClass}`}>
-              Back to Places
-            </Link>
+    <div className="min-h-screen bg-[var(--color-bone-50)]">
+      <AdminNav email={identity.email} active={isBox ? "boxes" : "places"} counts={navCounts} showActivity={identity.isOwner === true} />
+      <main id="admin-main" tabIndex={-1} className={adminShellWidthClass}>
+        <div className={isBox ? formWithSidePanelBodyClass : formPageBodyClass}>
+          <div className="flex min-w-0 flex-col gap-5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className={pageTitleClass}>Edit {venue.name}</h2>
+              <StatusBadge status={tagStatus} />
+              {onMap && (
+                <Link href={`/?venue=${encodeURIComponent(venue.id)}`} className={tapLinkClass}>
+                  See it on the map
+                </Link>
+              )}
+            </div>
+            {isRemoved && (
+              <p className="-mt-3 text-sm text-[var(--color-ink-700)]">
+                This place is removed from the map, so it can&rsquo;t be changed.
+              </p>
+            )}
+            {/* Under 1024 the box's check-ins and host emails come after the
+                whole form, so two links jump there (#992 D2-8). */}
+            {isBox && (
+              <nav aria-label="On this page" className="-mt-3 flex flex-wrap gap-x-5 lg:hidden">
+                <a href="#check-ins" className={tapLinkClass}>
+                  Check-ins
+                </a>
+                <a href="#host-emails" className={tapLinkClass}>
+                  Host emails
+                </a>
+              </nav>
+            )}
+            {isBox && <BoxReviewBox photos={boxReview.photos} adopters={boxReview.adopters} />}
+            {suggestionItems.length > 0 && suggestionsVenue && (
+              <SuggestionsBox items={suggestionItems} venue={suggestionsVenue} />
+            )}
+            <WaitingToPublishBox changes={waitingToPublish} />
+            {linkHealthContext && (
+              <div className={clayNoticeClass}>
+                <p className="font-semibold">Reviewing a dead link</p>
+                <p className="mt-1">
+                  {linkHealthContext.deadUrl
+                    ? `The automated refresh couldn’t reach ${linkHealthContext.deadUrl}${
+                        linkHealthContext.httpStatus ? ` (HTTP ${linkHealthContext.httpStatus})` : ""
+                      }.`
+                    : "The automated refresh flagged this place’s link as unreachable."}{" "}
+                  Update or remove the URL below, then save.
+                </p>
+                <Link href="/admin/places?show=review" className={`mt-1 ${tapLinkClass}`}>
+                  Back to Places
+                </Link>
+              </div>
+            )}
+            <AddVenueForm
+              // A refresh that brings a newer row remounts the form, so old field
+              // values are never paired with the new row's updated_at precondition.
+              key={venue.updated_at}
+              venueId={venue.id}
+              initialValues={mapVenueRowToFormValues(venue)}
+              proposalId={linkHealthContext?.proposalId}
+              expectedUpdatedAt={venue.updated_at}
+              defaultReturnHref={isBox ? "/admin/boxes" : "/admin/places"}
+              // The server refuses every save of a removed place (409), so nothing is editable.
+              readOnly={isRemoved}
+            />
           </div>
-        )}
-        <AddVenueForm
-          venueId={venue.id}
-          initialValues={mapVenueRowToFormValues(venue)}
-          proposalId={linkHealthContext?.proposalId}
-          expectedUpdatedAt={venue.updated_at}
-        />
 
-        {isBox && (
-          <>
-            <section className={sectionDividerClass}>
-              <h3 className={`mb-3 ${sectionTitleClass}`}>Check-ins</h3>
-              <BoxCheckinsAdminPanel checkins={boxCheckins} />
-            </section>
-            <section className={sectionDividerClass}>
-              <h3 className={`mb-3 ${sectionTitleClass}`}>Host alert emails</h3>
-              <HostAlertsAdminPanel venueId={venue.id} initialHosts={hostAlerts} />
-            </section>
-          </>
-        )}
+          {/* From 1024 the second column, beside the form and the Danger zone below it. */}
+          {isBox && (
+            <div className="flex min-w-0 flex-col gap-5 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+              {/* In the side column nothing is above it to divide from, so no hairline (it lines up with the title). */}
+              <section id="check-ins" className={`scroll-mt-4 ${sectionDividerClass} lg:border-t-0 lg:pt-0`}>
+                <h3 className={`mb-3 ${sectionTitleClass}`}>Check-ins</h3>
+                <BoxCheckinsAdminPanel checkins={boxCheckins} />
+              </section>
+              <section id="host-emails" className={`scroll-mt-4 ${sectionDividerClass}`}>
+                <h3 className={`mb-3 ${sectionTitleClass}`}>Host alert emails</h3>
+                <HostAlertsAdminPanel venueId={venue.id} initialHosts={hostAlerts} />
+              </section>
+            </div>
+          )}
 
-        {/* A removed place has nothing dangerous left to do: just the line, no heading. */}
-        <section className={sectionDividerClass}>
-          {venue.status !== "archived" && <h3 className={`mb-3 ${sectionTitleClass}`}>Danger zone</h3>}
-          <ArchiveVenueButton
-            venueId={venue.id}
-            venueName={venue.name}
-            alreadyArchived={venue.status === "archived"}
-            kind={isBox ? "box" : "place"}
-          />
-        </section>
-      </div>
-    </main>
+          {/* A removed place has nothing dangerous left to do: just the line, no heading. */}
+          <section className={sectionDividerClass}>
+            {venue.status !== "archived" && <h3 className={`mb-3 ${sectionTitleClass}`}>Danger zone</h3>}
+            <ArchiveVenueButton
+              venueId={venue.id}
+              venueName={venue.name}
+              alreadyArchived={venue.status === "archived"}
+              kind={isBox ? "box" : "place"}
+              afterArchiveHref={isBox ? "/admin/boxes" : "/admin/places"}
+            />
+          </section>
+        </div>
+      </main>
+    </div>
   );
 }

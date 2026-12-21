@@ -10,7 +10,7 @@
  */
 
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { AdminVenueRow } from "@/types/venue";
 import type { ChangeProposalRow } from "@/lib/adminProposals";
 
@@ -31,6 +31,7 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 import PlacesPage from "@/app/(site)/admin/places/page";
@@ -115,8 +116,9 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
 
     render(await PlacesPage());
 
-    expect(screen.getByText("1 to review · 1 from the data refresh, 0 from the public")).toBeDefined();
-    expect(screen.queryByText("Suggested new place")).toBeNull();
+    expect(screen.getByText("1 change at 1 place · 1 from the data refresh, 0 from the public")).toBeDefined();
+    // Scoped to the table: the status key also names the tag (#992 D2-15).
+    expect(within(screen.getByRole("table")).queryByText("Suggested new place")).toBeNull();
   });
 
   test("a proposal with no matching venue renders as its own 'Suggested new place' row", async () => {
@@ -142,7 +144,7 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
     render(await PlacesPage());
 
     expect(screen.getByRole("link", { name: "Northside Pantry" }).getAttribute("href")).toBe("/admin/venues/new?proposal=2");
-    expect(screen.getByText("1 to review · 1 from the data refresh, 0 from the public")).toBeDefined();
+    expect(screen.getByText("1 change at 1 place · 1 from the data refresh, 0 from the public")).toBeDefined();
   });
 
   test("no pending proposals -> no ToReviewSummaryBox at all", async () => {
@@ -153,7 +155,7 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
 
     render(await PlacesPage());
 
-    expect(screen.queryByText(/to review ·/)).toBeNull();
+    expect(screen.queryByText(/ at \d+ places? ·/)).toBeNull();
   });
 
   test("?show=review pre-selects the To review chip", async () => {
@@ -164,7 +166,9 @@ describe("PlacesPage — folding Data refresh in (#674)", () => {
 
     render(await PlacesPage({ searchParams: Promise.resolve({ show: "review" }) }));
 
-    expect(screen.getByRole("link", { name: "Eastside Pantry" })).toBeDefined();
-    expect(screen.queryByRole("link", { name: "Main Street Grocery" })).toBeNull();
+    // The review deck (#1004): one card, for the place with the pending item.
+    const deck = screen.getByRole("dialog", { name: "To review" });
+    expect(within(deck).getByText(/^1 left/)).toBeDefined();
+    expect(within(deck).getByRole("heading", { level: 3, name: "Eastside Pantry" })).toBeDefined();
   });
 });

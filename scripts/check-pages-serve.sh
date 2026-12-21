@@ -21,6 +21,17 @@
 # local D1, logs blessing_boxes_read_failure and still renders its page and metadata, which is all the head check needs.
 set -euo pipefail
 
+REUSE_BUILD=0
+for arg in "$@"; do
+  case "$arg" in
+    --reuse-build) REUSE_BUILD=1 ;;
+    *)
+      echo "check-pages-serve: unknown argument: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
 cd "$(dirname "$0")/.."
 LOG="$(mktemp)"
 
@@ -28,7 +39,7 @@ LOG="$(mktemp)"
 PORT=$(node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 
 # First venue whose name has no characters HTML would escape, so a plain grep of the body is a fair test.
-read -r VENUE_ID VENUE_NAME < <(npx tsx -e '
+read -r VENUE_ID VENUE_NAME < <(bun -e '
   import("./src/data/published-venues.ts").then(({ publishedVenues }) => {
     const v = publishedVenues.find((x) => /^[A-Za-z0-9 .,-]+$/.test(x.name));
     if (v) console.log(v.id, v.name);
@@ -46,8 +57,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-npx vite build
-setsid npx vite preview --host 127.0.0.1 --port "$PORT" --strictPort > "$LOG" 2>&1 &
+if [ "$REUSE_BUILD" = 1 ]; then
+  if [ ! -d dist/server ] || [ ! -f .wrangler/deploy/config.json ]; then
+    echo "check-pages-serve: --reuse-build requested but dist/server or .wrangler/deploy/config.json is missing" >&2
+    exit 1
+  fi
+else
+  bunx vite build
+fi
+setsid bunx vite preview --host 127.0.0.1 --port "$PORT" --strictPort > "$LOG" 2>&1 &
 PREVIEW_PID=$!
 
 ready=0

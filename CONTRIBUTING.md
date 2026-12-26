@@ -50,7 +50,7 @@ not apply.
 
 ## Development setup
 
-Requirements: Bun 1.4.4 (`packageManager` in `package.json`) and Node.js 22 (see `.node-version`).
+Requirements: Bun 1.5.0 (`packageManager` in `package.json`) and Node.js 22 (see `.node-version`).
 
 ```bash
 git clone https://github.com/kr8vka0z/pueblo-food-map.git

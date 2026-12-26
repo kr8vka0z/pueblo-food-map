@@ -100,7 +100,7 @@ header, and AGENTS.md's "Automated venue-refresh pipeline" bullet on
   No `requirements.txt` for this one dependency (ponytail rung 2/3, per
   `scrape-plentiful.py`'s own note) — install it by hand before running
   `scrape-plentiful.py` or the ingest pair locally.
-- **Bun / Node:** `bun` (1.4.4, runs TypeScript scripts directly; `bun install --frozen-lockfile` first; Node 22 is still required for `wrangler`).
+- **Bun / Node:** `bun` (1.5.0, runs TypeScript scripts directly; `bun install --frozen-lockfile` first; Node 22 is still required for `wrangler`).
 
 ### Self-checks (no network, run after touching the parsers)
 

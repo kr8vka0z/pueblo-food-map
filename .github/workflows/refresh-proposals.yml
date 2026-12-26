@@ -88,7 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # 22, not 20: wrangler >=4.x refuses to run on Node <22 (deploy
@@ -113,7 +113,7 @@ jobs:
       # dev.pueblofoodmap.com binds (see scripts/refresh-ingest.ts's file
       # header and DATABASE_NAMES). Never swap either one in here.
       #
-      # Run directly under Bun (pinned to 1.4.4 by setup-bun above) — no
+      # Run directly under Bun (pinned to 1.5.0 by setup-bun above) — no
       # registry fetch or separate TypeScript runner needed inside a job
       # holding a live Cloudflare D1-write credential.
       - run: bun scripts/refresh-ingest.ts --db-mode remote

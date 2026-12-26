@@ -35,7 +35,7 @@ updates:
   # WHY bun, not npm: the npm ecosystem updater edits package.json without
   # regenerating bun.lock, so CI's `bun install --frozen-lockfile` fails on
   # every PR. Dependabot's bun ecosystem runs Bun 1.4.x and updates bun.lock
-  # in the same commit; this repo pins bun@1.4.4 so CI reads it cleanly.
+  # in the same commit; this repo pins bun@1.5.0 so CI reads it cleanly.
   # Security updates remain disabled by design (handled by security-fix.yml).
   - package-ecosystem: bun
     directory: "/"

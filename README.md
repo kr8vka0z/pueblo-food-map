@@ -21,7 +21,7 @@ any smartphone browser; no app install required.
 
 ## Local development
 
-Requirements: [Bun](https://bun.com) 1.4.4 (`packageManager` in `package.json`) and Node.js 22 (see `.node-version`, required by `wrangler` and Vite/Vitest CLIs).
+Requirements: [Bun](https://bun.com) 1.5.0 (`packageManager` in `package.json`) and Node.js 22 (see `.node-version`, required by `wrangler` and Vite/Vitest CLIs).
 
 ```bash
 git clone https://github.com/kr8vka0z/pueblo-food-map.git

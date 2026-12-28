@@ -303,18 +303,6 @@ describe("Venue card controls", () => {
       expect(classes(screen.getByRole("button", { name }))).toEqual(expect.arrayContaining(["w-12", "h-12"]));
     }
   });
-
-  test("BottomSheet Plentiful link is at least 48px tall even on one line", async () => {
-    const user = userEvent.setup();
-    render(
-      <BottomSheet
-        venue={makeVenue({ source: "plentiful", url: "https://pantry.plentifulapp.com/p/1" })}
-        onClose={vi.fn()}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: /Show details/ }));
-    expect(classes(screen.getByRole("link", { name: /on Plentiful/ }))).toContain("min-h-12");
-  });
 });
 
 describe("Share/Save rows elsewhere keep 8px between the enlarged hit areas", () => {

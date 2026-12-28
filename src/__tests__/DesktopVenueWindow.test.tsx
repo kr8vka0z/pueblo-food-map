@@ -316,12 +316,4 @@ describe("DesktopVenueWindow — analytics", () => {
     await user.click(screen.getByRole("link", { name: /555-0164/ }));
     expect(track).toHaveBeenCalledWith(EVENTS.CALL_CLICKED, { venueId: venue.id, surface: "map" });
   });
-
-  test("clicking the Plentiful website link fires website_clicked", async () => {
-    const user = userEvent.setup();
-    const venue = makeVenue({ source: "plentiful", url: "https://example.com/pantry" });
-    renderWindow({ venue });
-    await user.click(screen.getByRole("link", { name: /plentiful/i }));
-    expect(track).toHaveBeenCalledWith(EVENTS.WEBSITE_CLICKED, { venueId: venue.id, surface: "map" });
-  });
 });

@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-28
+
+### Fixed
+
+- Pantry and meal site cards no longer show a "See hours on Plentiful" button that led nowhere useful, because Plentiful closed its public directory. ([#1027](https://github.com/kr8vka0z/pueblo-food-map/issues/1027))
+
 ## [1.6.0] - 2026-12-21
 
 ### New

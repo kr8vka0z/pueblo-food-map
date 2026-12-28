@@ -6,16 +6,14 @@
  * expanded with its action row pinned above).
  */
 
-import { X, MapPin, Clock, CircleHelp, ExternalLink } from "lucide-react";
+import { X, MapPin, Clock, CircleHelp } from "lucide-react";
 import type { Venue } from "@/types/venue";
 import { formatMiles } from "@/lib/distance";
 import { computeVenueOpenStatus, nextIrregularOccurrence, formatIrregularOccurrence } from "@/lib/hours";
 import { getDisplayNotes } from "@/lib/venueNotes";
 import { displayAddress } from "@/lib/venueSummary";
 import { t, type Locale } from "@/lib/i18n";
-import { safeUrl } from "@/lib/safeUrl";
 import { HIDDEN_UNTIL_FOCUS, PRESS_FEEDBACK } from "@/lib/interactionStyles";
-import { track, EVENTS } from "@/lib/analytics";
 import type { Walk } from "@/lib/useWalkingRoute";
 import ReportVenueButton from "@/components/ReportVenueButton";
 import VenueActionRow from "@/components/VenueActionRow";
@@ -98,27 +96,6 @@ export default function VenueCardBody({
           <h3 className={sectionHeading}>{t("detail.hours", locale)}</h3>
           <HoursList hours_weekly={venue.hours_weekly} hours_irregular={venue.hours_irregular} compact={!sheet} />
         </section>
-      )}
-
-      {/* safeUrl rejects non-http(s) URLs from untrusted OSM data. */}
-      {venue.source.toLowerCase().includes("plentiful") && safeUrl(venue.url) && (
-        <a
-          href={safeUrl(venue.url)!}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => void track(EVENTS.WEBSITE_CLICKED, { venueId: venue.id, surface: "map" })}
-          className={
-            "flex items-center justify-between gap-2 w-full min-h-12 " +
-            (sheet ? "px-4 py-3 " : "px-3 py-2.5 ") +
-            "rounded-[var(--radius-md)] border border-[var(--color-sage-500)] " +
-            "bg-[var(--color-sage-50)] text-sm font-medium text-[var(--color-sage-700)] " +
-            "hover:bg-[var(--color-sage-100)] transition-colors " +
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-sage-500)]"
-          }
-        >
-          <span>{t("detail.plentifulLink", locale)}</span>
-          <ExternalLink size={sheet ? 15 : 14} className="shrink-0" aria-hidden />
-        </a>
       )}
 
       <ReportVenueButton venueId={venue.id} locale={locale} />

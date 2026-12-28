@@ -83,7 +83,7 @@ describe("Call and Website greyed when missing", () => {
     expect(screen.getByRole("button", { name: "Sin sitio web" })).toBeDefined();
   });
 
-  test("a Plentiful page is never the Website: it stays grey, and the Plentiful line keeps that link", () => {
+  test("a Plentiful page is never the Website: it stays grey", () => {
     expect(ownWebsite(plentifulOnly)).toBeNull();
     expect(ownWebsite(withBoth)).toBe(withBoth.url);
     expect(ownWebsite({ url: "javascript:alert(1)" })).toBeNull();

@@ -25,7 +25,8 @@ import FavoriteButton from "@/components/FavoriteButton";
 
 /**
  * The place's own website, or null. A Plentiful page is not the place's own
- * site: those places keep their See on Plentiful line lower in the card.
+ * site, and Plentiful closed its public directory in December 2026: every old
+ * page now redirects to its app's front page.
  * safeUrl: venue.url comes from OSM (anyone can edit); reject non-http(s).
  */
 export function ownWebsite(venue: Pick<Venue, "url">): string | null {

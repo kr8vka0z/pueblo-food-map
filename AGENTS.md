@@ -88,7 +88,7 @@ This is `.github/workflows/refresh-proposals.yml` (weekly). The mechanism is des
 - It only proposes changes to `SOURCE_OWNED_FIELDS` (Care and Share: address, phone, website, hours — `scripts/refresh/careAndShare.ts`), and never to `notes`.
 - **Website reader (`--only website`)** runs only on the server (`ops/systemd/`), never in GitHub Actions: this repo is public. Page text is untrusted: never give `agy` a file path or a working directory with files in it, never start it with any `CLOUDFLARE_*`/`OP_*` variable, and never fetch through a browser. A field counts only if its quote is on our fetched copy of the page; a Gemini failure aborts the source with zero writes; a failed page never means closed. Full text: [docs/agents/venue-refresh-and-security-fix.md](docs/agents/venue-refresh-and-security-fix.md).
 - **SNAP/WIC list check** (`refresh-snap-wic.yml`, monthly, `--only snap_wic`) writes cards only: a store missing from a list never becomes "doesn't accept", and there is no auto-apply or switch lane for `usda_snap`/`cdphe_wic`. If coloradowic.gov links a new map, the run fails on purpose: check the new map and update `WIC_MAP_ID` (`scripts/refresh/benefitLists.ts`).
-- Scraper self-check after touching the hours parser: `python3 scripts/scrape-plentiful.py --self-check` (needs `beautifulsoup4==4.14.3`).
+- **Plentiful is retired as a source** (it closed its public directory in December 2026). Venues with `source_type='plentiful'` stay; Care and Share and the website reader keep them current. Never point a reader at its app's private API.
 
 ## Scheduled jobs and observability
 

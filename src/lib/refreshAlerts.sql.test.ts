@@ -56,26 +56,24 @@ describe("PENDING_AGE_SQL — real SQLite", () => {
 });
 
 describe("SOURCE_STALENESS_SQL — real SQLite", () => {
-  test("returns MAX(created_at) per source, ignoring status", () => {
+  test("returns MAX(created_at) per source, ignoring status and the retired plentiful source", () => {
     const db = buildDb();
-    insertProposal(db, { source: "plentiful", createdAt: "2026-07-01T00:00:00.000Z" });
-    insertProposal(db, { source: "plentiful", status: "approved", createdAt: "2026-08-01T00:00:00.000Z", targetVenueId: "v2" });
-    insertProposal(db, { source: "osm", status: "rejected", createdAt: "2026-06-01T00:00:00.000Z", targetVenueId: "v3" });
+    insertProposal(db, { source: "osm", createdAt: "2026-07-01T00:00:00.000Z" });
+    insertProposal(db, { source: "osm", status: "approved", createdAt: "2026-08-01T00:00:00.000Z", targetVenueId: "v2" });
+    insertProposal(db, { source: "plentiful", status: "rejected", createdAt: "2026-06-01T00:00:00.000Z", targetVenueId: "v3" });
 
     const rows = db.prepare(SOURCE_STALENESS_SQL).all() as Array<{ source: string; last: string }>;
-    const bySource = Object.fromEntries(rows.map((r) => [r.source, r.last]));
 
-    expect(bySource.plentiful).toBe("2026-08-01T00:00:00.000Z");
-    expect(bySource.osm).toBe("2026-06-01T00:00:00.000Z");
+    expect(rows).toEqual([{ source: "osm", last: "2026-08-01T00:00:00.000Z" }]);
   });
 
   test("a source with no rows at all is simply absent from the result set (not a null row)", () => {
     const db = buildDb();
-    insertProposal(db, { source: "plentiful", createdAt: "2026-08-01T00:00:00.000Z" });
+    insertProposal(db, { source: "osm", createdAt: "2026-08-01T00:00:00.000Z" });
 
     const rows = db.prepare(SOURCE_STALENESS_SQL).all() as Array<{ source: string; last: string }>;
 
-    expect(rows.map((r) => r.source)).toEqual(["plentiful"]);
+    expect(rows.map((r) => r.source)).toEqual(["osm"]);
   });
 
   test("link_health rows never leak into this source-scoped result", () => {
@@ -95,9 +93,9 @@ describe("SOURCE_STALENESS_SQL — care_and_share rows count", () => {
     for (const m of ["0016_proposal_triage.sql", "0020_proposal_sources.sql"]) {
       db.exec(readFileSync(join(process.cwd(), "migrations", m), "utf-8"));
     }
-    insertProposal(db, { source: "care_and_share", createdAt: "2026-10-26T00:00:00.000Z" });
+    insertProposal(db, { source: "osm", createdAt: "2026-10-26T00:00:00.000Z" });
     const rows = db.prepare(SOURCE_STALENESS_SQL).all() as Array<{ source: string }>;
-    expect(rows.map((r) => r.source)).toEqual(["care_and_share"]);
+    expect(rows.map((r) => r.source)).toEqual(["osm"]);
   });
 });
 

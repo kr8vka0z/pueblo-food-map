@@ -148,7 +148,7 @@ CI enforces this automatically (blocking gate).
 | Layer | Source | Refresh |
 |---|---|---|
 | Gardens + landscapes | Pueblo Food Project CGSP page | Manual |
-| Pantries + meal sites | Plentiful public directory (`directory.plentiful.org/colorado/pueblo`); Care and Share Food Bank's Find Food map for its partner pantries (since 2026-10) | Automated (see below) |
+| Pantries + meal sites | Care and Share Food Bank's Find Food map for its partner pantries, plus each place's own website; first loaded from Plentiful's public directory, which closed in December 2026 | Automated (see below) |
 | Grocery / convenience / farms | OpenStreetMap Overpass API | Automated (see below) |
 | SNAP / WIC flags | USDA FNS + CDPHE public data (matched into D1 by migration `0014`, #597) | Admin-editable in D1; checked monthly against USDA's SNAP retailer list and Colorado WIC's store map, review cards only (`refresh-snap-wic.yml`) |
 
@@ -159,16 +159,15 @@ PFP garden coordinates were geocoded against Nominatim (OpenStreetMap) on
 **Re-running the scrapers by hand does NOT update the live map.** Since the
 #237 admin cutover, the public map's data comes from Cloudflare D1 via an
 explicit admin Publish click (see ARCHITECTURE.md "Data aggregator
-pattern") — `scripts/scrape-plentiful.py` and `scripts/ingest-osm-grocery.py`
-still exist and still work exactly as before, but their output
-(`src/data/pantries-plentiful.ts`, `src/data/grocery-osm.ts`) is no longer
+pattern") — `scripts/ingest-osm-grocery.py` still exists and still works
+exactly as before, but its output (`src/data/grocery-osm.ts`) is no longer
 read by the build. This is why venue data went unverified for four months
 (2026-05 to 2026-09): the only remaining path to correct a venue was a human
 editing it by hand in the admin panel (`/admin/places`).
 
 **The real refresh path (as of #133/#234's automated pipeline):**
 [`.github/workflows/refresh-proposals.yml`](.github/workflows/refresh-proposals.yml)
-runs weekly (and on manual dispatch), re-scrapes Plentiful and OSM, diffs
+runs weekly (and on manual dispatch), re-reads OSM and Care and Share, diffs
 the result against D1's current venues, and writes one `change_proposals`
 row per detected difference — including a link-health pass that flags dead
 outbound `url`s. A "date-only" proposal (the venue is still listed and
@@ -195,4 +194,4 @@ Care & Share Food Bank of Southern Colorado, and other source organizations.
 
 - Pueblo Food Project — primary stakeholder and PFP garden/landscape data
 - OpenStreetMap contributors — base tiles and grocery data
-- Plentiful — pantry and meal-site directory data
+- Plentiful — the first pantry and meal-site directory data (until December 2026)

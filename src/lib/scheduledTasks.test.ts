@@ -71,7 +71,6 @@ function fakeDb(opts: { throwOnPrepare?: boolean } = {}) {
         first: async () => ({ n: 0, oldest: null }),
         all: async () => ({
           results: [
-            { source: "plentiful", last: recentIso },
             { source: "osm", last: recentIso },
           ],
         }),

@@ -7,10 +7,12 @@
  * dispatch); safe to run locally too, see usage below.
  *
  * What this does, in order:
- *   1. Re-runs the two existing scraper scripts UNMODIFIED
- *      (scrape-plentiful.py, fetch-osm-grocery.py + ingest-osm-grocery.py)
- *      and reads their freshly-regenerated output.
- *   2. Loads the current D1 `venues` rows for each source_type.
+ *   1. Re-runs the OpenStreetMap scripts UNMODIFIED (fetch-osm-grocery.py +
+ *      ingest-osm-grocery.py) and reads their freshly-regenerated output.
+ *      Plentiful was a second source until it closed its public directory
+ *      (first seen 2026-12-28: every page redirects to its app's front page).
+ *      Its venues stay in D1; Care and Share and the website reader cover them.
+ *   2. Loads the current D1 `venues` rows for that source_type.
  *   3. Diffs them (scripts/refresh/diffEngine.ts — pure, unit-tested) into
  *      change_proposals drafts, applying the abnormal-drop and zero-record
  *      guardrails per source.
@@ -170,7 +172,7 @@ const DATABASE_NAMES = {
   remote: "pueblo-food-map-admin",
   staging: "pueblo-food-map-admin-staging",
 } as const;
-const LINK_HEALTH_DELAY_MS = 500; // politeness — same order of magnitude as scrape-plentiful.py's DETAIL_SLEEP
+const LINK_HEALTH_DELAY_MS = 500; // politeness
 
 // Invoke wrangler's own JS entrypoint via `"node"`, not `npx wrangler` or
 // `process.execPath` (which is Bun when this script runs under `bun`, and
@@ -186,8 +188,8 @@ const PYTHON_CMD = process.platform === "win32" ? "python" : "python3";
 type DbMode = keyof typeof DATABASE_NAMES;
 
 /**
- * `--only care_and_share` runs just the Care and Share reader (no Plentiful
- * or OSM scrape, no link-health pass). `--only website` runs just the venue
+ * `--only care_and_share` runs just the Care and Share reader (no OSM
+ * scrape, no link-health pass). `--only website` runs just the venue
  * website reader (scripts/refresh/website.ts) — the ONLY way it runs: it
  * needs Gemini through the server's Antigravity login, so the GitHub weekly
  * job (no --only) never touches it; the server's weekly timer
@@ -323,24 +325,12 @@ function runPython(scriptRelPath: string): void {
   execFileSync(PYTHON_CMD, [scriptRelPath], { cwd: REPO_ROOT, stdio: "inherit" });
 }
 
-/** Re-runs the Plentiful scraper and reads its freshly-regenerated TS module. */
-async function scrapePlentiful(): Promise<Venue[]> {
-  runPython("scripts/scrape-plentiful.py");
-  // Cache-busting query param: forces a fresh module evaluation even if
-  // this process somehow already touched this path (defensive — nothing
-  // else in this file imports it earlier, but a stale re-import here would
-  // be a silent, hard-to-notice correctness bug given the whole point of
-  // this pipeline is seeing what CHANGED).
-  const mod = (await import(`../src/data/pantries-plentiful.ts?t=${Date.now()}`)) as {
-    plentifulPantries: Venue[];
-  };
-  return mod.plentifulPantries;
-}
-
 /** Fetches fresh Overpass data, then re-runs the OSM ingest script UNMODIFIED, and reads its output. */
 async function scrapeOsm(): Promise<Venue[]> {
   runPython("scripts/fetch-osm-grocery.py");
   runPython("scripts/ingest-osm-grocery.py");
+  // Cache-busting query param: forces a fresh module evaluation, since a
+  // stale import here would silently hide what CHANGED.
   const mod = (await import(`../src/data/grocery-osm.ts?t=${Date.now()}`)) as { groceryOsmVenues: Venue[] };
   return mod.groceryOsmVenues;
 }
@@ -389,7 +379,7 @@ function humanApprovedKeys(dbMode: DbMode, source: typeof CAS_SOURCE | typeof WE
 async function main(): Promise<void> {
   const dbMode = parseDbMode(process.argv.slice(2));
   const { onlyCareAndShare, onlyWebsite, onlyBenefitLists, dryRun } = parseFlags(process.argv.slice(2));
-  // Every single-source mode skips the Plentiful/OSM scrapes and the link-health pass.
+  // Every single-source mode skips the OSM scrape and the link-health pass.
   const singleSource = onlyCareAndShare || onlyWebsite || onlyBenefitLists;
   const today = new Date().toISOString().slice(0, 10);
   // GitHub keeps run_id stable across a retried Action run (only
@@ -406,9 +396,9 @@ async function main(): Promise<void> {
     console.log("staging mode — writes to the dev.pueblofoodmap.com database, never production.");
   }
   if (dryRun) console.log("DRY RUN — reads only; nothing will be written.");
-  if (onlyCareAndShare) console.log("--only care_and_share — skipping the Plentiful/OSM scrapes and the link-health pass.");
-  if (onlyWebsite) console.log("--only website — the venue website reader only (no Plentiful/OSM/Care and Share, no link-health pass).");
-  if (onlyBenefitLists) console.log("--only snap_wic — the SNAP and WIC list checks only (no Plentiful/OSM/Care and Share, no link-health pass).");
+  if (onlyCareAndShare) console.log("--only care_and_share — skipping the OSM scrape and the link-health pass.");
+  if (onlyWebsite) console.log("--only website — the venue website reader only (no OSM/Care and Share, no link-health pass).");
+  if (onlyBenefitLists) console.log("--only snap_wic — the SNAP and WIC list checks only (no OSM/Care and Share, no link-health pass).");
 
   // Idempotency (§6.10d): a retried Action re-POSTing under the same
   // run_id must not duplicate a whole run's proposals.
@@ -419,12 +409,8 @@ async function main(): Promise<void> {
   }
 
   // ── 1 + 2: scrape, load current D1 state ──
-  const plentifulIncoming = singleSource ? [] : await scrapePlentiful();
-  const osmIncoming = singleSource ? [] : await scrapeOsm();
-  const currentByType: Record<RefreshSource, CurrentVenueRow[]> = {
-    plentiful: loadCurrentRows(dbMode, "plentiful"),
-    osm: loadCurrentRows(dbMode, "osm"),
-  };
+  const osmScraped = singleSource ? [] : await scrapeOsm();
+  let osmCurrentRows = loadCurrentRows(dbMode, "osm");
 
   const rejectedRows = d1Query<RejectedRow>(
     dbMode,
@@ -440,15 +426,10 @@ async function main(): Promise<void> {
     `SELECT id, source, target_venue_id FROM change_proposals WHERE status = 'pending' AND run_id != '${WEBSITE_FIXES_RUN_ID}'`,
   );
 
-  // ── 3: diff each source ──
-  const incomingByType: Record<RefreshSource, Venue[]> = {
-    plentiful: plentifulIncoming.filter(isValidIncomingRecord),
-    osm: osmIncoming.filter(isValidIncomingRecord),
-  };
-  for (const source of ["plentiful", "osm"] as const) {
-    const dropped = (source === "plentiful" ? plentifulIncoming.length : osmIncoming.length) - incomingByType[source].length;
-    if (dropped > 0) console.log(`  ${source}: dropped ${dropped} scraped record(s) that failed schema validation`);
-  }
+  // ── 3: diff OpenStreetMap ──
+  let osmIncoming = osmScraped.filter(isValidIncomingRecord);
+  const dropped = osmScraped.length - osmIncoming.length;
+  if (dropped > 0) console.log(`  osm: dropped ${dropped} scraped record(s) that failed schema validation`);
 
   // Migration 0016 (#543) — triage columns + venue_id_aliases. Probed rather
   // than assumed so a database that hasn't had it applied yet still gets a
@@ -485,34 +466,30 @@ async function main(): Promise<void> {
   // the same remove+add pair every run.
   if (schemaReady) {
     const aliases = d1Query<IdAliasRow>(dbMode, "SELECT source, upstream_id, venue_id FROM venue_id_aliases");
-    for (const source of ["plentiful", "osm"] as const) {
-      incomingByType[source] = applyIdAliases(source, incomingByType[source], aliases, new Set(currentByType[source].map((r) => r.id)));
-    }
+    osmIncoming = applyIdAliases("osm", osmIncoming, aliases, new Set(osmCurrentRows.map((r) => r.id)));
   }
 
   // Blessing boxes are live, not managed by this pipeline — strip them from
-  // both sides of every source's diff before it ever runs (see
-  // excludeBlessingBoxes's own header for why both sides matter).
-  for (const source of ["plentiful", "osm"] as const) {
-    const stripped = excludeBlessingBoxes(currentByType[source], incomingByType[source]);
-    currentByType[source] = stripped.currentRows;
-    incomingByType[source] = stripped.incoming;
-  }
+  // both sides of the diff before it ever runs (see excludeBlessingBoxes's
+  // own header for why both sides matter).
+  const stripped = excludeBlessingBoxes(osmCurrentRows, osmIncoming);
+  osmCurrentRows = stripped.currentRows;
+  osmIncoming = stripped.incoming;
 
   let allProposals: ProposalDraft[] = [];
   let anySourceAborted = false;
 
-  for (const source of singleSource ? ([] as const) : (["plentiful", "osm"] as const)) {
+  if (!singleSource) {
     const result = diffSource({
-      source,
-      currentRows: currentByType[source],
-      incoming: incomingByType[source],
+      source: "osm",
+      currentRows: osmCurrentRows,
+      incoming: osmIncoming,
       runId,
       today,
       rejectedKeys,
     });
     console.log(
-      `\n${source}: active=${result.activeCount} incoming=${incomingByType[source].length} ` +
+      `\nosm: active=${result.activeCount} incoming=${osmIncoming.length} ` +
         `proposals=${result.proposals.length} removalCandidates=${result.removalCandidateIds.length} ` +
         `anomaly=${result.anomaly} aborted=${result.aborted}`,
     );
@@ -812,8 +789,8 @@ async function main(): Promise<void> {
   const aiAutoApply = process.env.REFRESH_AI_AUTO_APPLY === "true";
   const triagePass = await runTriagePass({
     proposals: allProposals,
-    // C&S rows overlap the plentiful ones (same venue, any source_type); dedupe by id.
-    currentRows: [...new Map([...currentByType.plentiful, ...currentByType.osm, ...casCurrentRows, ...websiteCurrentRows, ...benefitCurrentRows].map((r) => [r.id, r])).values()],
+    // Care and Share rows are any source_type, so they can overlap the others; dedupe by id.
+    currentRows: [...new Map([...osmCurrentRows, ...casCurrentRows, ...websiteCurrentRows, ...benefitCurrentRows].map((r) => [r.id, r])).values()],
     session,
     rejectedKeys,
     today,
@@ -850,7 +827,7 @@ async function main(): Promise<void> {
         `UPDATE change_proposals SET status = 'superseded', reviewed_at = ${sqlText(now)} WHERE id = ${row.id} AND status = 'pending';`,
       );
     }
-    // Per-proposal write: a date-only osm/plentiful "still listed" result
+    // Per-proposal write: a date-only "still listed" result
     // records a fetch observation + an already-'approved' row (no venues
     // write — see this file's own header and scripts/refresh/proposalSql.ts);
     // every other proposal writes a plain pending row. buildProposalWriteStatements() is

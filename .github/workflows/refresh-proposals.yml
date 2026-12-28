@@ -1,13 +1,13 @@
 # Automated venue-refresh pipeline — fixes: venue data hadn't been
-# re-verified since 2026-05 because scripts/scrape-plentiful.py and
-# scripts/ingest-osm-grocery.py wrote committed .ts files
-# (src/data/pantries-plentiful.ts, src/data/grocery-osm.ts) that nothing in
+# re-verified since 2026-05 because the scrapers (scripts/ingest-osm-grocery.py
+# and, until its directory closed in 2026-12, one for Plentiful) wrote
+# committed .ts files (src/data/grocery-osm.ts) that nothing in
 # the app has read since the #237 D1 admin cutover — see README.md "Data
 # sources" and ARCHITECTURE.md "Data aggregator pattern" for the full
 # history. Only a human editing the admin form ever changed a live venue,
 # which is why nothing had moved in four months.
 #
-# This workflow re-runs those two scraper scripts UNMODIFIED (plus a new
+# This workflow re-runs the OpenStreetMap script UNMODIFIED (plus a new
 # Overpass fetcher, scripts/fetch-osm-grocery.py — ingest-osm-grocery.py has
 # never itself talked to Overpass, see that new file's own header), diffs
 # their output against the current Cloudflare D1 `venues` rows, and writes
@@ -41,10 +41,9 @@ name: Venue Data Refresh
 on:
   # Weekly, Monday 06:00 UTC. The cost of a run is review labour, not
   # money, and Jev triage + rename pairing (scripts/refresh/triage.ts) sort
-  # the queue so a weekly run doesn't mean a pile of clicking. Nominatim only
-  # geocodes genuinely new venues, which keeps the request volume polite.
+  # the queue so a weekly run doesn't mean a pile of clicking.
   # 06:00 UTC Monday is outside any US business day, so an admin never opens
-  # a queue the same run is still writing. One combined run for both sources
+  # a queue the same run is still writing. One combined run for every source
   # is the deliberate simplification over
   # docs/admin/cloudflare-native-admin-spec.md §6.2's per-source cadences.
   schedule:
@@ -70,10 +69,9 @@ jobs:
     name: Scrape, diff against D1, write change_proposals
     runs-on: ubuntu-latest
     # Generous relative to deploy's 15 min: this job makes O(100) polite,
-    # rate-limited outbound requests in sequence (Plentiful detail pages,
-    # Nominatim geocoding, the link-health pass) — scripts/scrape-plentiful.py's
-    # own DETAIL_SLEEP/GEOCODE_SLEEP and scripts/refresh-ingest.ts's
-    # LINK_HEALTH_DELAY_MS are deliberately slow, by design (politeness to
+    # rate-limited outbound requests in sequence (Overpass, Care and Share,
+    # the link-health pass) — scripts/refresh-ingest.ts's
+    # LINK_HEALTH_DELAY_MS is deliberately slow, by design (politeness to
     # third-party services this repo doesn't control), not a performance bug.
     timeout-minutes: 30
     env:
@@ -98,14 +96,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: bun install --frozen-lockfile
-      # scripts/scrape-plentiful.py's own header: "ERROR: beautifulsoup4 not
-      # installed. Run: pip install beautifulsoup4" — no requirements.txt
-      # exists in this repo (checked; not adding one for a single dep two
-      # scripts need, ponytail rung 6). Pinned to an exact version this
-      # scraper has actually been run against (fix: an unpinned `pip
-      # install` fetches whatever's newest inside a job holding a live
-      # Cloudflare D1-write credential — see the file-header WHY, #403).
-      - run: pip install beautifulsoup4==4.14.3
       # --db-mode remote is REAL — this writes to PRODUCTION D1
       # (pueblo-food-map-admin). The other two modes exist for humans, not
       # this workflow: `local` targets Miniflare's on-disk SQLite, and

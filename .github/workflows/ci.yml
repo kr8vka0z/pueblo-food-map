@@ -105,9 +105,8 @@ jobs:
       # Production-dependency CVEs are gated by the required "Dependency CVE
       # Audit" job (weekly-security-audit.yml), not repeated here.
 
-      # The Python scrapers' offline self-tests (Plentiful hours parser
-      # fixtures, Overpass partial-result guard). No network: the self-check
-      # reads scripts/fixtures/plentiful/*.html and the unittest mocks Overpass.
+      # The Python scraper's offline self-test (Overpass partial-result
+      # guard). No network: the unittest mocks Overpass.
       # Skipped for a data-only publish PR like the other code checks.
       - name: Set up Python (scraper self-tests)
         if: needs.detect.outputs.data_only != 'true'
@@ -117,10 +116,7 @@ jobs:
 
       - name: Scraper self-tests (Python, offline)
         if: needs.detect.outputs.data_only != 'true'
-        # Same exact pin as refresh-proposals.yml, the version the scraper runs against.
-        run: |
-          pip install beautifulsoup4==4.14.3
-          python3 scripts/scrape-plentiful.py --self-check && python3 scripts/test_fetch_osm_grocery.py
+        run: python3 scripts/test_fetch_osm_grocery.py
 
   test:
     name: Test (shard ${{ matrix.shard }}/4)

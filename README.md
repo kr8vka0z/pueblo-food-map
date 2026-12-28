@@ -69,9 +69,9 @@ src/
   data/            Static venue data (committed TypeScript modules)
     venues.ts        Public venue list — single import for all components
     published-venues.ts  Snapshot of D1 venues, written by admin Publish (do not edit by hand)
-    grocery-osm.ts, pantries-plentiful.ts
-                     Scraper source arrays — not read by the public map since
-                     the #237 D1 cutover (tests, refresh diff)
+    grocery-osm.ts   Scraper output — not read by the public map since the
+                     #237 D1 cutover (tests, refresh diff)
+    pantries-plentiful.ts  Frozen copy of a retired source (tests only)
     pueblo-bbox.ts   Pueblo County geographic constants
   lib/             Shared utilities (i18n, hours, favorites, distance, etc.)
   types/

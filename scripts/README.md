@@ -2,7 +2,7 @@
 
 Every script's own header comment is the primary source of truth (what it
 reads, what it writes, why it exists) — this file is the map between them:
-run order, what's automated vs. by-hand, and the shared dependency pin.
+run order and what's automated vs. by-hand.
 Deeper operational detail lives in [`AGENTS.md`](../AGENTS.md): the
 "Automated venue-refresh pipeline" section (guardrails, chunked writes) and
 the secrets table in [`docs/agents/secrets.md`](../docs/agents/secrets.md) (credentials). Local runs are below;
@@ -23,7 +23,7 @@ the named script UNMODIFIED:
 | 1b | `ingest-osm-grocery.py` | `data/raw/pueblo-grocery.json` + `public/data/pueblo-county-boundary.geojson` | `src/data/grocery-osm.ts` |
 | 1c | `refresh/careAndShare.ts` (inside `refresh-ingest.ts`) | Care and Share's Find Food map API (`api.accessfood.org`, live HTTP, one request every 3.5 s) | nothing on disk in the repo; a contact-free cache in a temp dir per run |
 | — | `refresh/website.ts` | Not in this workflow: the server's weekly timer runs it (see "Venue website reader" below) | — |
-| 2 | `refresh-ingest.ts` itself | current D1 `venues` rows + the freshly-regenerated files above | `change_proposals` rows (one exception: a pure "date-only" proposal auto-applies to `venues.last_verified`) |
+| 2 | `refresh-ingest.ts` itself | current D1 `venues` rows + the freshly-regenerated files above | `change_proposals` rows (a pure "date-only" proposal needs no review: it is recorded as already approved, plus a `listed` row in `venue_observations`) |
 
 Step 2's diff/guardrail/link-health logic isn't inline in `refresh-ingest.ts`
 — it's the pure, unit-tested modules in `scripts/refresh/` (`diffEngine.ts`,

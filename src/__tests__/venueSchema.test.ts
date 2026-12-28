@@ -221,6 +221,11 @@ describe("buildVenueJsonLd — #704 enrichment", () => {
     expect(ld["sameAs"]).toEqual(["https://example.com/a-url-no-published-venue-shares"]);
   });
 
+  test("sameAs never points at Plentiful's closed directory", () => {
+    const old = { ...grocery, url: "https://directory.plentiful.org/colorado/pueblo/a-page-no-venue-shares" };
+    expect("sameAs" in buildVenueJsonLd(old)).toBe(false);
+  });
+
   test("sameAs is omitted when the venue has no url", () => {
     const withoutUrl = { ...grocery, url: undefined };
     const ld = buildVenueJsonLd(withoutUrl);
@@ -248,7 +253,7 @@ describe("buildVenueJsonLd — #704 enrichment", () => {
   test("sameAs is present when the venue's url is unique among published venues", () => {
     const urlCounts = new Map<string, number>();
     for (const v of venues) if (v.url) urlCounts.set(v.url, (urlCounts.get(v.url) ?? 0) + 1);
-    const uniqueUrlVenue = venues.find((v) => v.url && urlCounts.get(v.url) === 1);
+    const uniqueUrlVenue = venues.find((v) => v.url && urlCounts.get(v.url) === 1 && !v.url.includes("plentiful.org"));
     expect(uniqueUrlVenue).toBeDefined();
     expect(buildVenueJsonLd(uniqueUrlVenue!)["sameAs"]).toEqual([uniqueUrlVenue!.url]);
   });

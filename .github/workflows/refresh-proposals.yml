@@ -12,9 +12,9 @@
 # never itself talked to Overpass, see that new file's own header), diffs
 # their output against the current Cloudflare D1 `venues` rows, and writes
 # ONE `change_proposals` row per detected difference — with exactly ONE
-# bounded exception (Kyle, 2026-09-15): a "date-only" proposal (a pure
-# last_verified freshness confirmation, no other field changed) auto-applies
-# straight to `venues.last_verified` instead of waiting on a human click —
+# bounded exception (Kyle, 2026-09-15): a "date-only" proposal (still
+# listed, no other field changed) is recorded as already approved, plus a
+# `listed` row in `venue_observations`, instead of waiting on a human click —
 # see scripts/refresh-ingest.ts's file header and scripts/refresh/proposalSql.ts
 # for the exact scope. Every other proposal shape still only ever writes a
 # `change_proposals` row (a second, Jev-gated lane exists behind
@@ -25,8 +25,7 @@
 #
 # A human approves every REAL change proposal in the admin review queue
 # (/admin/places?show=review, docs/admin/cloudflare-native-admin-spec.md
-# §6.6) — a date-only bump is the one exception (it lands in the admin's
-# venue list immediately, and on the public map on the next Publish click);
+# §6.6) — a date-only result is the one exception (it changes no venue);
 # every other proposal this workflow writes waits there until an admin acts.
 #
 # Credentials: this job has its OWN CLOUDFLARE_D1_TOKEN secret (D1 Write
@@ -111,7 +110,7 @@ jobs:
         # job-level timeout alone would only mark the run cancelled.
         timeout-minutes: 25
         env:
-          # TypeSafe Jev triage (#543), scoped to this one step so npm/pip
+          # TypeSafe Jev triage (#543), scoped to this one step so package
           # install scripts never see it. Optional: unset or failing =
           # proposals are written untriaged, never a failed run.
           JEV_API_KEY: ${{ secrets.JEV_API_KEY }}

@@ -139,7 +139,7 @@ Data layer (static TS modules, no API calls at render time)
   └── src/data/venues.ts          (public venue list — see "Data aggregator" below)
   └── src/data/published-venues.ts    (D1 snapshot written by admin Publish)
   └── src/data/grocery-osm.ts, pantries-plentiful.ts
-        (scraper source arrays; not read by the public map since the #237 cutover)
+        (scraper output and a frozen retired source; not read by the public map since the #237 cutover)
   └── src/types/venue.ts          (canonical Venue type)
 
 Lib (selected)

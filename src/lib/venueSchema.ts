@@ -159,8 +159,9 @@ export function buildVenueJsonLd(
     result["telephone"] = venue.phone;
   }
 
-  // Only emit `sameAs` when the URL uniquely belongs to this venue (see URL_COUNTS).
-  if (venue.url && (URL_COUNTS.get(venue.url) ?? 0) <= 1) {
+  // Only emit `sameAs` when the URL uniquely belongs to this venue (see URL_COUNTS)
+  // and isn't a page of Plentiful's closed directory (they all redirect to its app).
+  if (venue.url && (URL_COUNTS.get(venue.url) ?? 0) <= 1 && !venue.url.startsWith("https://directory.plentiful.org/")) {
     result["sameAs"] = [venue.url];
   }
 

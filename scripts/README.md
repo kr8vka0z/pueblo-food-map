@@ -2,7 +2,7 @@
 
 Every script's own header comment is the primary source of truth (what it
 reads, what it writes, why it exists) — this file is the map between them:
-run order, what's automated vs. by-hand, and the shared dependency pin.
+run order and what's automated vs. by-hand.
 Deeper operational detail lives in [`AGENTS.md`](../AGENTS.md): the
 "Automated venue-refresh pipeline" section (guardrails, chunked writes) and
 the secrets table in [`docs/agents/secrets.md`](../docs/agents/secrets.md) (credentials). Local runs are below;
@@ -19,12 +19,11 @@ the named script UNMODIFIED:
 
 | Step | Script | Reads | Writes |
 |---|---|---|---|
-| 1a | `scrape-plentiful.py` | `directory.plentiful.org/colorado/pueblo` (live HTTP) | `data/raw/pueblo-pantries.json`, `src/data/pantries-plentiful.ts` |
-| 1b | `fetch-osm-grocery.py` | Overpass API (live HTTP) | `data/raw/pueblo-grocery.json` |
-| 1c | `ingest-osm-grocery.py` | `data/raw/pueblo-grocery.json` + `public/data/pueblo-county-boundary.geojson` | `src/data/grocery-osm.ts` |
-| 1d | `refresh/careAndShare.ts` (inside `refresh-ingest.ts`) | Care and Share's Find Food map API (`api.accessfood.org`, live HTTP, one request every 3.5 s) | nothing on disk in the repo; a contact-free cache in a temp dir per run |
+| 1a | `fetch-osm-grocery.py` | Overpass API (live HTTP) | `data/raw/pueblo-grocery.json` |
+| 1b | `ingest-osm-grocery.py` | `data/raw/pueblo-grocery.json` + `public/data/pueblo-county-boundary.geojson` | `src/data/grocery-osm.ts` |
+| 1c | `refresh/careAndShare.ts` (inside `refresh-ingest.ts`) | Care and Share's Find Food map API (`api.accessfood.org`, live HTTP, one request every 3.5 s) | nothing on disk in the repo; a contact-free cache in a temp dir per run |
 | — | `refresh/website.ts` | Not in this workflow: the server's weekly timer runs it (see "Venue website reader" below) | — |
-| 2 | `refresh-ingest.ts` itself | current D1 `venues` rows + the freshly-regenerated files above | `change_proposals` rows (one exception: a pure "date-only" proposal auto-applies to `venues.last_verified`) |
+| 2 | `refresh-ingest.ts` itself | current D1 `venues` rows + the freshly-regenerated files above | `change_proposals` rows (a pure "date-only" proposal needs no review: it is recorded as already approved, plus a `listed` row in `venue_observations`) |
 
 Step 2's diff/guardrail/link-health logic isn't inline in `refresh-ingest.ts`
 — it's the pure, unit-tested modules in `scripts/refresh/` (`diffEngine.ts`,
@@ -95,20 +94,15 @@ header, and AGENTS.md's "Automated venue-refresh pipeline" bullet on
 
 ### Dependencies
 
-- **Python:** `python3` + `beautifulsoup4==4.14.3` — pinned to match what
-  `refresh-proposals.yml` installs (`pip install beautifulsoup4==4.14.3`).
-  No `requirements.txt` for this one dependency (ponytail rung 2/3, per
-  `scrape-plentiful.py`'s own note) — install it by hand before running
-  `scrape-plentiful.py` or the ingest pair locally.
+- **Python:** `python3`, standard library only.
 - **Bun / Node:** `bun` (1.5.0, runs TypeScript scripts directly; `bun install --frozen-lockfile` first; Node 22 is still required for `wrangler`).
 
-### Self-checks (no network, run after touching the parsers)
+### Self-check (no network, run after touching the Overpass fetch)
 
-`ci.yml` runs both on every PR; run them locally before pushing a parser change.
+`ci.yml` runs it on every PR.
 
 ```
-python3 scripts/scrape-plentiful.py --self-check   # hours-card parser, fixture-based
-python3 scripts/test_fetch_osm_grocery.py           # Overpass partial-result guard
+python3 scripts/test_fetch_osm_grocery.py   # Overpass partial-result guard
 ```
 
 ## Data pipeline — by hand only, never run in CI

@@ -40,6 +40,8 @@ import {
 // (#722). Re-exported so the refresh scripts and their tests keep one import.
 export { currentFieldValue, valuesEqual, type CurrentVenueRow } from "@/lib/venueFieldCompare";
 
+// "plentiful" is retired (its directory closed, 2026-12): nothing scrapes it any more, but
+// its past proposals and rejections are still in D1 and read under this name.
 export type RefreshSource = "osm" | "plentiful";
 // care_and_share (Venue Data Rebuild step 2) proposes against our venues of
 // any source_type, so it is a ProposalSource but not a RefreshSource (it is
@@ -243,9 +245,9 @@ function isEmptyFieldValue(v: unknown): boolean {
  * turn a populated value into an empty one, so a "cleared" proposal for
  * these must never be auto-generated from a diff alone.
  *
- * `plentiful`: scrape-plentiful.py swallows a detail-page HTTP error and
- * emits `hours_weekly=None`; its card-parse heuristic can emit `phone=""`
- * when the card layout doesn't match. Either turns one transient upstream
+ * `plentiful` (retired source): its scraper swallowed a detail-page HTTP error
+ * and emitted `hours_weekly=None`; its card-parse heuristic could emit `phone=""`
+ * when the card layout didn't match. Either turns one transient upstream
  * 5xx into a proposal to erase real hours a person needs to know when to
  * show up, or a real contact number — worse than doing nothing.
  * `hours_irregular` (#400) comes out of the same detail-page parse as

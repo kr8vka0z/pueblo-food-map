@@ -45,15 +45,15 @@ export async function checkPendingAge(db: D1Database, now: Date = new Date()): P
   return { shouldAlert: count > 0, count, oldestCreatedAt: oldest, oldestAgeDays };
 }
 
-const REFRESH_ALERT_SOURCES = ["plentiful", "osm", "care_and_share", "website", "usda_snap", "cdphe_wic"] as const;
+const REFRESH_ALERT_SOURCES = ["osm", "care_and_share", "website", "usda_snap", "cdphe_wic"] as const;
 /** Sources that alert even with zero rows ever written; newer sources opt in once they write their first row. */
-const NEVER_RUN_ALERT_SOURCES: ReadonlySet<string> = new Set(["plentiful", "osm"]);
+const NEVER_RUN_ALERT_SOURCES: ReadonlySet<string> = new Set(["osm"]);
 export type RefreshAlertSource = (typeof REFRESH_ALERT_SOURCES)[number];
 const MONTHLY_SOURCES: ReadonlySet<string> = new Set(["usda_snap", "cdphe_wic"]);
 
 /** Hardcoded IN-list for compile-time source set (ponytail: simpler than dynamic placeholder building). */
 export const SOURCE_STALENESS_SQL =
-  "SELECT source, MAX(created_at) AS last FROM change_proposals WHERE source IN ('plentiful','osm','care_and_share','website','usda_snap','cdphe_wic') GROUP BY source";
+  "SELECT source, MAX(created_at) AS last FROM change_proposals WHERE source IN ('osm','care_and_share','website','usda_snap','cdphe_wic') GROUP BY source";
 
 export interface SourceStalenessCheck {
   source: RefreshAlertSource;

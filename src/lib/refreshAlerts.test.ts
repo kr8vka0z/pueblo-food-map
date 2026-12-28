@@ -74,7 +74,7 @@ function fakeDbAll(results: Array<{ source: string; last: string | null }>): D1D
 
 describe("checkSourceStaleness", () => {
   test("a source with no change_proposals row at all -> alerts (never run)", async () => {
-    const db = fakeDbAll([{ source: "plentiful", last: "2026-09-01T00:00:00.000Z" }]); // osm missing entirely
+    const db = fakeDbAll([{ source: "care_and_share", last: "2026-09-01T00:00:00.000Z" }]); // osm missing entirely
     const results = await checkSourceStaleness(db, NOW);
     const osm = results.find((r) => r.source === "osm")!;
     expect(osm.shouldAlert).toBe(true);
@@ -85,7 +85,7 @@ describe("checkSourceStaleness", () => {
   test("39 days since the last run -> inside the threshold, no alert", async () => {
     const last = new Date(NOW.getTime() - 39 * 24 * 60 * 60 * 1000).toISOString();
     const db = fakeDbAll([
-      { source: "plentiful", last },
+      { source: "care_and_share", last },
       { source: "osm", last },
     ]);
     const results = await checkSourceStaleness(db, NOW);
@@ -95,12 +95,12 @@ describe("checkSourceStaleness", () => {
   test("41 days since the last run -> past the threshold, alerts", async () => {
     const last = new Date(NOW.getTime() - 41 * 24 * 60 * 60 * 1000).toISOString();
     const db = fakeDbAll([
-      { source: "plentiful", last },
+      { source: "care_and_share", last },
       { source: "osm", last },
     ]);
     const results = await checkSourceStaleness(db, NOW);
     expect(results.every((r) => r.shouldAlert === true)).toBe(true);
-    expect(results.find((r) => r.source === "plentiful")!.daysSinceLastRun).toBe(41);
+    expect(results.find((r) => r.source === "osm")!.daysSinceLastRun).toBe(41);
   });
 
   test(`STALENESS_ALERT_DAYS is 40`, () => {
@@ -116,7 +116,6 @@ function fakeDbCombined(opts: {
 }): D1Database {
   const pendingAge = opts.pendingAge ?? { n: 0, oldest: null };
   const staleness = opts.staleness ?? [
-    { source: "plentiful", last: NOW.toISOString() },
     { source: "osm", last: NOW.toISOString() },
   ];
   return {
@@ -172,7 +171,7 @@ describe("runRefreshAlertsCheck", () => {
     const last = new Date(NOW.getTime() - 41 * 86_400_000).toISOString();
     const db = fakeDbCombined({
       staleness: [
-        { source: "plentiful", last },
+        { source: "care_and_share", last },
         { source: "osm", last },
       ],
     });
@@ -181,7 +180,7 @@ describe("runRefreshAlertsCheck", () => {
 
     const result = await runRefreshAlertsCheck(db, "test-key", NOW);
 
-    expect(result.staleSourcesAlerted.sort()).toEqual(["osm", "plentiful"]);
+    expect(result.staleSourcesAlerted.sort()).toEqual(["care_and_share", "osm"]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -189,6 +188,17 @@ describe("runRefreshAlertsCheck", () => {
     const db = fakeDbCombined({ pendingAge: { n: 1, oldest: new Date(NOW.getTime() - 20 * 86_400_000).toISOString() } });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("bad", { status: 500 })));
     await expect(runRefreshAlertsCheck(db, "test-key", NOW)).rejects.toThrow(/Resend API error/);
+  });
+});
+
+describe("checkSourceStaleness — retired Plentiful source", () => {
+  test("an old plentiful row never alerts (its directory closed 2026-12, nothing scrapes it)", async () => {
+    const db = fakeDbAll([
+      { source: "plentiful", last: "2026-12-21T00:00:00.000Z" },
+      { source: "osm", last: NOW.toISOString() },
+    ]);
+    const results = await checkSourceStaleness(db, new Date("2027-12-21T00:00:00.000Z"));
+    expect(results.map((r) => r.source)).toEqual(["osm"]);
   });
 });
 
@@ -203,7 +213,6 @@ describe("checkSourceStaleness — Care and Share (Venue Data Rebuild step 2)", 
   test("care_and_share that has never run does not alert (the job's own red run covers a first-run failure)", async () => {
     const recent = NOW.toISOString();
     const db = fakeDbAll([
-      { source: "plentiful", last: recent },
       { source: "osm", last: recent },
     ]);
     const results = await checkSourceStaleness(db, NOW);

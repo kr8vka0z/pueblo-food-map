@@ -1,5 +1,5 @@
-// Auto-generated from data/raw/pueblo-pantries.json by scripts/scrape-plentiful.py.
-// Do not edit by hand — re-run the script and commit the diff.
+// Frozen: generated from data/raw/pueblo-pantries.json by a scraper that was
+// deleted when Plentiful closed this directory (2026-12). Only tests import it.
 //
 // Source:  https://directory.plentiful.org/colorado/pueblo
 // Scraped: 2026-05-14

@@ -346,9 +346,9 @@ Every hex here is copied from `@theme`. Ratios are measured against the real bac
 
 **Sage is everything you can press.** Every link, focus ring, selected state and filled button. Never blue.
 
-- `sage-50` `#EAF0EC`: the Plentiful link fill, the good-news tag, What to bring, the sponsored band, the row the arrow keys reach in search results.
+- `sage-50` `#EAF0EC`: the good-news tag, What to bring, the sponsored band, the row the arrow keys reach in search results.
 - `sage-100` `#D1DDD3`: SNAP and WIC badges, calm admin tags, the sponsor card, and **the hover fill** on anything you can point at that isn't a filled button (R1). Words on it stay ink 500 or darker (ink 500 4.9 to 1, ink 700 10 to 1, navy 13 to 1); ink 400 is 4.2 to 1 and is never words on it.
-- `sage-500` `#4A8466`: the keyboard ring, the selected pin ring, today's line in the hours, the Plentiful link's edge. 4.2 to 1 on bone 50, 4.4 on white: an edge color only, never words, and never a fill behind words (`npm run lint` refuses `bg-[var(--color-sage-500)]` outside the two non-text marks).
+- `sage-500` `#4A8466`: the keyboard ring, the selected pin ring, today's line in the hours. 4.2 to 1 on bone 50, 4.4 on white: an edge color only, never words, and never a fill behind words (`npm run lint` refuses `bg-[var(--color-sage-500)]` outside the two non-text marks).
 - `sage-600` `#2C5F4F` (`primary`): the main color. Filled buttons (bone 50 words 7.0 to 1, white 7.4 to 1), Walk, the switch that's on, link hovers.
 - `sage-700` `#1F4639`: link and phone words, SNAP and WIC words, a filled button under the pointer (bone 50 words 10 to 1).
 
@@ -456,7 +456,7 @@ Rounder as things get bigger. Use one of the five tokens; never a new size.
 | Token | Size | Where |
 |---|---|---|
 | `radius-sm` | 6 | The map's hover tip, SNAP and WIC badges, the event pin's label, the Call label on a computer |
-| `radius-md` | 10 | The most used: text boxes, buttons, the Plentiful link, error boxes, the event strip |
+| `radius-md` | 10 | The most used: text boxes, buttons, error boxes, the event strip |
 | `radius-lg` | 14 | Cards, popovers, the Donate card, the location help card, the Not found card, the computer side panel, admin cards |
 | `radius-xl` | 20 | The top corners of the phone sheet and the steps sheet |
 | `radius-full` | fully round | The search bar, the bottom bar, pills, badges, round icon buttons; every admin tag, filter chip and slider |
@@ -494,8 +494,8 @@ These five rulings apply to the whole site. All five are live on the public site
 
 `src/components/VenueCardBody.tsx`, shown inside `src/components/BottomSheet.tsx` (phone) and `src/components/DesktopVenueWindow.tsx` (computer, variant "panel"); `src/components/HoursList.tsx`, `src/components/DirectionButtons.tsx`, `src/components/ReportVenueButton.tsx`.
 
-- **Status:** Live as is. R1 to R4 are in: the card starts with the action row (`src/components/VenueActionRow.tsx`), the category is the colored label (`src/components/CategoryLabel.tsx`), the phone number is the Call button (its `tel:` link and `CALL_CLICKED` tracking moved there; no CONTACT section), and on a computer the × ends the action row. The Plentiful line stays for Plentiful places.
-- **For:** everything about one place, in the order people need it: the action row, the name, the category label, the Event here line, the operator, how far and whether it's open, notes, Walk, Bus and Drive, then the address, Accepts SNAP and WIC badges, the week's hours, the Plentiful link and Report an issue with this place. The same body on the phone and the computer.
+- **Status:** Live as is. R1 to R4 are in: the card starts with the action row (`src/components/VenueActionRow.tsx`), the category is the colored label (`src/components/CategoryLabel.tsx`), the phone number is the Call button (its `tel:` link and `CALL_CLICKED` tracking moved there; no CONTACT section), and on a computer the × ends the action row. The See on Plentiful line went when Plentiful closed its public directory (December 2026).
+- **For:** everything about one place, in the order people need it: the action row, the name, the category label, the Event here line, the operator, how far and whether it's open, notes, Walk, Bus and Drive, then the address, Accepts SNAP and WIC badges, the week's hours and Report an issue with this place. The same body on the phone and the computer.
 - **Use something else when:** it's a blessing box (Box card), an event (Event card), or several places (the list).
 - **States:** hours line Open now · Closes 6pm, Opens at 2pm, Closed today, or Hours unknown with its own icon (`circle-question-mark`), so no hours is never read as open. On the phone, everything below the direction buttons starts below the screen edge with its top showing.
 - **Sizes:** phone: 24 pixels in from the sides (`px-5`, the trap) and no top padding: the action row's tap boxes meet the grab bar's, 12 between blocks, name Fraunces 20, the rest 14 (labels 11, operator line 12). Every control taps at 48. Computer: 16 padding, words 12, labels 10, icons a size smaller, notes in full.
@@ -931,7 +931,7 @@ These five rulings apply to the whole site. All five are live on the public site
 | Event links | `calendar-plus` (Add to calendar), `ticket`, `clipboard-check` (Sign up), `circle-check` (RSVP), `hand-helping` (Volunteer), `heart` (Donate), `eye` (Preview) |
 | Menu lines | `map-pin-plus` (Suggest), `message-square` (Feedback), `message-square-text` (Text a number), `info` (About), `rotate-ccw-clock` (Box activity), `compass` (How to use the map), `rotate-ccw` (Welcome screen), `lightbulb` (Roadmap), `hand-helping` (Food help programs) |
 
-Eight icons are flagged as one icon with two meanings or two icons for one: the star (saved, and events in orange), `map-pin` (a place, your own location, the arrive step), `hand-helping` (Help and Volunteer), `calendar-plus` (Add to calendar and Share an event), Website drawn two ways (`external-link` on Resources, `globe` on the place card's action row and on events; the place card's See on Plentiful line keeps `external-link` as "opens another site"), and two near twins (`message-square` and `message-square-text`; `circle-check` and `check`). Listed for the owner, not changed.
+Eight icons are flagged as one icon with two meanings or two icons for one: the star (saved, and events in orange), `map-pin` (a place, your own location, the arrive step), `hand-helping` (Help and Volunteer), `calendar-plus` (Add to calendar and Share an event), Website drawn two ways (`external-link` on Resources, `globe` on the place card's action row and on events), and two near twins (`message-square` and `message-square-text`; `circle-check` and `check`). Listed for the owner, not changed.
 
 **Sizes in use today:** 11, 12, 13, 14 (the most used), 15, 16, 18, 20, 24, 28 and 32 pixels; map pins have their own scale (28 and 36 places, 44 and 52 events). A proposed set of five (14, 16, 20, 24, 28) is on the Icons page, waiting on the owner; it is not a rule yet. Write an icon size as a number (`size={20}`), never a size class: `size-5` and `size-6` are 24 and 32 here.
 

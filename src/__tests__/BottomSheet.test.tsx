@@ -229,29 +229,16 @@ describe("BottomSheet — close button", () => {
   });
 });
 
-describe("BottomSheet — Plentiful link (#128)", () => {
-  test("shows the Plentiful link (new tab) for Plentiful-sourced venues when expanded", async () => {
+describe("BottomSheet — retired Plentiful directory", () => {
+  test("a venue whose only url is a directory.plentiful.org page links nowhere on Plentiful", async () => {
     const user = userEvent.setup();
     const venue = makeVenue({
       source: "directory.plentiful.org/colorado/pueblo",
       url: "https://directory.plentiful.org/colorado/pueblo/test-pantry",
     });
     render(<BottomSheet venue={venue} onClose={() => {}} />);
-    // Collapsed: the detail section (and this link inside it) is always
-    // mounted now (#666) — the grab bar's own aria-expanded is the signal.
-    expect(screen.getByRole("button", { name: /show details/i }).getAttribute("aria-expanded")).toBe("false");
     await user.click(screen.getByRole("button", { name: /show details/i }));
-    const link = screen.getByRole("link", { name: /on Plentiful/i }) as HTMLAnchorElement;
-    expect(link.href).toContain("directory.plentiful.org");
-    expect(link.target).toBe("_blank");
-  });
-
-  test("no Plentiful link for non-Plentiful venues", async () => {
-    const user = userEvent.setup();
-    const venue = makeVenue({ source: "OpenStreetMap", url: "https://example.com/x" });
-    render(<BottomSheet venue={venue} onClose={() => {}} />);
-    await user.click(screen.getByRole("button", { name: /show details/i }));
-    expect(screen.queryByRole("link", { name: /on Plentiful/i })).toBeNull();
+    expect(document.querySelector('a[href*="plentiful"]')).toBeNull();
   });
 });
 
@@ -386,14 +373,5 @@ describe("BottomSheet — analytics", () => {
     await user.click(screen.getByRole("button", { name: /show details/i }));
     await user.click(screen.getByRole("link", { name: /555-0122/ }));
     expect(track).toHaveBeenCalledWith(EVENTS.CALL_CLICKED, { venueId: venue.id, surface: "map" });
-  });
-
-  test("clicking the Plentiful website link fires website_clicked", async () => {
-    const user = userEvent.setup();
-    const venue = makeVenue({ source: "plentiful", url: "https://example.com/pantry" });
-    render(<BottomSheet venue={venue} onClose={() => {}} />);
-    await user.click(screen.getByRole("button", { name: /show details/i }));
-    await user.click(screen.getByRole("link", { name: /plentiful/i }));
-    expect(track).toHaveBeenCalledWith(EVENTS.WEBSITE_CLICKED, { venueId: venue.id, surface: "map" });
   });
 });

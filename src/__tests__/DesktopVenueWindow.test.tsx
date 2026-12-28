@@ -232,7 +232,7 @@ describe("DesktopVenueWindow — blessing box card (card-polish follow-up, 2026-
     expect(screen.getByText("Please knock if the gate is closed.")).toBeDefined();
   });
 
-  test("ordinary-venue-only sections (address, hours table, phone, Plentiful link, report) never render for a box", async () => {
+  test("ordinary-venue-only sections (address, hours table, phone, report) never render for a box", async () => {
     render(
       <DesktopVenueWindow
         venue={makeBoxVenue({ phone: "(719) 555-0199", address: "999 Should Not Show St" })}
@@ -315,13 +315,5 @@ describe("DesktopVenueWindow — analytics", () => {
     renderWindow({ venue });
     await user.click(screen.getByRole("link", { name: /555-0164/ }));
     expect(track).toHaveBeenCalledWith(EVENTS.CALL_CLICKED, { venueId: venue.id, surface: "map" });
-  });
-
-  test("clicking the Plentiful website link fires website_clicked", async () => {
-    const user = userEvent.setup();
-    const venue = makeVenue({ source: "plentiful", url: "https://example.com/pantry" });
-    renderWindow({ venue });
-    await user.click(screen.getByRole("link", { name: /plentiful/i }));
-    expect(track).toHaveBeenCalledWith(EVENTS.WEBSITE_CLICKED, { venueId: venue.id, surface: "map" });
   });
 });

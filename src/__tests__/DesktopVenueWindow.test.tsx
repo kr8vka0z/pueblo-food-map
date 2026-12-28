@@ -232,7 +232,7 @@ describe("DesktopVenueWindow — blessing box card (card-polish follow-up, 2026-
     expect(screen.getByText("Please knock if the gate is closed.")).toBeDefined();
   });
 
-  test("ordinary-venue-only sections (address, hours table, phone, Plentiful link, report) never render for a box", async () => {
+  test("ordinary-venue-only sections (address, hours table, phone, report) never render for a box", async () => {
     render(
       <DesktopVenueWindow
         venue={makeBoxVenue({ phone: "(719) 555-0199", address: "999 Should Not Show St" })}

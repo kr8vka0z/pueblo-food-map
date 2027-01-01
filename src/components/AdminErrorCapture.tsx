@@ -20,6 +20,7 @@
 
 import { useEffect } from "react";
 import { scrubErrorText } from "@/lib/errorScrub";
+import { loadPostHog } from "@/lib/posthogLoader";
 import { mapStrings } from "@/lib/posthogScrub";
 import { SITE_VERSION } from "@/lib/siteVersion";
 import { forgetPostHog, isTrackingAllowed, subscribeConsentChange } from "@/lib/consent";
@@ -103,8 +104,8 @@ export default function AdminErrorCapture({ token }: { token?: string }) {
         adminInstance.set_config?.({ opt_out_capturing_by_default: false, disable_persistence: true });
         return;
       }
-      void import("posthog-js").then(({ default: posthog }) => {
-        if (cancelled || started || !isTrackingAllowed()) return;
+      void loadPostHog().then((posthog) => {
+        if (!posthog || cancelled || started || !isTrackingAllowed()) return;
         started = true;
         const instance = posthog.init(
           key,

@@ -38,12 +38,14 @@ export function ingestTarget(pathname: string, search = ""): string | null {
 
 /**
  * The only incoming headers the relay passes on to PostHog (#858): the body's
- * type and compression, content negotiation, and the browser's User-Agent.
+ * type and compression, content negotiation, the browser's User-Agent, and
+ * If-None-Match, so a phone that already has the hosted SDK gets a 304 instead
+ * of downloading it again (#1036).
  * Everything else is dropped, in particular the site's sign-in cookie,
  * Authorization, Referer and any client-sent X-Forwarded-For or CF-* header.
  * ingestRequest then adds Origin and X-Forwarded-For itself (#919).
  */
-const FORWARDED_HEADERS = ["content-type", "content-encoding", "accept", "accept-encoding", "user-agent"];
+const FORWARDED_HEADERS = ["content-type", "content-encoding", "accept", "accept-encoding", "if-none-match", "user-agent"];
 
 /**
  * Builds the request sent to PostHog: same method and body as `request`, at

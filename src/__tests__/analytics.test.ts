@@ -28,6 +28,9 @@ vi.mock("posthog-js", () => ({
   default: mockPostHog,
 }));
 
+// The hosted script can't load in jsdom; hand over the mock above instead.
+vi.mock("@/lib/posthogLoader", () => ({ loadPostHog: async () => (await import("posthog-js")).default }));
+
 import {
   track,
   initAnalytics,

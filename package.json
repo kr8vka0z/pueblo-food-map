@@ -52,7 +52,7 @@
     "oxlint": "1.99.0",
     "posthog-js": "1.467.13",
     "tailwindcss": "^4",
-    "typescript": "^6",
+    "typescript": "^7",
     "vite": "^8.4.6",
     "vitest": "^5.0.0",
     "vitest-axe": "^0.1.0",

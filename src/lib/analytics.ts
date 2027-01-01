@@ -41,6 +41,7 @@ import {
   scrubPostHogEvent,
 } from "@/lib/posthogScrub";
 import { forgetPostHog, isTrackingAllowed } from "@/lib/consent";
+import { loadPostHog } from "@/lib/posthogLoader";
 
 const INTERNAL_DEVICE_STORAGE_KEY = "pfm_internal";
 const RETURNING_STORAGE_KEY = "pfm_returning";
@@ -360,7 +361,7 @@ export function teardownAnalytics(key?: string): void {
 }
 
 /**
- * Loads and initializes posthog-js, or does nothing at all (no import, no
+ * Loads and initializes PostHog's hosted script, or does nothing at all (no
  * network call) if any gate fails: no key, an /admin/* path, internal device,
  * or visitor opted out / DNT / GPC.
  */
@@ -374,7 +375,7 @@ export async function initAnalytics(options: InitAnalyticsOptions = {}): Promise
   const pathname =
     options.pathname ?? (typeof window !== "undefined" ? window.location.pathname : "");
 
-  // Opted out, DNT, or GPC: never load posthog-js and wipe any leftover cookie/storage.
+  // Opted out, DNT, or GPC: never load PostHog and wipe any leftover cookie/storage.
   if (!isTrackingAllowed()) {
     teardownAnalytics(key);
     return;
@@ -396,8 +397,10 @@ export async function initAnalytics(options: InitAnalyticsOptions = {}): Promise
   returningVisit = canPersist ? readAndMarkReturning() : false;
 
   const run = (async () => {
-    const posthog = (await import("posthog-js")).default as unknown as PostHogClient;
-    // Re-check consent and singleton guards after the async import in case the
+    const posthog = (await loadPostHog()) as unknown as PostHogClient | null;
+    // Blocked or failed: analytics stays off. `pending` keeps its events for a later call.
+    if (!posthog) return;
+    // Re-check consent and singleton guards after the async load in case the
     // visitor clicked Opt out or another caller completed init mid-flight.
     if (!isTrackingAllowed()) {
       forgetPostHog(key);

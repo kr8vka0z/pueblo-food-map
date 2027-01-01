@@ -26,6 +26,9 @@ import Analytics from "@/components/Analytics";
 import PrivacyContent from "@/components/PrivacyContent";
 import AdminErrorCapture, { _resetAdminErrorCaptureForTest } from "@/components/AdminErrorCapture";
 
+// The hosted script can't load in jsdom; hand over the real npm SDK instead.
+vi.mock("@/lib/posthogLoader", () => ({ loadPostHog: async () => (await import("posthog-js")).default }));
+
 const PUBLIC_TOKEN = "phc_real_sdk_public_test_key";
 const ADMIN_TOKEN = "phc_real_sdk_admin_test_key";
 

@@ -25,6 +25,7 @@ const ALLOWED = {
   "content-encoding": "gzip",
   accept: "*/*",
   "accept-encoding": "gzip, br",
+  "if-none-match": 'W/"abc"',
   "user-agent": "Mozilla/5.0 (test)",
 };
 

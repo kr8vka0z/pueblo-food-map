@@ -6,7 +6,7 @@
  *
  * - If the visitor already opted out (cookie `pfm-consent=declined`, DNT, or
  *   GPC), clears any leftover `ph_*` cookie/storage without ever loading
- *   posthog-js.
+ *   PostHog.
  * - Subscribes to same-tab consent updates (CookieNotice "Opt out" or the
  *   /privacy choice toggle) so opting out immediately tears down capture and
  *   session replay, and opting back in initializes PostHog right away.
